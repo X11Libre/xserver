@@ -233,6 +233,7 @@ typedef void (*RootlessReshapeFrameProc)
 
 /*
  * Unmap a frame.
+ *  The caller must stop drawing before it calls this.
  *
  *  wid         Frame id
  */
