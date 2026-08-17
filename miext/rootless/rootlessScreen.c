@@ -129,7 +129,9 @@ RootlessUpdateScreenPixmap(ScreenPtr pScreen)
          */
         void *new_data = calloc(1, rowbytes);
         if (new_data == NULL)
+            RootlessBoundRootClips(pScreen);
             return;
+        }
 
         free(s->pixmap_data);
         s->pixmap_data_size = rowbytes;
@@ -139,8 +141,10 @@ RootlessUpdateScreenPixmap(ScreenPtr pScreen)
 
     }
 
-    if (s->pixmap_data == NULL)
+    if (s->pixmap_data == NULL) {
+        RootlessBoundRootClips(pScreen);
         return;
+    }
 
     /*
      * Republish the geometry on every call.  The branch above only runs when
