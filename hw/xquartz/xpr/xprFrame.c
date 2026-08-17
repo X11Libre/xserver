@@ -70,7 +70,9 @@ typedef struct _WindowHashInsertCtx {
 /* Maps xp_window_id -> RootlessWindowRec */
 static x_hash_table * window_hash;
 
-/* Need to guard window_hash since xprIsX11Window can be called from any thread. */
+/* Guards window_hash, because xprIsX11Window() runs on other threads. Only the server thread frees and changes frame
+ * records, so other threads must not dereference a record that they find in the hash.
+ */
 #ifdef HAS_LIBDISPATCH
 static dispatch_queue_t window_hash_serial_q;
 #else
@@ -239,7 +241,7 @@ xprCreateFrame(RootlessWindowPtr pFrame, ScreenPtr pScreen,
     ctx->wid = wid;
     ctx->frame = pFrame;
 
-    dispatch_async_f(window_hash_serial_q, ctx, windowHashInsert);
+    dispatch_sync_f(window_hash_serial_q, ctx, windowHashInsert);
 #else
     pthread_rwlock_wrlock(&window_hash_rwlock);
     x_hash_table_insert(window_hash, x_cvt_uint_to_vptr(wid), pFrame);
@@ -289,7 +291,7 @@ xprDestroyFrame(RootlessFrameID wid)
 
     ctx->wid = wid;
 
-    dispatch_async_f(window_hash_serial_q, ctx, windowHashRemove);
+    dispatch_sync_f(window_hash_serial_q, ctx, windowHashRemove);
 #else
     pthread_rwlock_wrlock(&window_hash_rwlock);
     x_hash_table_remove(window_hash, wid);
@@ -583,7 +585,7 @@ static void windowGet(void *arg) {
 
 /*
  * Given the id of a physical window, try to find the top-level (or root)
- * X window that it represents.
+ * X window that it represents. Call this only on the server thread.
  */
 WindowPtr
 xprGetXWindow(xp_window_id wid)
@@ -612,13 +614,15 @@ xprGetXWindow(xp_window_id wid)
 Bool
 xprIsX11Window(int windowNumber)
 {
-    bool ret;
+    __block bool ret = FALSE;
     xp_window_id wid;
 
-    if (xp_lookup_native_window(windowNumber, &wid))
-        ret = xprGetXWindow(wid) != NULL;
-    else
-        ret = FALSE;
+    if (!xp_lookup_native_window(windowNumber, &wid))
+        return FALSE;
+
+    dispatch_sync(window_hash_serial_q, ^ {
+                      ret = x_hash_table_lookup(window_hash, x_cvt_uint_to_vptr(wid), NULL) != NULL;
+                  });
 
     return ret;
 }
