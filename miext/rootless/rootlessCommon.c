@@ -234,11 +234,6 @@ RootlessStartDrawing(WindowPtr pWindow)
     }
 }
 
-/*
- * RootlessStopDrawing
- *  Stop drawing to a window's backing buffer. If flush is true,
- *  damaged regions are flushed to the screen.
- */
 static int
 RestorePreDrawingPixmapVisitor(WindowPtr pWindow, void *data)
 {
@@ -281,10 +276,40 @@ RootlessRestoreSubtreePixmaps(WindowPtr pWin, RootlessWindowPtr winRec)
     TraverseTree(pWin, RestorePreDrawingPixmapVisitor, (void *) winRec);
 }
 
+/*
+ * RootlessStopDrawingFrame
+ *  Stop drawing to the given frame's backing buffer. If flush is true, damaged regions are flushed to the screen.
+ *  winRec must not be NULL. Unlike RootlessStopDrawing(), this does not find the frame through TopLevelParent(), and
+ *  it does not process is_reorder_pending.
+ */
+void
+RootlessStopDrawingFrame(RootlessWindowPtr winRec, Bool flush)
+{
+    WindowPtr pWin = winRec->win;
+    ScreenPtr pScreen = pWin->drawable.pScreen;
+
+    if (winRec->is_drawing) {
+        SCREENREC(pScreen)->imp->StopDrawing(winRec->wid, flush);
+
+        FreeScratchPixmapHeader(winRec->pixmap);
+        TraverseTree(pWin, RestorePreDrawingPixmapVisitor, (void *) winRec);
+        winRec->pixmap = NULL;
+
+        winRec->is_drawing = FALSE;
+    }
+    else if (flush) {
+        SCREENREC(pScreen)->imp->UpdateRegion(winRec->wid, NULL);
+    }
+}
+
+/*
+ * RootlessStopDrawing
+ *  Stop drawing to a window's backing buffer. If flush is true,
+ *  damaged regions are flushed to the screen.
+ */
 void
 RootlessStopDrawing(WindowPtr pWindow, Bool flush)
 {
-    ScreenPtr pScreen = pWindow->drawable.pScreen;
     WindowPtr top = TopLevelParent(pWindow);
     RootlessWindowRec *winRec;
 
@@ -294,19 +319,11 @@ RootlessStopDrawing(WindowPtr pWindow, Bool flush)
     if (winRec == NULL)
         return;
 
-    if (winRec->is_drawing) {
-        SCREENREC(pScreen)->imp->StopDrawing(winRec->wid, flush);
+    RootlessStopDrawingFrame(winRec, flush);
 
-        FreeScratchPixmapHeader(winRec->pixmap);
-        TraverseTree(top, RestorePreDrawingPixmapVisitor, (void *) winRec);
-        winRec->pixmap = NULL;
-
-        winRec->is_drawing = FALSE;
-    }
-    else if (flush) {
-        SCREENREC(pScreen)->imp->UpdateRegion(winRec->wid, NULL);
-    }
-
+    /* RootlessReorderWindow() does nothing unless pWindow owns the frame. Every caller that flushes passes a window
+     * that owns its frame.
+     */
     if (flush && winRec->is_reorder_pending) {
         winRec->is_reorder_pending = FALSE;
         RootlessReorderWindow(pWindow);
