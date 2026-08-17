@@ -121,11 +121,15 @@ xprCopyWindow(RootlessFrameID wid, int dstNrects, const BoxRec *dstRects,
               int dx,
               int dy);
 
-static inline xp_error
+static inline void
 xprConfigureWindow(xp_window_id id, unsigned int mask,
                    const xp_window_changes *values)
 {
-    return xp_configure_window(id, mask, values);
+    xp_error err = xp_configure_window(id, mask, values);
+
+    /* The implementation rejects every reconfigure of a frame that is locked for drawing. */
+    if (err != Success)
+        ErrorF("Could not configure window %d, mask 0x%x (%d).\n", (int)id, mask, (int)err);
 }
 
 static void
@@ -476,7 +480,7 @@ xprStopDrawing(RootlessFrameID wid, Bool flush)
      * FatalError after http://xquartz.macosforge.org/trac/ticket/482 is fixed.
      */
     if (err != Success)
-        ErrorF("Could not unlock window %d after drawing (%d).",
+        ErrorF("Could not unlock window %d after drawing (%d).\n",
                (int)x_cvt_vptr_to_uint(
                    wid), (int)err);
 }
@@ -683,14 +687,15 @@ xprHideWindows(Bool hide)
 
 Bool no_configure_window;
 
-static inline int
+/* As xprConfigureWindow(), but honors no_configure_window, so that a response to a native window change does not echo
+ * back to the implementation.
+ */
+static inline void
 configure_window(xp_window_id id, unsigned int mask,
                  const xp_window_changes *values)
 {
     if (!no_configure_window)
-        return xp_configure_window(id, mask, values);
-    else
-        return XP_Success;
+        xprConfigureWindow(id, mask, values);
 }
 
 static
