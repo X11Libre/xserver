@@ -564,14 +564,20 @@ xprInit(ScreenPtr pScreen)
     rootless_CopyBytes_threshold = xp_copy_bytes_threshold;
     rootless_CopyWindow_threshold = xp_scroll_area_threshold;
 
-    assert((window_hash = x_hash_table_new(NULL, NULL, NULL, NULL)));
+    /* Create these once. This runs for each screen and each server generation, and other threads read them. */
+    if (window_hash == NULL) {
+        window_hash = x_hash_table_new(NULL, NULL, NULL, NULL);
+        if (window_hash == NULL)
+            FatalError("Could not allocate window hash.");
+
 #ifdef HAS_LIBDISPATCH
-    assert((window_hash_serial_q =
-                dispatch_queue_create(BUNDLE_ID_PREFIX ".X11.xpr_window_hash",
-                                      NULL)));
+        window_hash_serial_q = dispatch_queue_create(BUNDLE_ID_PREFIX ".X11.xpr_window_hash", NULL);
+        if (window_hash_serial_q == NULL)
+            FatalError("Could not create window hash queue.");
 #else
-    assert(0 == pthread_rwlock_init(&window_hash_rwlock, NULL));
+        assert(0 == pthread_rwlock_init(&window_hash_rwlock, NULL));
 #endif
+    }
 
     return TRUE;
 }
