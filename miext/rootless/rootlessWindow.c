@@ -1142,11 +1142,18 @@ RootlessReparentWindow(WindowPtr pWin, WindowPtr pPriorParent)
         RootlessDestroyFrame(pWin, winRec);
     }
     else {
+        /* Flush while the damage still matches winRec's geometry, which RootlessInitializeFrame() changes below. The
+         * implementation rejects ResizeFrame() on a locked frame.
+         */
+        RootlessStopDrawingFrame(winRec, TRUE);
+
         if (!pTopWin->realized && pWin->realized) {
             SCREENREC(pScreen)->imp->UnmapFrame(winRec->wid);
         }
 
-        /* Switch the frame record from one to the other. */
+        /* Switch the frame record from one to the other. Code here must not resolve a frame through TopLevelParent():
+         * until RootlessInitializeFrame(), winRec->win still names pWin, so a lookup walks the wrong subtree.
+         */
 
         SETWINREC(pWin, NULL);
         SETWINREC(pTopWin, winRec);
