@@ -61,7 +61,9 @@ DEFINE_ATOM_HELPER(xa_native_window_id, "_NATIVE_WINDOW_ID")
 /* Maps xp_window_id -> RootlessWindowRec */
 static x_hash_table * window_hash;
 
-/* Need to guard window_hash since xprIsX11Window can be called from any thread. */
+/* Guards window_hash, because xprIsX11Window() runs on other threads. Only the server thread frees and changes frame
+ * records, so other threads must not dereference a record that they find in the hash.
+ */
 static dispatch_queue_t window_hash_serial_q;
 
 /* Prototypes for static functions */
@@ -197,9 +199,9 @@ xprCreateFrame(RootlessWindowPtr pFrame, ScreenPtr pScreen,
         return FALSE;
     }
 
-    dispatch_async(window_hash_serial_q, ^ {
-                       x_hash_table_insert(window_hash, pFrame->wid, pFrame);
-                   });
+    dispatch_sync(window_hash_serial_q, ^ {
+                      x_hash_table_insert(window_hash, pFrame->wid, pFrame);
+                  });
 
     xprSetNativeProperty(pFrame);
 
@@ -214,9 +216,9 @@ xprDestroyFrame(RootlessFrameID wid)
 {
     xp_error err;
 
-    dispatch_async(window_hash_serial_q, ^ {
-                       x_hash_table_remove(window_hash, wid);
-                   });
+    dispatch_sync(window_hash_serial_q, ^ {
+                      x_hash_table_remove(window_hash, wid);
+                  });
 
     err = xp_destroy_window(x_cvt_vptr_to_uint(wid));
     if (err != Success)
@@ -486,7 +488,7 @@ xprInit(ScreenPtr pScreen)
 
 /*
  * Given the id of a physical window, try to find the top-level (or root)
- * X window that it represents.
+ * X window that it represents. Call this only on the server thread.
  */
 WindowPtr
 xprGetXWindow(xp_window_id wid)
@@ -508,13 +510,15 @@ xprGetXWindow(xp_window_id wid)
 Bool
 xprIsX11Window(int windowNumber)
 {
-    Bool ret;
+    __block Bool ret = FALSE;
     xp_window_id wid;
 
-    if (xp_lookup_native_window(windowNumber, &wid))
-        ret = xprGetXWindow(wid) != NULL;
-    else
-        ret = FALSE;
+    if (!xp_lookup_native_window(windowNumber, &wid))
+        return FALSE;
+
+    dispatch_sync(window_hash_serial_q, ^ {
+                      ret = x_hash_table_lookup(window_hash, x_cvt_uint_to_vptr(wid), NULL) != NULL;
+                  });
 
     return ret;
 }
