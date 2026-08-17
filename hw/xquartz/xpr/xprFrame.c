@@ -299,10 +299,9 @@ xprDestroyFrame(RootlessFrameID wid)
 #endif
 
     xp_error err = xp_destroy_window(x_cvt_vptr_to_uint(wid));
+    /* Leak the window rather than end every client session. */
     if (err != Success)
-        FatalError("Could not destroy window %d (%d).",
-                   (int)x_cvt_vptr_to_uint(
-                       wid), (int)err);
+        ErrorF("Could not destroy window %d (%d).\n", (int)x_cvt_vptr_to_uint(wid), (int)err);
 }
 
 /*
@@ -443,6 +442,9 @@ xprStartDrawing(RootlessFrameID wid, char **pixelData, int *bytesPerRow)
 
     err = xp_lock_window(x_cvt_vptr_to_uint(
                              wid), NULL, NULL, data, rowbytes, NULL);
+    /* Keep this fatal: on failure the implementation leaves data[] unset, and RootlessStartDrawing() cannot report an
+     * error, so fb would draw through an uninitialized pointer.
+     */
     if (err != Success)
         FatalError("Could not lock window %d for drawing (%d).",
                    (int)x_cvt_vptr_to_uint(
