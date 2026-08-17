@@ -96,6 +96,96 @@ IsFramedWindow(WindowPtr pWin)
     return (top && WINREC(top));
 }
 
+/*
+ * RootlessWindowIsScreenBacked
+ *  Returns TRUE if pWin draws into the screen pixmap. Framed and redirected windows have buffers of their own. A pixmap
+ *  compare does not answer this, because a framed window holds the screen pixmap while it is not drawing.
+ */
+Bool
+RootlessWindowIsScreenBacked(WindowPtr pWin)
+{
+    WindowPtr top;
+
+#ifdef COMPOSITE
+    if (pWin->redirectDraw != RedirectDrawNone)
+        return FALSE;
+#endif
+
+    if (!dixPrivateKeyRegistered(&rootlessWindowPrivateKeyRec))
+        return FALSE;
+
+    /* Not IsFramedWindow(): an unrealized window still has its frame. */
+    top = TopLevelParent(pWin);
+
+    return (top == NULL || WINREC(top) == NULL);
+}
+
+/*
+ * RootlessGetScreenPixmapBox
+ *  Store the screen pixmap's extent in pBox, in the coordinates that fb uses. Returns FALSE if there is no screen
+ *  pixmap, or it is empty.
+ */
+Bool
+RootlessGetScreenPixmapBox(ScreenPtr pScreen, BoxPtr pBox)
+{
+    PixmapPtr pPix = (*pScreen->GetScreenPixmap) (pScreen);
+
+    if (pPix == NULL)
+        return FALSE;
+
+    pBox->x1 = pPix->screen_x;
+    pBox->y1 = pPix->screen_y;
+    pBox->x2 = pPix->screen_x + pPix->drawable.width;
+    pBox->y2 = pPix->screen_y + pPix->drawable.height;
+
+    return (pBox->x2 > pBox->x1 && pBox->y2 > pBox->y1);
+}
+
+/*
+ * RootlessBoundRegionToScreenPixmap
+ *  Restrict pRegion to the screen pixmap if pWin draws into it. That pixmap is one scanline, and fb bounds its
+ *  addresses by the clip alone.
+ */
+void
+RootlessBoundRegionToScreenPixmap(WindowPtr pWin, RegionPtr pRegion)
+{
+    RegionRec bound;
+    BoxRec box;
+
+    if (!RootlessWindowIsScreenBacked(pWin))
+        return;
+
+    /* Nothing to bound against, so draw nothing. */
+    if (!RootlessGetScreenPixmapBox(pWin->drawable.pScreen, &box)) {
+        RegionEmpty(pRegion);
+        return;
+    }
+
+    RegionInit(&bound, &box, 1);
+    RegionIntersect(pRegion, pRegion, &bound);
+    RegionUninit(&bound);
+}
+
+/*
+ * RootlessBoundRootClips
+ *  Bound the root's clips to the screen pixmap. They come from the root's resize, not from RootlessMiValidateTree(),
+ *  so call this when the pixmap cannot grow to the new size or the root loses its frame.
+ */
+void
+RootlessBoundRootClips(ScreenPtr pScreen)
+{
+    WindowPtr pRoot = pScreen->root;
+
+    if (pRoot == NULL || !RootlessWindowIsScreenBacked(pRoot))
+        return;
+
+    RootlessBoundRegionToScreenPixmap(pRoot, &pRoot->clipList);
+    RootlessBoundRegionToScreenPixmap(pRoot, &pRoot->borderClip);
+    pRoot->drawable.serialNumber = NEXT_SERIAL_NUMBER;
+    if (pScreen->ClipNotify)
+        (*pScreen->ClipNotify) (pRoot, 0, 0);
+}
+
 Bool
 RootlessResolveColormap(ScreenPtr pScreen, int first_color,
                         int n_colors, uint32_t * colors)

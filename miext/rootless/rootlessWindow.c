@@ -460,8 +460,15 @@ RootlessRealizeWindow(WindowPtr pWin)
         RootlessWindowRec *winRec;
 
         winRec = RootlessEnsureFrame(pWin);
-        if (winRec == NULL)
+        if (winRec == NULL) {
+            /*
+             * RealizeTree marks the window viewable and ignores this return value. The window then draws into the
+             * screen pixmap, whose clips are bounded, and nothing shows it on screen.
+             */
+            ErrorF("rootless: no frame for window %p; it will not be shown\n",
+                   pWin);
             return FALSE;
+        }
 
         winRec->is_reorder_pending = TRUE;
         RootlessFlushPendingResize(winRec);
@@ -1324,6 +1331,7 @@ RootlessDisableRoot(ScreenPtr pScreen)
         return;
 
     RootlessDestroyFrame(pRoot, winRec);
+    RootlessBoundRootClips(pScreen);
     DeleteProperty(serverClient, pRoot, xa_native_window_id());
 }
 

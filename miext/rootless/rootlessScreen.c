@@ -120,8 +120,10 @@ RootlessUpdateScreenPixmap(ScreenPtr pScreen)
          */
         void *data = malloc(rowbytes);
 
-        if (data == NULL)
+        if (data == NULL) {
+            RootlessBoundRootClips(pScreen);
             return;
+        }
 
         memset(data, 0xFF, rowbytes);
 
@@ -130,8 +132,10 @@ RootlessUpdateScreenPixmap(ScreenPtr pScreen)
         s->pixmap_data_size = rowbytes;
     }
 
-    if (s->pixmap_data == NULL)
+    if (s->pixmap_data == NULL) {
+        RootlessBoundRootClips(pScreen);
         return;
+    }
 
     /*
      * Republish the geometry on every call.  The branch above only runs when
