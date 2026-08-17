@@ -1023,10 +1023,22 @@ RootlessResizeWindow(WindowPtr pWin, int x, int y,
         /* Special case for resizing the root window */
         BoxRec box;
 
+        /* The implementation rejects a resize of a locked frame. Flush first, because the pending damage uses the old
+         * geometry.
+         */
+        if (winRec)
+            RootlessStopDrawingFrame(winRec, TRUE);
+
         pWin->drawable.x = x;
         pWin->drawable.y = y;
         pWin->drawable.width = w;
         pWin->drawable.height = h;
+
+        /* RootlessRepositionWindow() and RootlessDamageRegion() use the frame record, and nothing else updates it
+         * here.
+         */
+        if (winRec)
+            RootlessInitializeFrame(pWin, winRec);
 
         box.x1 = x;
         box.y1 = y;
