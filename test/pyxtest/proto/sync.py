@@ -272,3 +272,67 @@ class AwaitFenceRequest:
             payload += struct.pack(f"{byte_order}I", fid)
 
         return header + payload
+
+
+@dataclass
+class QueryAlarmReply:
+    """xSyncQueryAlarmReply (40 bytes total).
+
+    typedef struct {
+        BYTE         type;
+        CARD8        unused;
+        CARD16       sequenceNumber;
+        CARD32       length;
+        XSyncCounter counter;
+        CARD32       value_type;
+        INT32        wait_value_hi;
+        CARD32       wait_value_lo;
+        CARD32       test_type;
+        INT32        delta_hi;
+        CARD32       delta_lo;
+        BOOL         events;
+        BYTE         state;
+        BYTE         pad0;
+        BYTE         pad1;
+    } xSyncQueryAlarmReply;
+    """
+
+    sequence: int
+    counter: int
+    value_type: int
+    wait_value_hi: int
+    wait_value_lo: int
+    test_type: int
+    delta_hi: int
+    delta_lo: int
+    events: bool
+    state: int
+
+    @classmethod
+    def from_bytes(cls, data: bytes, byte_order: str = "<") -> "QueryAlarmReply":
+        if len(data) < 40:
+            raise ValueError(f"QueryAlarmReply requires 40 bytes, got {len(data)}")
+
+        sequence = struct.unpack_from(f"{byte_order}H", data, 2)[0]
+        counter = struct.unpack_from(f"{byte_order}I", data, 8)[0]
+        value_type = struct.unpack_from(f"{byte_order}I", data, 12)[0]
+        wait_value_hi = struct.unpack_from(f"{byte_order}i", data, 16)[0]
+        wait_value_lo = struct.unpack_from(f"{byte_order}I", data, 20)[0]
+        test_type = struct.unpack_from(f"{byte_order}I", data, 24)[0]
+        delta_hi = struct.unpack_from(f"{byte_order}i", data, 28)[0]
+        delta_lo = struct.unpack_from(f"{byte_order}I", data, 32)[0]
+        events = bool(struct.unpack_from(f"{byte_order}B", data, 36)[0])
+        state = struct.unpack_from(f"{byte_order}B", data, 37)[0]
+
+        return cls(
+            sequence=sequence,
+            counter=counter,
+            value_type=value_type,
+            wait_value_hi=wait_value_hi,
+            wait_value_lo=wait_value_lo,
+            test_type=test_type,
+            delta_hi=delta_hi,
+            delta_lo=delta_lo,
+            events=events,
+            state=state,
+        )
