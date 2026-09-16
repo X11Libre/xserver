@@ -96,28 +96,16 @@ class TestSyncQueryAlarm:
         assert xserver.is_alive, "Server crashed during SyncQueryAlarm"
         assert isinstance(resp, X11Reply), f"Expected reply, got {resp}"
 
-        # xSyncQueryAlarmReply:
-        #   [8]  counter(4)
-        #   [12] value_type(4)
-        #   [16] wait_value_hi(4)
-        #   [20] wait_value_lo(4)
-        #   [24] test_type(4)
-        #   [28] delta_hi(4)
-        #   [32] delta_lo(4)
-        assert len(resp.data) >= 36, f"Reply too short: {len(resp.data)}"
+        reply = sync.QueryAlarmReply.from_bytes(resp.data, byte_order=">")
 
-        value_type = struct.unpack_from(">I", resp.data, 12)[0]
-        test_type = struct.unpack_from(">I", resp.data, 24)[0]
-        delta_lo = struct.unpack_from(">I", resp.data, 32)[0]
-
-        assert value_type <= 1, (
-            f"value_type = {value_type:#010x}, expected 0 or 1 (missing byte swap?)"
+        assert reply.value_type <= 1, (
+            f"value_type = {reply.value_type:#010x}, expected 0 or 1 (missing byte swap?)"
         )
-        assert test_type == sync.SyncPositiveComparison, (
-            f"test_type = {test_type:#010x}, expected "
+        assert reply.test_type == sync.SyncPositiveComparison, (
+            f"test_type = {reply.test_type:#010x}, expected "
             f"{sync.SyncPositiveComparison} (reply not properly swapped)"
         )
-        assert delta_lo == 1, f"delta_lo = {delta_lo:#010x}, expected 1"
+        assert reply.delta_lo == 1, f"delta_lo = {reply.delta_lo:#010x}, expected 1"
 
 
 class TestSyncDestroyFence:
