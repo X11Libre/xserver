@@ -395,12 +395,12 @@ barrier_clamp_to_barrier(struct PointerBarrier *barrier, int dir, int *x,
     }
 }
 
-void
+int
 input_constrain_cursor(DeviceIntPtr dev, ScreenPtr pScreen,
                        int current_x, int current_y,
                        int dest_x, int dest_y,
                        int *out_x, int *out_y,
-                       int *nevents, InternalEvent* events)
+                       InternalEvent* events)
 {
     /* Clamped coordinates here refer to screen edge clamping. */
     BarrierScreenPtr cs = GetBarrierScreen(pScreen);
@@ -423,7 +423,8 @@ input_constrain_cursor(DeviceIntPtr dev, ScreenPtr pScreen,
     };
     InternalEvent *barrier_events = events;
     DeviceIntPtr master;
-    bool can_emit = events && nevents;
+    bool can_emit = events != NULL;
+    int nevents = 0;
 
     /* We cannot know how many events are available in *events, but
      * we know it all DDX very protbably allocated them with
@@ -436,9 +437,6 @@ input_constrain_cursor(DeviceIntPtr dev, ScreenPtr pScreen,
      * through miPointerSetPosition so... weeping face.
      */
     const int MAX_BARRIER_EVENTS = 64;
-
-    if (nevents)
-        *nevents = 0;
 
     if (xorg_list_is_empty(&cs->barriers) || InputDevIsFloating(dev))
         goto out;
@@ -493,20 +491,23 @@ input_constrain_cursor(DeviceIntPtr dev, ScreenPtr pScreen,
             current_y = y;
         }
 
-        ev.flags = 0;
-        ev.event_id = pbd->barrier_event_id;
-        ev.barrierid = c->id;
+        if (nevents < MAX_BARRIER_EVENTS) {
+            ev.type = ET_BarrierHit;
+            ev.flags = 0;
+            ev.event_id = pbd->barrier_event_id;
+            ev.barrierid = c->id;
 
-        ev.dt = new_sequence ? 0 : ms - pbd->last_timestamp;
-        ev.window = c->window;
-        pbd->last_timestamp = ms;
+            ev.dt = new_sequence ? 0 : ms - pbd->last_timestamp;
+            ev.window = c->window;
+            pbd->last_timestamp = ms;
 
-        /* root x/y is filled in later */
+            /* root x/y is filled in later */
 
-        if (can_emit && *nevents < MAX_BARRIER_EVENTS) {
-            barrier_events->barrier_event = ev;
-            barrier_events++;
-            *nevents += 1;
+            if (can_emit) {
+                barrier_events->barrier_event = ev;
+                barrier_events++;
+                nevents++;
+            }
         }
     }
 
@@ -527,25 +528,27 @@ input_constrain_cursor(DeviceIntPtr dev, ScreenPtr pScreen,
 
         pbd->hit = FALSE;
 
-        ev.type = ET_BarrierLeave;
+        if (nevents < MAX_BARRIER_EVENTS) {
+            ev.type = ET_BarrierLeave;
 
-        if (pbd->barrier_event_id == pbd->release_event_id)
-            flags |= XIBarrierPointerReleased;
+            if (pbd->barrier_event_id == pbd->release_event_id)
+                flags |= XIBarrierPointerReleased;
 
-        ev.flags = flags;
-        ev.event_id = pbd->barrier_event_id;
-        ev.barrierid = c->id;
+            ev.flags = flags;
+            ev.event_id = pbd->barrier_event_id;
+            ev.barrierid = c->id;
 
-        ev.dt = ms - pbd->last_timestamp;
-        ev.window = c->window;
-        pbd->last_timestamp = ms;
+            ev.dt = ms - pbd->last_timestamp;
+            ev.window = c->window;
+            pbd->last_timestamp = ms;
 
-        /* root x/y is filled in later */
+            /* root x/y is filled in later */
 
-        if (can_emit && *nevents < MAX_BARRIER_EVENTS) {
-            barrier_events->barrier_event = ev;
-            barrier_events++;
-            *nevents += 1;
+            if (can_emit) {
+                barrier_events->barrier_event = ev;
+                barrier_events++;
+                nevents++;
+            }
         }
 
         /* If we've left the hit box, this is the
@@ -556,6 +559,8 @@ input_constrain_cursor(DeviceIntPtr dev, ScreenPtr pScreen,
  out:
     *out_x = x;
     *out_y = y;
+
+    return nevents;
 }
 
 static void
