@@ -354,16 +354,15 @@ void valuator_mask_drop_unaccelerated(ValuatorMask *mask);
 Bool point_on_screen(ScreenPtr pScreen, int x, int y);
 void update_desktop_dimensions(void);
 
-void input_constrain_cursor(DeviceIntPtr pDev,
-                            ScreenPtr screen,
-                            int current_x,
-                            int current_y,
-                            int dest_x,
-                            int dest_y,
-                            int *out_x,
-                            int *out_y,
-                            int *nevents,
-                            InternalEvent* events);
+int input_constrain_cursor(DeviceIntPtr pDev,
+                           ScreenPtr screen,
+                           int current_x,
+                           int current_y,
+                           int dest_x,
+                           int dest_y,
+                           int *out_x,
+                           int *out_y,
+                           InternalEvent *events);
 
 void InputThreadPreInit(void);
 void InputThreadInit(void);
