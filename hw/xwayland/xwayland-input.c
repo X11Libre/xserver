@@ -3621,7 +3621,8 @@ sprite_check_lost_focus(SpritePtr sprite, WindowPtr window)
      * devices so we can find out the xwl_seat, but those don't actually own
      * their sprite, so the match doesn't mean a lot.
      */
-    if (master->lastSlave != get_pointer_device(xwl_seat))
+    if (master->lastSlave != xwl_seat->pointer &&
+        master->lastSlave != xwl_seat->relative_pointer)
         return FALSE;
 
     if (xwl_seat->focus_window != NULL &&
