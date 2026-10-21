@@ -46,6 +46,8 @@
 #include "xwayland-screen.h"
 #include "xwayland-selection.h"
 
+#define DELAYED_POINTER_LEAVE_TIMEOUT 5 /* ms */
+
 #ifdef XWL_HAS_EI
 #include "xwayland-xtest.h"
 #endif
@@ -513,6 +515,54 @@ xwl_tablet_proc(DeviceIntPtr device, int what)
 }
 
 static void
+xwl_seat_update_pointer(struct xwl_seat *xwl_seat)
+{
+    DeviceIntPtr dev;
+
+    if (xwl_seat->focus_window)
+        return;
+
+    dev = get_pointer_device(xwl_seat);
+    if (dev)
+        CheckMotion(NULL, GetMaster(dev, POINTER_OR_FLOAT));
+}
+
+static void
+xwl_seat_free_pointer_leave_timer(struct xwl_seat *xwl_seat)
+{
+    if (xwl_seat->pointer_leave_timer) {
+        TimerFree(xwl_seat->pointer_leave_timer);
+        xwl_seat->pointer_leave_timer = NULL;
+    }
+}
+
+static CARD32
+xwl_seat_pointer_leave_timer_callback(OsTimerPtr timer,
+                                      CARD32 time,
+                                      void *arg)
+{
+    struct xwl_seat *xwl_seat = arg;
+
+    xwl_seat_free_pointer_leave_timer(xwl_seat);
+    xwl_seat_update_pointer(xwl_seat);
+
+    /* Don't re-arm the timer */
+    return 0;
+}
+
+static void
+xwl_seat_delay_pointer_leave(struct xwl_seat *xwl_seat)
+{
+    if (xwl_seat->pointer_leave_timer == NULL) {
+        xwl_seat->pointer_leave_timer =
+            TimerSet(xwl_seat->pointer_leave_timer,
+                     0, DELAYED_POINTER_LEAVE_TIMEOUT,
+                     xwl_seat_pointer_leave_timer_callback,
+                     xwl_seat);
+    }
+}
+
+static void
 pointer_handle_enter(void *data, struct wl_pointer *pointer,
                      uint32_t serial, struct wl_surface *surface,
                      wl_fixed_t sx_w, wl_fixed_t sy_w)
@@ -546,6 +596,8 @@ pointer_handle_enter(void *data, struct wl_pointer *pointer,
 
     xwl_seat->xwl_screen->serial = serial;
     xwl_seat->pointer_enter_serial = serial;
+
+    xwl_seat_free_pointer_leave_timer(xwl_seat);
 
     xwl_seat->focus_window = wl_surface_get_user_data(surface);
     dx = xwl_seat->focus_window->toplevel->drawable.x;
@@ -633,8 +685,13 @@ pointer_handle_leave(void *data, struct wl_pointer *pointer,
         focus_lost = TRUE;
     }
 
-    if (xwl_screen->rootless)
-        xwl_seat_leave_ptr(xwl_seat, focus_lost);
+    if (!xwl_screen->rootless)
+        return;
+
+    if (focus_lost)
+        xwl_seat_delay_pointer_leave(xwl_seat);
+
+    xwl_seat_leave_ptr(xwl_seat, FALSE);
 }
 
 static void
@@ -2258,6 +2315,7 @@ xwl_seat_destroy(struct xwl_seat *xwl_seat)
         xwl_selection_fini(xwl_seat);
     wl_seat_destroy(xwl_seat->seat);
     xwl_cursor_release(&xwl_seat->cursor);
+    xwl_seat_free_pointer_leave_timer(xwl_seat);
     wl_array_release(&xwl_seat->keys);
     free(xwl_seat->seat_name);
     free(xwl_seat);
@@ -3500,6 +3558,13 @@ sprite_check_lost_focus(SpritePtr sprite, WindowPtr window)
 
     xwl_seat = device->public.devicePrivate;
     if (!xwl_seat)
+        return FALSE;
+
+    /* A leave is still being resolved against a possible matching enter.
+     * Do not force the sprite to the root window yet; the timer callback
+     * will decide once the delay has elapsed.
+     */
+    if (xwl_seat->pointer_leave_timer)
         return FALSE;
 
     pointer_crossing = (xwl_seat->pointer_enter_count > 0);

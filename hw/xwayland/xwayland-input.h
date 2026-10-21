@@ -84,6 +84,7 @@ struct xwl_seat {
     CursorPtr pending_x_cursor;
     struct xwl_cursor cursor;
     struct xwl_window *last_focus_window;
+    OsTimerPtr pointer_leave_timer;
 
     uint32_t pointer_gesture_swipe_fingers;
     uint32_t pointer_gesture_pinch_fingers;
