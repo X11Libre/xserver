@@ -514,12 +514,38 @@ xwl_tablet_proc(DeviceIntPtr device, int what)
 #undef NBUTTONS
 }
 
+static Bool
+xwl_seat_is_tablet_tool_device(struct xwl_seat *xwl_seat, DeviceIntPtr dev)
+{
+    return dev != NULL &&
+           (dev == xwl_seat->stylus ||
+            dev == xwl_seat->eraser ||
+            dev == xwl_seat->puck);
+}
+
+static Bool
+xwl_seat_last_slave_is_tablet_tool(struct xwl_seat *xwl_seat)
+{
+    DeviceIntPtr dev, master;
+
+    dev = get_pointer_device(xwl_seat);
+    if (!dev)
+        return FALSE;
+
+    master = GetMaster(dev, POINTER_OR_FLOAT);
+    return master && xwl_seat_is_tablet_tool_device(xwl_seat, master->lastSlave);
+}
+
 static void
 xwl_seat_update_pointer(struct xwl_seat *xwl_seat)
 {
     DeviceIntPtr dev;
 
-    if (xwl_seat->focus_window)
+    /* The pointer may still be focused on one of our surfaces when the
+     * delayed leave comes from a tablet tool, sprite_check_lost_focus()
+     * checks the last device that was actually used.
+     */
+    if (xwl_seat->focus_window && !xwl_seat_last_slave_is_tablet_tool(xwl_seat))
         return;
 
     dev = get_pointer_device(xwl_seat);
@@ -2474,6 +2500,11 @@ tablet_tool_proximity_in(void *data, struct zwp_tablet_tool_v2 *tool,
     xwl_tablet_tool->proximity_in_serial = serial;
     xwl_seat->tablet_focus_window = wl_surface_get_user_data(wl_surface);
 
+    /* The tool moved straight from one of our surfaces to another one (or
+     * the stylus was flipped to the eraser), see tablet_tool_proximity_out().
+     */
+    xwl_seat_free_pointer_leave_timer(xwl_seat);
+
     /* If there is a cursor surface frame callback pending, we need to clear it
      * so that we can continue submitting new cursor frames.
      */
@@ -2488,6 +2519,14 @@ tablet_tool_proximity_out(void *data, struct zwp_tablet_tool_v2 *tool)
     struct xwl_seat *xwl_seat = xwl_tablet_tool->seat;
 
     xwl_tablet_tool->proximity_in_serial = 0;
+
+    /* Like for the pointer, move the sprite to the root window if the tool
+     * does not come back to one of our surfaces shortly, so that X11 clients
+     * get a LeaveNotify when the tool moves to a native Wayland surface.
+     */
+    if (xwl_seat->tablet_focus_window && xwl_seat->xwl_screen->rootless)
+        xwl_seat_delay_pointer_leave(xwl_seat);
+
     xwl_seat->tablet_focus_window = NULL;
 
     xwl_tablet_tool->pressure = 0;
@@ -3571,6 +3610,12 @@ sprite_check_lost_focus(SpritePtr sprite, WindowPtr window)
     master = GetMaster(device, POINTER_OR_FLOAT);
     if (!master || !master->lastSlave)
         return FALSE;
+
+    /* The tablet tool went out of proximity of our surfaces, either to a
+     * native Wayland surface or away from the tablet.
+     */
+    if (xwl_seat_is_tablet_tool_device(xwl_seat, master->lastSlave))
+        return xwl_seat->tablet_focus_window == NULL;
 
     /* We do want the last active slave, we only check on slave xwayland
      * devices so we can find out the xwl_seat, but those don't actually own
