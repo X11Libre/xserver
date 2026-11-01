@@ -19,6 +19,15 @@
 #define XAVERIUS_SUBOPCODE_CREATE_DEFAULT_DEVICE            5
 #define XAVERIUS_SUBOPCODE_DESTROY_DEVICE                   6
 #define XAVERIUS_SUBOPCODE_GET_PHYSICAL_DEVICE_MEMORY_PROPERTIES 7
+#define XAVERIUS_SUBOPCODE_CREATE_DESCRIPTOR_SET_LAYOUT    16
+#define XAVERIUS_SUBOPCODE_CREATE_DESCRIPTOR_POOL          17
+#define XAVERIUS_SUBOPCODE_DESTROY_DESCRIPTOR_POOL         18
+#define XAVERIUS_SUBOPCODE_ALLOCATE_DESCRIPTOR_SETS        19
+#define XAVERIUS_SUBOPCODE_UPDATE_DESCRIPTOR_SETS          20
+#define XAVERIUS_SUBOPCODE_FREE_DESCRIPTOR_SETS            21
+#define XAVERIUS_SUBOPCODE_CREATE_PIPELINE_LAYOUT          22
+#define XAVERIUS_SUBOPCODE_CREATE_COMPUTE_PIPELINE         23
+#define XAVERIUS_SUBOPCODE_CREATE_COMMAND_POOL             24
 
 #define XAVERIUS_ERROR_BASE 100
 
@@ -75,7 +84,9 @@ typedef struct {
     XID device_xid;
 } DestroyDeviceRequestRec, *DestroyDeviceRequestPtr;
 
-void xaverius_extension_init(void);
+extern int XAveriusExtensionMajorOpcode;
+
+int xaverius_extension_init(void);
 void xaverius_extension_fini(void);
 
 int ProcXAveriusDispatch(ClientPtr client);

@@ -60,4 +60,52 @@ typedef struct {
 
 #define sz_xAveriusGetPhysicalDeviceQueueFamilyPropertiesReply 16
 
+/* Descriptor Set Layout binding record (16 bytes, used by CreateDescriptorSetLayout) */
+typedef struct {
+    CARD32 binding;
+    CARD32 descriptor_type;
+    CARD32 descriptor_count;
+    CARD32 stage_flags;
+} xAveriusBindingRecord;
+
+#define sz_xAveriusBindingRecord 16
+
+/* Descriptor Pool size entry (8 bytes, used by CreateDescriptorPool) */
+typedef struct {
+    CARD32 descriptor_type;
+    CARD32 descriptor_count;
+} xAveriusPoolSizeEntry;
+
+#define sz_xAveriusPoolSizeEntry 8
+
+/* Descriptor Set allocation entry (8 bytes, used by AllocateDescriptorSets) */
+typedef struct {
+    XID descriptor_set_xid;
+    XID descriptor_set_layout_xid;
+} xAveriusDescriptorSetAllocEntry;
+
+#define sz_xAveriusDescriptorSetAllocEntry 8
+
+/* Descriptor Write entry (36 bytes, used by UpdateDescriptorSets) */
+typedef struct {
+    XID descriptor_set_xid;
+    CARD32 binding;
+    CARD32 array_element;
+    CARD32 descriptor_type;
+    XID buffer_xid;
+    CARD64 buffer_offset;
+    CARD64 range;
+} xAveriusDescriptorWrite;
+
+#define sz_xAveriusDescriptorWrite 36
+
+/* Push Constant Range record (12 bytes, used by CreatePipelineLayout) */
+typedef struct {
+    CARD32 stage_flags;
+    CARD32 offset;
+    CARD32 size;
+} xAveriusPushConstantRange;
+
+#define sz_xAveriusPushConstantRange 12
+
 #endif

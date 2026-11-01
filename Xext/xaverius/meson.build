@@ -2,6 +2,7 @@ srcs_xaverius = [
     'xaverius.c',
     'xaverius_request.c',
     'xaverius_device.c',
+    'xaverius_compute.c',
 ]
 
 libxserver_xaverius = static_library('xserver_xaverius',
