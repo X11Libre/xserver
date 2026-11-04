@@ -61,61 +61,16 @@ xaverius_send_property_reply(ClientPtr client, uint32_t status,
     return Success;
 }
 
-int
-ProcXAveriusGetPhysicalDeviceProperty(ClientPtr client)
+/*
+ * ProcXAveriusGetPhysicalDeviceProperty and
+ * ProcXAveriusGetPhysicalDeviceQueueFamilyProperties are implemented in
+ * xaverius_device.c and serialize the registry snapshot. property.c keeps
+ * only the property table helpers used by the request path.
+ */
+
+void
+xaverius_init_property_atoms(void)
 {
-    REQUEST(xAveriusReq);
-    CARD8 *payload = (CARD8 *)client->requestBuffer + 8;
-    XID device_xid = *(XID *)payload;
-    CARD32 property_id = *(CARD32 *)(payload + 4);
-    const XaveriusPropertyDefRec *prop;
-    void *result = NULL;
-    int rc;
-
-    if (client->req_len != 4)
-        return BadLength;
-
-    rc = dixLookupResourceByType(&result, device_xid,
-                                 XaveriusPhysicalDeviceType, client,
-                                 DixReadAccess);
-    if (rc != Success)
-        return BadValue;
-
-    if (!result)
-        return BadMatch;
-
-    prop = xaverius_find_property_by_id(property_id);
-    if (!prop) {
-        return xaverius_send_property_reply(client,
-                                            XAVERIUS_PROP_STATUS_NOT_SUPPORTED,
-                                            0, 0, NULL);
-    }
-
-    return xaverius_send_property_reply(client,
-                                        XAVERIUS_PROP_STATUS_SUCCESS,
-                                        prop->type, prop->value_length, NULL);
+    /* Property atoms are resolved lazily per request in v0.1. */
 }
 
-int
-ProcXAveriusGetPhysicalDeviceQueueFamilyProperties(ClientPtr client)
-{
-    REQUEST(xAveriusReq);
-    CARD8 *payload = (CARD8 *)client->requestBuffer + 8;
-    XID device_xid = *(XID *)payload;
-    void *result = NULL;
-    int rc;
-
-    if (client->req_len != 3)
-        return BadLength;
-
-    rc = dixLookupResourceByType(&result, device_xid,
-                                 XaveriusPhysicalDeviceType, client,
-                                 DixReadAccess);
-    if (rc != Success)
-        return BadValue;
-
-    if (!result)
-        return BadMatch;
-
-    return Success;
-}

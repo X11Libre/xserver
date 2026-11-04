@@ -14,9 +14,6 @@ ProcXAveriusQueueSubmit(ClientPtr client)
     REQUEST(xAveriusReq);
     CARD8 *payload = (CARD8 *)client->requestBuffer + 8;
     XID device_xid = *(XID *)payload;
-    uint32_t queue_family_index = *(uint32_t *)(payload + 4);
-    uint32_t queue_index = *(uint32_t *)(payload + 8);
-    XID fence_xid = *(XID *)(payload + 12);
     uint16_t cmd_buf_count = *(uint16_t *)(payload + 16);
     uint16_t wait_count = *(uint16_t *)(payload + 18);
     uint16_t signal_count = *(uint16_t *)(payload + 20);
@@ -25,6 +22,9 @@ ProcXAveriusQueueSubmit(ClientPtr client)
     uint32_t expected_len;
     void *result = NULL;
     int rc;
+
+    if (stuff->data != 0)
+        return BadValue;
 
     if (client->req_len < 10)
         return BadLength;

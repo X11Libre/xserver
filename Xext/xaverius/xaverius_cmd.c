@@ -49,6 +49,9 @@ ProcXAveriusDestroyCommandPool(ClientPtr client)
     void *result = NULL;
     int rc;
 
+    if (stuff->data != 0)
+        return BadValue;
+
     if (client->req_len != 4)
         return BadLength;
 
@@ -80,6 +83,9 @@ ProcXAveriusResetCommandBuffer(ClientPtr client)
     XaveriusCommandBufferPtr buf;
     void *result = NULL;
     int rc;
+
+    if (stuff->data != 0)
+        return BadValue;
 
     if (client->req_len != 4)
         return BadLength;

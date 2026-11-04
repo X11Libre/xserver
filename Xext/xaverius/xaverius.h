@@ -34,6 +34,24 @@
 #define XAVERIUS_SUBOPCODE_SIGNAL_SEMAPHORE                 32
 #define XAVERIUS_SUBOPCODE_DESTROY_SEMAPHORE                33
 
+/* Subopcodes 34-38: Fences */
+#define XAVERIUS_SUBOPCODE_CREATE_FENCE                     34
+#define XAVERIUS_SUBOPCODE_GET_FENCE_STATUS                 35
+#define XAVERIUS_SUBOPCODE_WAIT_FOR_FENCE                   36
+#define XAVERIUS_SUBOPCODE_RESET_FENCE                      37
+#define XAVERIUS_SUBOPCODE_DESTROY_FENCE                    38
+
+/* Subopcodes 16-24: Compute Memory / Buffers / Shaders */
+#define XAVERIUS_SUBOPCODE_CREATE_BUFFER                    16
+#define XAVERIUS_SUBOPCODE_GET_BUFFER_MEMORY_REQUIREMENTS   17
+#define XAVERIUS_SUBOPCODE_ALLOCATE_MEMORY                  18
+#define XAVERIUS_SUBOPCODE_FREE_MEMORY                      19
+#define XAVERIUS_SUBOPCODE_BIND_BUFFER_MEMORY               20
+#define XAVERIUS_SUBOPCODE_WRITE_BUFFER                     21
+#define XAVERIUS_SUBOPCODE_READ_BUFFER                      22
+#define XAVERIUS_SUBOPCODE_SHADER_MODULE_DATA               23
+#define XAVERIUS_SUBOPCODE_CREATE_COMMAND_POOL              24
+
 #define XAVERIUS_ERROR_BASE 100
 
 #define XAVERIUS_ERROR_DEVICE_UNAVAILABLE     (XAVERIUS_ERROR_BASE + 0)
@@ -179,6 +197,7 @@ typedef struct {
 /* Phase 2: Logical device */
 typedef struct {
     XID xid;
+    uint32_t type;
     XID physical_device_xid;
     uint32_t queue_family_index;
     uint32_t queue_count;
@@ -238,7 +257,27 @@ typedef struct {
     uint64_t signal_value;
 } XaveriusSignalEntryRec;
 
-int xaverius_extension_init(void);
+typedef struct _XaveriusMemoryRec XaveriusMemoryRec, *XaveriusMemoryPtr;
+
+typedef struct {
+    XID xid;
+    XID device_xid;
+    uint64_t size;
+    uint32_t usage_flags;
+    uint32_t reserved;
+    XaveriusMemoryPtr bound_memory;
+    uint64_t memory_offset;
+} XaveriusBufferRec, *XaveriusBufferPtr;
+
+typedef struct _XaveriusMemoryRec {
+    XID xid;
+    XID device_xid;
+    uint64_t size;
+    uint32_t type_index;
+    XaveriusBufferPtr bound_buffer;
+} XaveriusMemoryRec;
+
+void xaverius_extension_init(void);
 void xaverius_extension_fini(void);
 
 int ProcXAveriusDispatch(ClientPtr client);
@@ -256,12 +295,25 @@ int ProcXAveriusWaitSemaphores(ClientPtr client);
 int ProcXAveriusSignalSemaphore(ClientPtr client);
 int ProcXAveriusDestroySemaphore(ClientPtr client);
 
+int ProcXAveriusCreateFence(ClientPtr client);
+int ProcXAveriusGetFenceStatus(ClientPtr client);
+int ProcXAveriusWaitForFence(ClientPtr client);
+int ProcXAveriusResetFence(ClientPtr client);
+int ProcXAveriusDestroyFence(ClientPtr client);
+
+int ProcXAveriusCreateBuffer(ClientPtr client);
+int ProcXAveriusGetBufferMemoryRequirements(ClientPtr client);
+int ProcXAveriusAllocateMemory(ClientPtr client);
+int ProcXAveriusFreeMemory(ClientPtr client);
+int ProcXAveriusBindBufferMemory(ClientPtr client);
+int ProcXAveriusWriteBuffer(ClientPtr client);
+int ProcXAveriusReadBuffer(ClientPtr client);
+int ProcXAveriusShaderModuleData(ClientPtr client);
+int ProcXAveriusCreateCommandPool(ClientPtr client);
+
 void xaverius_device_init(void);
 void xaverius_device_fini(void);
 void xaverius_init_property_atoms(void);
-
-int xaverius_register_physical_device(XaveriusPhysicalDevicePtr dev);
-XaveriusPhysicalDevicePtr xaverius_lookup_physical_device(XID xid);
 
 extern RESTYPE XaveriusPhysicalDeviceType;
 extern RESTYPE XaveriusLogicalDeviceType;
@@ -269,5 +321,9 @@ extern RESTYPE XaveriusCommandPoolType;
 extern RESTYPE XaveriusCommandBufferType;
 extern RESTYPE XaveriusSemaphoreType;
 extern RESTYPE XaveriusFenceType;
+extern RESTYPE XaveriusBufferType;
+extern RESTYPE XaveriusMemoryType;
+
+#define ValidateXID(x) ((x) != 0)
 
 #endif

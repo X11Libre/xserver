@@ -1,6 +1,16 @@
+/* SPDX-License-Identifier: X11 OR MIT OR AGPL-3.0-or-later
+ *
+ * Copyright © 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+ *
+ * Xaverius physical device management handlers.
+ * Uses global registry (xaverius_registry.c) for device lookup —
+ * no Screen coupling, no hardcoded devices.
+ */
+
 #include "xaverius.h"
 #include "xaverius_device.h"
 #include "xaverius_proto.h"
+#include "xaverius_intern.h"
 #include "dix.h"
 #include "resource.h"
 #include "extnsionst.h"
@@ -16,77 +26,56 @@
 
 #define ValidateXID(x) ((x) != 0)
 
-typedef struct {
-    XID xid;
-    uint32_t type;
-    XID physical_device_xid;
-    uint32_t *queue_family_indices;
-    uint32_t queue_family_count;
-    float *queue_priorities;
-    void *vulkan_device;
-} XaveriusLogicalDeviceRec, *XaveriusLogicalDevicePtr;
+RESTYPE XaveriusLogicalDeviceType = 0;
+RESTYPE XaveriusPhysicalDeviceType = 0;
+RESTYPE XaveriusCommandPoolType = 0;
+RESTYPE XaveriusCommandBufferType = 0;
+RESTYPE XaveriusSemaphoreType = 0;
+RESTYPE XaveriusFenceType = 0;
+RESTYPE XaveriusBufferType = 0;
+RESTYPE XaveriusMemoryType = 0;
 
-typedef struct {
-    XID xid;
-    uint32_t vendor_id;
-    uint32_t device_id;
-    uint32_t device_type;
-    uint32_t api_version;
-    uint32_t driver_version;
-    uint32_t compute_queue_family_count;
-    char name[256];
-    uint32_t *queue_family_indices;
-    uint32_t queue_family_count;
-} XaveriusPhysicalDeviceRec, *XaveriusPhysicalDevicePtr;
-
-static RESTYPE XaveriusLogicalDeviceType = 0;
-static RESTYPE XaveriusPhysicalDeviceType = 0;
-static RESTYPE XaveriusCommandPoolType = 0;
-static RESTYPE XaveriusCommandBufferType = 0;
-static RESTYPE XaveriusSemaphoreType = 0;
-static RESTYPE XaveriusFenceType = 0;
-
-#define XAVERIUS_MAX_PHYSICAL_DEVICES 4
-
-static XaveriusPhysicalDeviceRec xaverius_physical_devices[XAVERIUS_MAX_PHYSICAL_DEVICES];
-static int xaverius_physical_device_count = 0;
-
-static void
-xaverius_register_physical_device(XID xid, uint32_t vendor_id, uint32_t device_id,
-                                  uint32_t api_version, uint32_t driver_version,
-                                  uint32_t queue_family_count, const char *name)
+static int
+xaverius_free_logical_device(void *value, XID id)
 {
-    XaveriusPhysicalDevicePtr dev;
+    XaveriusLogicalDevicePtr device = (XaveriusLogicalDevicePtr)value;
 
-    if (xaverius_physical_device_count >= XAVERIUS_MAX_PHYSICAL_DEVICES)
-        return;
+    if (device->queue_priorities)
+        free(device->queue_priorities);
 
-    dev = &xaverius_physical_devices[xaverius_physical_device_count++];
-    dev->xid = xid;
-    dev->vendor_id = vendor_id;
-    dev->device_id = device_id;
-    dev->api_version = api_version;
-    dev->driver_version = driver_version;
-    dev->compute_queue_family_count = queue_family_count;
-    dev->queue_family_indices = NULL;
-    dev->queue_family_count = 0;
-    strncpy(dev->name, name, sizeof(dev->name) - 1);
-    dev->name[sizeof(dev->name) - 1] = '\0';
+    free(device);
+    return Success;
+}
 
-    AddResource(xid, XaveriusPhysicalDeviceType, dev);
+static int
+xaverius_free_physical_device(void *value, XID id)
+{
+    XaveriusDevicePtr dev = (XaveriusDevicePtr)value;
+
+    free(dev);
+    return Success;
 }
 
 int
 ProcXAveriusEnumeratePhysicalDevices(ClientPtr client)
 {
+    X_REQUEST_HEAD_STRUCT(xAveriusEnumeratePhysicalDevicesReq);
+
+    XaveriusDevicePtr dev;
+    uint32_t count = 0;
+
+    /* Count available devices first */
+    xorg_list_for_each_entry(dev, &xaverius_devices, list) {
+        if (dev->status == XAVERIUS_DEVICE_STATUS_AVAILABLE)
+            count++;
+    }
+
     xAveriusEnumeratePhysicalDevicesReply reply = {
         .type = X_Reply,
         .sequenceNumber = client->sequence,
-        .length = bytes_to_int32(xaverius_physical_device_count *
-                                 sz_xAveriusPhysicalDeviceInfo),
-        .nDevices = xaverius_physical_device_count
+        .length = bytes_to_int32(count * sz_xAveriusPhysicalDeviceInfo),
+        .nDevices = count
     };
-    int i;
 
     if (client->swapped) {
         swaps(&reply.sequenceNumber);
@@ -95,15 +84,22 @@ ProcXAveriusEnumeratePhysicalDevices(ClientPtr client)
     }
     dixWriteToClient(client, sz_xAveriusEnumeratePhysicalDevicesReply, &reply);
 
-    for (i = 0; i < xaverius_physical_device_count; i++) {
+    xorg_list_for_each_entry(dev, &xaverius_devices, list) {
+        if (dev->status != XAVERIUS_DEVICE_STATUS_AVAILABLE)
+            continue;
+
+        const XaveriusProviderCapabilities *caps = &dev->caps;
+        if (!caps)
+            continue;
+
         xAveriusPhysicalDeviceInfo info = {
-            .physical_device_xid = xaverius_physical_devices[i].xid,
-            .device_type = xaverius_physical_devices[i].device_type,
-            .vendor_id = xaverius_physical_devices[i].vendor_id,
-            .device_id = xaverius_physical_devices[i].device_id,
-            .api_version = xaverius_physical_devices[i].api_version,
-            .driver_version = xaverius_physical_devices[i].driver_version,
-            .compute_queue_family_count = xaverius_physical_devices[i].compute_queue_family_count,
+            .physical_device_xid = dev->xid,
+            .device_type = caps ? caps->device_type : XAVERIUS_DEVICE_TYPE_PHYSICAL,
+            .vendor_id = caps->vendor_id,
+            .device_id = caps->device_id,
+            .api_version = caps->api_version,
+            .driver_version = caps->driver_version,
+            .compute_queue_family_count = caps->compute_queue_family_count,
         };
 
         if (client->swapped) {
@@ -124,47 +120,41 @@ ProcXAveriusEnumeratePhysicalDevices(ClientPtr client)
 int
 ProcXAveriusGetPhysicalDeviceProperty(ClientPtr client)
 {
-    CARD8 *payload = (CARD8 *)client->requestBuffer + 8;
-    XID device_xid = *(XID *)payload;
-    CARD32 property_id = *(CARD32 *)(payload + 4);
+    X_REQUEST_HEAD_AT_LEAST(xAveriusGetPhysicalDevicePropertyReq);
+    X_REQUEST_FIELD_CARD32(physical_device_xid);
+    X_REQUEST_FIELD_CARD32(property_id);
+
+    XaveriusDevicePtr dev = XaveriusFindDeviceByXid(stuff->physical_device_xid);
+    if (!dev || dev->status != XAVERIUS_DEVICE_STATUS_AVAILABLE)
+        return BadMatch;
+
+    const XaveriusProviderCapabilities *caps = &dev->caps;
+    if (!caps)
+        return BadImplementation;
+
     xAveriusGetPhysicalDevicePropertyReply reply = {
         .type = X_Reply,
         .sequenceNumber = client->sequence,
         .length = 0,
-        .property_id = property_id,
+        .property_id = stuff->property_id,
         .property_value = 0
     };
-    XaveriusPhysicalDevicePtr dev = NULL;
-    int i;
 
-    if (!ValidateXID(device_xid))
-        return BadValue;
-
-    for (i = 0; i < xaverius_physical_device_count; i++) {
-        if (xaverius_physical_devices[i].xid == device_xid) {
-            dev = &xaverius_physical_devices[i];
-            break;
-        }
-    }
-
-    if (!dev)
-        return BadValue;
-
-    switch (property_id) {
-    case 0:
-        reply.property_value = dev->vendor_id;
+    switch (stuff->property_id) {
+    case 0: /* vendor_id */
+        reply.property_value = caps->vendor_id;
         break;
-    case 1:
-        reply.property_value = dev->device_id;
+    case 1: /* device_id */
+        reply.property_value = caps->device_id;
         break;
-    case 2:
-        reply.property_value = dev->api_version;
+    case 2: /* api_version */
+        reply.property_value = caps->api_version;
         break;
-    case 3:
-        reply.property_value = dev->driver_version;
+    case 3: /* driver_version */
+        reply.property_value = caps->driver_version;
         break;
-    case 4:
-        reply.property_value = dev->compute_queue_family_count;
+    case 4: /* compute_queue_family_count */
+        reply.property_value = caps->compute_queue_family_count;
         break;
     default:
         reply.property_value = 0;
@@ -185,35 +175,29 @@ ProcXAveriusGetPhysicalDeviceProperty(ClientPtr client)
 int
 ProcXAveriusGetPhysicalDeviceQueueFamilyProperties(ClientPtr client)
 {
-    CARD8 *payload = (CARD8 *)client->requestBuffer + 8;
-    XID device_xid = *(XID *)payload;
+    X_REQUEST_HEAD_AT_LEAST(xAveriusGetPhysicalDeviceQueueFamilyPropertiesReq);
+    X_REQUEST_FIELD_CARD32(physical_device_xid);
+
+    XaveriusDevicePtr dev = XaveriusFindDeviceByXid(stuff->physical_device_xid);
+    if (!dev || dev->status != XAVERIUS_DEVICE_STATUS_AVAILABLE)
+        return BadMatch;
+
+    const XaveriusProviderCapabilities *caps = &dev->caps;
+    if (!caps || !caps->queue_families || caps->queue_family_count == 0)
+        return BadImplementation;
+
     xAveriusGetPhysicalDeviceQueueFamilyPropertiesReply reply = {
         .type = X_Reply,
         .sequenceNumber = client->sequence,
         .length = 0,
         .queue_family_index = 0,
-        .queue_count = 0,
+        .queue_count = caps->queue_family_count,
         .flags = 0
     };
-    XaveriusPhysicalDevicePtr dev = NULL;
-    int i;
 
-    if (!ValidateXID(device_xid))
-        return BadValue;
-
-    for (i = 0; i < xaverius_physical_device_count; i++) {
-        if (xaverius_physical_devices[i].xid == device_xid) {
-            dev = &xaverius_physical_devices[i];
-            break;
-        }
-    }
-
-    if (!dev)
-        return BadValue;
-
-    reply.queue_family_index = 0;
-    reply.queue_count = dev->compute_queue_family_count;
-    reply.flags = 0;
+    /* Write queue family records after the fixed reply */
+    size_t records_len = caps->queue_family_count * sizeof(xavQueueFamilyInfo);
+    reply.length = bytes_to_int32(records_len);
 
     if (client->swapped) {
         swaps(&reply.sequenceNumber);
@@ -225,51 +209,23 @@ ProcXAveriusGetPhysicalDeviceQueueFamilyProperties(ClientPtr client)
     dixWriteToClient(client, sz_xAveriusGetPhysicalDeviceQueueFamilyPropertiesReply,
                      &reply);
 
+    /* Write variable queue family records */
+    for (uint32_t j = 0; j < caps->queue_family_count; j++) {
+        xavQueueFamilyInfo info = {
+            .queue_family_index = caps->queue_families[j].queue_family_index,
+            .queue_flags = caps->queue_families[j].queue_flags,
+            .queue_count = caps->queue_families[j].queue_count,
+        };
+
+        if (client->swapped) {
+            swapl(&info.queue_family_index);
+            swapl(&info.queue_flags);
+            swapl(&info.queue_count);
+        }
+        dixWriteToClient(client, sizeof(xavQueueFamilyInfo), &info);
+    }
+
     return Success;
-}
-
-static int
-xaverius_free_logical_device(void *value, XID id)
-{
-    XaveriusLogicalDevicePtr device = (XaveriusLogicalDevicePtr)value;
-
-    if (device->queue_family_indices)
-        free(device->queue_family_indices);
-    if (device->queue_priorities)
-        free(device->queue_priorities);
-
-    free(device);
-    return Success;
-}
-
-static int
-xaverius_free_physical_device(void *value, XID id)
-{
-    XaveriusPhysicalDevicePtr dev = (XaveriusPhysicalDevicePtr)value;
-
-    free(dev);
-    return Success;
-}
-
-int
-xaverius_register_physical_device(XaveriusPhysicalDevicePtr dev)
-{
-    if (!AddResource(dev->physical_device_xid, XaveriusPhysicalDeviceType, dev))
-        return BadAlloc;
-    return Success;
-}
-
-XaveriusPhysicalDevicePtr
-xaverius_lookup_physical_device(XID xid)
-{
-    XaveriusPhysicalDevicePtr dev;
-    void *result = NULL;
-    int rc = dixLookupResourceByType(&result, xid, XaveriusPhysicalDeviceType,
-                                     NULL, DixReadAccess);
-    if (rc != Success)
-        return NULL;
-    dev = (XaveriusPhysicalDevicePtr)result;
-    return dev;
 }
 
 int
@@ -300,8 +256,15 @@ ProcXAveriusCreateDevice(ClientPtr client)
     if (device_xid == 0 || physical_device_xid == 0)
         return BadValue;
 
+    /* Validate physical device exists */
+    XaveriusDevicePtr pdev = XaveriusFindDeviceByXid(physical_device_xid);
+    if (!pdev || pdev->status != XAVERIUS_DEVICE_STATUS_AVAILABLE)
+        return BadMatch;
+
     XaveriusLogicalDevicePtr existing;
-    if (dixLookupResourceByType((void **)&existing, device_xid, XaveriusLogicalDeviceType, client, DixWriteAccess) == Success)
+    if (dixLookupResourceByType((void **)&existing, device_xid,
+                                XaveriusLogicalDeviceType, client,
+                                DixWriteAccess) == Success)
         return BadIDChoice;
 
     XaveriusLogicalDevicePtr new_device = calloc(1, sizeof(XaveriusLogicalDeviceRec));
@@ -347,7 +310,9 @@ ProcXAveriusCreateDefaultDevice(ClientPtr client)
         return BadIDChoice;
 
     XaveriusLogicalDevicePtr existing;
-    if (dixLookupResourceByType((void **)&existing, device_xid, XaveriusLogicalDeviceType, client, DixWriteAccess) == Success)
+    if (dixLookupResourceByType((void **)&existing, device_xid,
+                                XaveriusLogicalDeviceType, client,
+                                DixWriteAccess) == Success)
         return BadIDChoice;
 
     XaveriusLogicalDevicePtr new_device = calloc(1, sizeof(XaveriusLogicalDeviceRec));
@@ -384,7 +349,9 @@ ProcXAveriusDestroyDevice(ClientPtr client)
         return BadValue;
 
     XaveriusLogicalDevicePtr device;
-    if (dixLookupResourceByType((void **)&device, device_xid, XaveriusLogicalDeviceType, client, DixWriteAccess) != Success)
+    if (dixLookupResourceByType((void **)&device, device_xid,
+                                XaveriusLogicalDeviceType, client,
+                                DixWriteAccess) != Success)
         return BadValue;
 
     if (device->type != XAVERIUS_DEVICE_TYPE_LOGICAL)
@@ -398,37 +365,26 @@ ProcXAveriusDestroyDevice(ClientPtr client)
 void
 xaverius_device_init(void)
 {
-    XaveriusLogicalDeviceType = CreateNewResourceType(xaverius_free_logical_device, "XAveriusLogicalDevice");
-    XaveriusPhysicalDeviceType = CreateNewResourceType(xaverius_free_physical_device, "XAveriusPhysicalDevice");
+    XaveriusLogicalDeviceType = CreateNewResourceType(xaverius_free_logical_device,
+                                                      "XAveriusLogicalDevice");
+    XaveriusPhysicalDeviceType = CreateNewResourceType(xaverius_free_physical_device,
+                                                       "XAveriusPhysicalDevice");
     XaveriusCommandPoolType = CreateNewResourceType(NULL, "XAveriusCommandPool");
     XaveriusCommandBufferType = CreateNewResourceType(NULL, "XAveriusCommandBuffer");
     XaveriusSemaphoreType = CreateNewResourceType(NULL, "XAveriusSemaphore");
     XaveriusFenceType = CreateNewResourceType(NULL, "XAveriusFence");
 
-    xaverius_register_physical_device(0x1001, 0x10DE, 0x2204, 0x00010000, 0x000F0000,
-                                      1, "NVIDIA GV100");
-    xaverius_register_physical_device(0x1002, 0x10DE, 0x2206, 0x00010000, 0x000F0000,
-                                      2, "NVIDIA GV100");
-    xaverius_register_physical_device(0x1003, 0x1002, 0x15D6, 0x00010006, 0x00170000,
-                                      1, "AMD Radeon RX 6800");
-    xaverius_register_physical_device(0x1004, 0x8086, 0x5668, 0x00020000, 0x000A0000,
-                                      1, "Intel Iris Xe");
+    /* No hardcoded devices — devices are registered by DDX providers via
+     * XaveriusRegisterProvider() / XaveriusRegisterDevice(). */
 }
 
 void
 xaverius_device_fini(void)
 {
-    int i;
-
     if (XaveriusLogicalDeviceType)
         FreeResourceByType(0, XaveriusLogicalDeviceType, TRUE);
     if (XaveriusPhysicalDeviceType)
         FreeResourceByType(0, XaveriusPhysicalDeviceType, TRUE);
-
-    for (i = 0; i < xaverius_physical_device_count; i++) {
-        free(xaverius_physical_devices[i].queue_family_indices);
-    }
-    xaverius_physical_device_count = 0;
 }
 
 int

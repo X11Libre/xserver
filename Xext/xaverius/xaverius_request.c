@@ -4,16 +4,6 @@
 #include "dix.h"
 #include "dixstruct.h"
 
-extern int ProcXAveriusDestroyCommandPool(ClientPtr client);
-extern int ProcXAveriusResetCommandBuffer(ClientPtr client);
-extern int ProcXAveriusCommandBufferData(ClientPtr client);
-extern int ProcXAveriusQueueSubmit(ClientPtr client);
-extern int ProcXAveriusCreateSemaphore(ClientPtr client);
-extern int ProcXAveriusGetSemaphoreCounterValue(ClientPtr client);
-extern int ProcXAveriusWaitSemaphores(ClientPtr client);
-extern int ProcXAveriusSignalSemaphore(ClientPtr client);
-extern int ProcXAveriusDestroySemaphore(ClientPtr client);
-
 static int
 ProcXAveriusDispatchInternal(ClientPtr client)
 {
@@ -42,6 +32,8 @@ ProcXAveriusDispatchInternal(ClientPtr client)
         return ProcXAveriusDestroyDevice(client);
     case XAVERIUS_SUBOPCODE_GET_PHYSICAL_DEVICE_MEMORY_PROPERTIES:
         return ProcXAveriusGetPhysicalDeviceMemoryProperties(client);
+    case XAVERIUS_SUBOPCODE_CREATE_COMMAND_POOL:
+        return ProcXAveriusCreateCommandPool(client);
     case XAVERIUS_SUBOPCODE_DESTROY_COMMAND_POOL:
         return ProcXAveriusDestroyCommandPool(client);
     case XAVERIUS_SUBOPCODE_RESET_COMMAND_BUFFER:
@@ -60,6 +52,16 @@ ProcXAveriusDispatchInternal(ClientPtr client)
         return ProcXAveriusSignalSemaphore(client);
     case XAVERIUS_SUBOPCODE_DESTROY_SEMAPHORE:
         return ProcXAveriusDestroySemaphore(client);
+    case XAVERIUS_SUBOPCODE_CREATE_FENCE:
+        return ProcXAveriusCreateFence(client);
+    case XAVERIUS_SUBOPCODE_GET_FENCE_STATUS:
+        return ProcXAveriusGetFenceStatus(client);
+    case XAVERIUS_SUBOPCODE_WAIT_FOR_FENCE:
+        return ProcXAveriusWaitForFence(client);
+    case XAVERIUS_SUBOPCODE_RESET_FENCE:
+        return ProcXAveriusResetFence(client);
+    case XAVERIUS_SUBOPCODE_DESTROY_FENCE:
+        return ProcXAveriusDestroyFence(client);
     default:
         return BadRequest;
     }

@@ -1,5 +1,6 @@
 #include "xaverius.h"
 #include "xaverius_device.h"
+#include "xaverius_registry.h"
 #include "xaverius_proto.h"
 #include "extnsionst.h"
 #include "xf86.h"
@@ -19,12 +20,14 @@ XAveriusExtensionInit(ExtensionEntry *extEntry)
     extEntry->eventBase = XAveriusEventBase;
 
     xaverius_device_init();
+    XaveriusRegistryInit();
     xaverius_init_property_atoms();
 }
 
 static void
 XAveriusExtensionFini(ExtensionEntry *extEntry)
 {
+    XaveriusRegistryFini();
     xaverius_device_fini();
 }
 
@@ -45,5 +48,6 @@ xaverius_extension_init(void)
 void
 xaverius_extension_fini(void)
 {
+    XaveriusRegistryFini();
     xaverius_device_fini();
 }

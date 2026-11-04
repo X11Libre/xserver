@@ -60,4 +60,62 @@ typedef struct {
 
 #define sz_xAveriusGetPhysicalDeviceQueueFamilyPropertiesReply 16
 
+/* Request structs for Physical Device operations (subopcodes 1-3). */
+
+typedef struct {
+    xAveriusReq header;
+    XID physical_device_xid;
+    CARD32 property_id;
+} xAveriusGetPhysicalDevicePropertyReq;
+
+#define sz_xAveriusGetPhysicalDevicePropertyReq 16
+
+typedef struct {
+    xAveriusReq header;
+    XID physical_device_xid;
+} xAveriusGetPhysicalDeviceQueueFamilyPropertiesReq;
+
+#define sz_xAveriusGetPhysicalDeviceQueueFamilyPropertiesReq 12
+
+typedef struct {
+    xAveriusReq header;
+} xAveriusEnumeratePhysicalDevicesReq;
+
+#define sz_xAveriusEnumeratePhysicalDevicesReq 8
+
+/* Queue family description as reported by a DDX backend. */
+typedef struct _xavQueueFamilyInfo {
+    uint32_t queue_family_index;
+    uint32_t queue_flags;
+    uint32_t queue_count;
+} xavQueueFamilyInfo;
+
+/* Memory type description as reported by a DDX backend. */
+typedef struct _xavMemoryTypeInfo {
+    uint32_t memory_type_index;
+    uint32_t heap_index;
+    uint32_t property_flags;
+} xavMemoryTypeInfo;
+
+/* Memory heap description as reported by a DDX backend. */
+typedef struct _xavMemoryHeapInfo {
+    uint32_t memory_heap_index;
+    uint64_t size;
+    uint32_t memory_heap_flags;
+} xavMemoryHeapInfo;
+
+/* Reply struct for GetBufferMemoryRequirements (subopcode 17). */
+typedef struct {
+    BYTE type;
+    BYTE pad1;
+    CARD16 sequenceNumber;
+    CARD32 length;
+    CARD64 size;
+    CARD64 alignment;
+    CARD32 memory_type_bits;
+    CARD32 reserved;
+} xAveriusGetBufferMemoryRequirementsReply;
+
+#define sz_xAveriusGetBufferMemoryRequirementsReply 32
+
 #endif

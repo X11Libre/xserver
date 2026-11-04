@@ -6,6 +6,9 @@ srcs_xaverius = [
     'xaverius_cmd.c',
     'xaverius_queue.c',
     'xaverius_sync.c',
+    'dispatch_memory.c',
+    'xaverius_registry.c',
+    'xaverius_screen.c',
 ]
 
 libxserver_xaverius = static_library('xserver_xaverius',
