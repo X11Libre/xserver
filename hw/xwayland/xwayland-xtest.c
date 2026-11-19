@@ -335,7 +335,7 @@ setup_ei_from_socket(struct xwl_ei_client *xwl_ei_client)
 }
 
 static struct xwl_ei_client *
-setup_ei(ClientPtr client)
+setup_ei(ClientPtr client, bool *ei_available)
 {
     ScreenPtr pScreen = screenInfo.screens[0];
     struct xwl_ei_client *xwl_ei_client = NULL;
@@ -345,6 +345,8 @@ setup_ei(ClientPtr client)
     const char *cmdname;
     char *client_name = NULL;
     bool status = false;
+
+    *ei_available = true;
 
     cmdname = GetClientCmdName(client);
     if (cmdname) {
@@ -392,7 +394,7 @@ setup_ei(ClientPtr client)
         ei_unref(ei);
         error_ei("EI setup failed\n");
         /* We failed to setup EI using either backends, give up on EI. */
-        xwayland_restore_xtest();
+        *ei_available = false;
     }
 
  out:
@@ -648,6 +650,7 @@ xwayland_xtest_send_events(DeviceIntPtr dev,
     ClientPtr client;
     struct xwl_ei_client *xwl_ei_client;
     bool accept = false;
+    bool ei_available = true;
 
     if (!IsXTestDevice(dev, NULL))
         return;
@@ -661,8 +664,10 @@ xwayland_xtest_send_events(DeviceIntPtr dev,
     }
 
     if (!xwl_ei_client) {
-        if (!(xwl_ei_client = setup_ei(client))) {
+        if (!(xwl_ei_client = setup_ei(client, &ei_available))) {
             xwayland_xtest_fallback(dev, type, detail, flags, mask);
+            if (!ei_available)
+                xwayland_restore_xtest();
             return;
         }
     }
