@@ -237,7 +237,8 @@ if build_xorg
      'list.c',
      'list_zeroinit.c',
      'misc.c',
-     'checked-math.c',
+     'checked-math-builtins.c',
+     'checked-math-fallbacks.c',
      'sha1.c',
      'signal-logging.c',
      'string.c',
@@ -250,7 +251,7 @@ if build_xorg
      'xtest.c',
      'ddc-tests.c',
     ]
-    unit_c_args = ['-DXORG_TESTS']
+    unit_c_args = ['-DXORG_TESTS', '-DHAVE_DIX_CONFIG_H']
     unit_includes = [inc, xorg_inc]
 
     if build_res
