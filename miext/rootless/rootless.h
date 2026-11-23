@@ -65,6 +65,9 @@ typedef struct _RootlessWindowRec {
 
     unsigned int is_drawing:1;  // Currently drawing?
     unsigned int is_reorder_pending:1;
+    /* The frame size is not yet width and height. Rootless sets this only for a window that is neither realized nor
+       drawing. Call RootlessFlushPendingResize before any use of wid that depends on the frame size. */
+    unsigned int is_resize_pending:1;
     unsigned int is_offscreen:1;
     unsigned int is_obscured:1;
 } RootlessWindowRec, *RootlessWindowPtr;
