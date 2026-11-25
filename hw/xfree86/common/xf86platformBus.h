@@ -45,7 +45,9 @@ void xf86PlatformScanPciDev(void);
 const char *xf86PlatformFindHotplugDriver(int dev_index);
 
 extern int xf86_num_platform_devices;
-extern struct xf86_platform_device *xf86_platform_devices;
+/* each device is allocated on its own: entities and drivers keep pointers
+ * to it, so it must not move while the list changes */
+extern struct xf86_platform_device **xf86_platform_devices;
 
 extern int
 xf86_add_platform_device(struct OdevAttributes *attribs, Bool unowned);
@@ -68,7 +70,7 @@ xf86_platform_device_odev_attributes(struct xf86_platform_device *device)
 static inline struct OdevAttributes *
 xf86_platform_odev_attributes(int index)
 {
-    struct xf86_platform_device *device = &xf86_platform_devices[index];
+    struct xf86_platform_device *device = xf86_platform_devices[index];
 
     return device->attribs;
 }
