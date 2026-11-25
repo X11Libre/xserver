@@ -67,7 +67,8 @@ SProcXIPassiveGrabDevice(ClientPtr client)
     REQUEST_FIXED_SIZE(xXIPassiveGrabDeviceReq,
         ((uint32_t) stuff->mask_len + stuff->num_modifiers) *4);
 
-    SwapLongs((CARD32*)&stuff[1], stuff->num_modifiers + stuff->mask_len);
+    /* the event mask is a byte array: swap only the modifiers after it */
+    SwapLongs((CARD32 *) &stuff[1] + stuff->mask_len, stuff->num_modifiers);
 
     return ProcXIPassiveGrabDevice(client);
 }
