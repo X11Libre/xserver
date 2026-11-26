@@ -66,6 +66,8 @@
 #include "xserver-properties.h"
 #include "eventstr.h"
 
+#include "xtest_priv.h"
+
 Bool noTestExtensions = FALSE;
 
 /* XTest events are sent during request processing and may be interrupted by
@@ -169,6 +171,67 @@ XTestDeviceSendEvents(DeviceIntPtr dev,
 
     for (i = 0; i < nevents; i++)
         mieqProcessDeviceEvent(dev, &xtest_evlist[i], miPointerGetScreen(inputInfo.pointer));
+}
+
+/**
+ * XTestCopyValuators - validate and copy valuator values for XTestFakeInput.
+ *
+ * @valuators:   destination stack array
+ * @base:        current destination index into @valuators (== base from caller)
+ * @numAxes:     device's axis count (dev->valuator->numAxes)
+ * @dv:          deviceValuator event to copy
+ *
+ * Returns Success on success, BadValue if num_valuators is out of range or
+ * if the copy would write past the end of the valuators stack array or
+ * exceed the device's axis count. No write occurs unless every check passes.
+ *
+ * All comparisons use subtraction rather than addition to avoid signed
+ * integer overflow when computing destination indices.
+ */
+int
+XTestCopyValuators(int *valuators, int base, int numAxes, deviceValuator *dv)
+{
+    int count;
+
+    if (base < 0 || base >= numAxes)
+        return BadValue;
+    if (base >= MAX_VALUATORS)
+        return BadValue;
+
+    count = dv->num_valuators;
+    if (count < 1 || count > 6)
+        return BadValue;
+
+    /* axis end within numAxes: count > numAxes - base */
+    if (count > numAxes - base)
+        return BadValue;
+
+    /* destination end within MAX_VALUATORS: count > MAX_VALUATORS - base */
+    if (count > MAX_VALUATORS - base)
+        return BadValue;
+
+    switch (count) {
+    case 6:
+        valuators[base + 5] = dv->valuator5;
+        /* fallthrough */
+    case 5:
+        valuators[base + 4] = dv->valuator4;
+        /* fallthrough */
+    case 4:
+        valuators[base + 3] = dv->valuator3;
+        /* fallthrough */
+    case 3:
+        valuators[base + 2] = dv->valuator2;
+        /* fallthrough */
+    case 2:
+        valuators[base + 1] = dv->valuator1;
+        /* fallthrough */
+    case 1:
+        valuators[base] = dv->valuator0;
+        break;
+    }
+
+    return Success;
 }
 
 static int
@@ -284,43 +347,15 @@ ProcXTestFakeInput(ClientPtr client)
                 client->errorValue = dv->first_valuator;
                 return BadValue;
             }
-            if (dv->num_valuators < 1 || dv->num_valuators > 6) {
+
+            if (XTestCopyValuators(valuators, base, dev->valuator->numAxes,
+                                   dv) != Success) {
                 client->errorValue = dv->num_valuators;
                 return BadValue;
-            }
-
-            /* Validate that the valuators stay within the device's axis
-             * count *before* writing them, otherwise an attacker-controlled
-             * first_valuator/num_valuators combination writes past the end of
-             * the fixed-size valuators[MAX_VALUATORS] stack array. */
-            numValuators += dv->num_valuators;
-            if (firstValuator + numValuators > dev->valuator->numAxes) {
-                client->errorValue = dv->num_valuators;
-                return BadValue;
-            }
-
-            switch (dv->num_valuators) {
-            case 6:
-                valuators[base + 5] = dv->valuator5;
-                /* fallthrough */
-            case 5:
-                valuators[base + 4] = dv->valuator4;
-                /* fallthrough */
-            case 4:
-                valuators[base + 3] = dv->valuator3;
-                /* fallthrough */
-            case 3:
-                valuators[base + 2] = dv->valuator2;
-                /* fallthrough */
-            case 2:
-                valuators[base + 1] = dv->valuator1;
-                /* fallthrough */
-            case 1:
-                valuators[base] = dv->valuator0;
-                break;
             }
 
             base += dv->num_valuators;
+            numValuators += dv->num_valuators;
         }
         type = type - XI_DeviceKeyPress + KeyPress;
 

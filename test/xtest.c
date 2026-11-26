@@ -45,6 +45,10 @@
 #include "Xext/sync/syncsrv.h"
 #include "tests-common.h"
 
+#include <X11/extensions/XIproto.h>
+
+#include "Xext/xtest/xtest_priv.h"
+
 /**
  */
 
@@ -155,12 +159,174 @@ xtest_properties(void)
     xtest_cleanup();
 }
 
+/**
+ * xtest_valuator_bounds - exercise XTestCopyValuators at the MAX_VALUATORS
+ * stack boundary. The vulnerable code accepted firstValuator == numAxes ==
+ * MAX_VALUATORS and wrote valuators[MAX_VALUATORS] before rejecting the
+ * request, smashing the stack. A sentinel placed immediately after the
+ * array makes any out-of-bounds write observable.
+ */
+static void
+xtest_valuator_bounds(void)
+{
+    const int sentinel = 0x12345678;
+    int valuators[MAX_VALUATORS + 1];
+    deviceValuator dv = {
+        .num_valuators = 1,
+        .valuator0 = 0xdeadbeef,
+    };
+    int i;
+
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        valuators[i] = sentinel;
+
+    /*
+     * Vulnerable equality boundary: base == numAxes == MAX_VALUATORS.
+     * Even a single valuator must be rejected; valuators[MAX_VALUATORS]
+     * (the sentinel) must remain untouched.
+     */
+    assert(XTestCopyValuators(valuators, MAX_VALUATORS, MAX_VALUATORS,
+                              &dv) == BadValue);
+    assert(valuators[MAX_VALUATORS] == sentinel);
+
+    /* The final six slots are valid, but the following slot is not. */
+    dv.num_valuators = 6;
+    dv.valuator0 = 10;
+    dv.valuator1 = 11;
+    dv.valuator2 = 12;
+    dv.valuator3 = 13;
+    dv.valuator4 = 14;
+    dv.valuator5 = 15;
+    assert(XTestCopyValuators(valuators, MAX_VALUATORS - 6,
+                              MAX_VALUATORS, &dv) == Success);
+    for (i = 0; i < 6; i++)
+        assert(valuators[MAX_VALUATORS - 6 + i] == 10 + i);
+    assert(valuators[MAX_VALUATORS] == sentinel);
+
+    /* One more value would cross both the device and stack-array bounds. */
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        valuators[i] = sentinel;
+    assert(XTestCopyValuators(valuators, MAX_VALUATORS - 5,
+                              MAX_VALUATORS, &dv) == BadValue);
+    assert(valuators[MAX_VALUATORS - 5] == sentinel);
+    assert(valuators[MAX_VALUATORS] == sentinel);
+
+    /* Invalid counts: 0 and 7. */
+    dv.num_valuators = 0;
+    assert(XTestCopyValuators(valuators, 0, MAX_VALUATORS, &dv) == BadValue);
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        assert(valuators[i] == sentinel);
+
+    dv.num_valuators = 7;
+    assert(XTestCopyValuators(valuators, 0, MAX_VALUATORS, &dv) == BadValue);
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        assert(valuators[i] == sentinel);
+
+    /* Negative base and out-of-range base. */
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        valuators[i] = sentinel;
+    dv.num_valuators = 1;
+    assert(XTestCopyValuators(valuators, -1, MAX_VALUATORS, &dv) == BadValue);
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        assert(valuators[i] == sentinel);
+
+    assert(XTestCopyValuators(valuators, MAX_VALUATORS + 1, MAX_VALUATORS, &dv) == BadValue);
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        assert(valuators[i] == sentinel);
+
+    /* Multi-record: valid 6+6 chain (second record writes indices 6..11). */
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        valuators[i] = sentinel;
+    dv.num_valuators = 6;
+    dv.valuator0 = 1;
+    dv.valuator1 = 2;
+    dv.valuator2 = 3;
+    dv.valuator3 = 4;
+    dv.valuator4 = 5;
+    dv.valuator5 = 6;
+    assert(XTestCopyValuators(valuators, 0, MAX_VALUATORS, &dv) == Success);
+    for (i = 0; i < 6; i++)
+        assert(valuators[i] == i + 1);
+    assert(valuators[6] == sentinel);
+
+    dv.valuator0 = 10;
+    dv.valuator1 = 11;
+    dv.valuator2 = 12;
+    dv.valuator3 = 13;
+    dv.valuator4 = 14;
+    dv.valuator5 = 15;
+    assert(XTestCopyValuators(valuators, 6, MAX_VALUATORS, &dv) == Success);
+    for (i = 0; i < 6; i++)
+        assert(valuators[6 + i] == 10 + i);
+    assert(valuators[12] == sentinel);
+
+    /* Later record crossing MAX_VALUATORS: base=35, count=2 -> would write 35,36. */
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        valuators[i] = sentinel;
+    dv.num_valuators = 2;
+    dv.valuator0 = 100;
+    dv.valuator1 = 101;
+    assert(XTestCopyValuators(valuators, 35, MAX_VALUATORS, &dv) == BadValue);
+    assert(valuators[35] == sentinel);
+    assert(valuators[MAX_VALUATORS] == sentinel);
+
+    /* Later record device-axis overrun: base=34, numAxes=35, count=2.
+     * Stack check: MAX_VALUATORS - base = 2, count=2 <= 2 -> passes.
+     * Device-axis check: numAxes - base = 1, count=2 > 1 -> fails.
+     * This isolates the device-axis check from the stack check. */
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        valuators[i] = sentinel;
+    dv.num_valuators = 2;
+    dv.valuator0 = 200;
+    dv.valuator1 = 201;
+    assert(XTestCopyValuators(valuators, 34, 35, &dv) == BadValue);
+    assert(valuators[34] == sentinel);
+    assert(valuators[35] == sentinel);
+    assert(valuators[MAX_VALUATORS] == sentinel);
+
+    /* Isolated MAX_VALUATORS stack-bound guard: device-axis room passes,
+     * stack room fails.
+     * base=35, numAxes=37, count=2:
+     *   numAxes - base = 2, count=2 <= 2 -> device-axis check passes.
+     *   MAX_VALUATORS - base = 1, count=2 > 1 -> stack-bound check fails.
+     * If the MAX_VALUATORS check were removed, this would write indices 35,36.
+     * This is a synthetic helper-level boundary test; a real device cannot
+     * have numAxes > MAX_VALUATORS. */
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        valuators[i] = sentinel;
+    dv.num_valuators = 2;
+    dv.valuator0 = 300;
+    dv.valuator1 = 301;
+    assert(XTestCopyValuators(valuators, 35, 37, &dv) == BadValue);
+    assert(valuators[35] == sentinel);
+    assert(valuators[MAX_VALUATORS] == sentinel);
+
+    /* Isolated base >= MAX_VALUATORS check: base=36, numAxes=37, count=1.
+     * base >= MAX_VALUATORS is checked first and must reject before any
+     * destination write. This directly exercises the base >= MAX_VALUATORS
+     * guard; real devices cannot have numAxes > MAX_VALUATORS. */
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        valuators[i] = sentinel;
+    dv.num_valuators = 1;
+    dv.valuator0 = 400;
+    assert(XTestCopyValuators(valuators, 36, 37, &dv) == BadValue);
+    assert(valuators[MAX_VALUATORS] == sentinel);
+
+    /* Original firstValuator == numAxes == MAX_VALUATORS equality boundary (base=36, numAxes=36). */
+    for (i = 0; i <= MAX_VALUATORS; i++)
+        valuators[i] = sentinel;
+    dv.num_valuators = 1;
+    assert(XTestCopyValuators(valuators, 36, 36, &dv) == BadValue);
+    assert(valuators[MAX_VALUATORS] == sentinel);
+}
+
 const testfunc_t*
 xtest_test(void)
 {
     static const testfunc_t testfuncs[] = {
         xtest_init_devices,
         xtest_properties,
+        xtest_valuator_bounds,
         NULL,
     };
     return testfuncs;
