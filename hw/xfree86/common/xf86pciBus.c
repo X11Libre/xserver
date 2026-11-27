@@ -1143,7 +1143,6 @@ xf86VideoPtrToDriverList(struct pci_device *dev, XF86MatchedDrivers *md)
 #if defined(__linux__) || defined(__NetBSD__)
         driverList[idx++] = "nouveau";
 #endif
-        driverList[idx++] = "modesetting";
         driverList[idx++] = "nvidia";
         driverList[idx++] = "nv";
         break;
