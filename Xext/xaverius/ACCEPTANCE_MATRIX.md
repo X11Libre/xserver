@@ -1,7 +1,7 @@
 # Xaverius PhysicalDevice Registry — Acceptance Matrix
 
 **Branch:** `wip/xaverius-nautilus`  
-**HEAD:** `284745fb40d23fe57790c74938f78da0567d4aad` (19 commits ahead of `wip/xaverius` at `9cc27e103`)  
+**HEAD:** `f5729545c15b23b5902d491b8197f6ad3e273822` (20 commits ahead of `wip/xaverius` at `9cc27e103`)  
 **Spec Authority:** `metux/xav-design` branch `docs/restructure-2026-10-21` (cloned at `_WORK_/xav-design`)  
 **Audit Date:** 2026-11-28  
 **Auditor:** Nautilus (fleet ship)
@@ -251,13 +251,14 @@ All 7 test functions in `xaverius_qv_protocol_test()` pass.
 
 ### Changed Files (from base `wip/xaverius` at `9cc27e103`)
 
-*Only files changed in this branch delta (19 commits ahead):*
+*Only files changed in this branch delta (20 commits ahead):*
 
 ```
 Xext/xaverius/registry.c             # Core implementation (all 4 stages); role->module_lease assignment, quiesce_state=ACTIVE, ModuleRoleRetain/Release, ModuleLeaseRetain/Release, ModuleRoleLease accessor, quarantine retry lifecycle, init idempotency, callback admission gate, DIX wrapper refcount
 Xext/xaverius/xaverius_intern.h      # Internal types, enums, ABI versions, registry API; ModuleRole descriptor with module_lease, ModuleLease struct with typed callbacks, ModuleRole with module_lease field, new API prototypes
 Xext/xaverius/xaverius_priv.h        # DDX-facing ABI v1 (installed header)
 test/xaverius-registry.c             # Unit tests (28 test functions incl. Blocker 4 regression tests: admission closed, DIX lifecycle, fini quiesce pending/failure, preference immutability, init reentry, quarantine retry retirement; + 4 new focused regression: shared owner lease, owner release after all roles finalize, failed role creation no lease, permanent role no loader lease; + ordered exact-once release)
+Xext/xaverius/ACCEPTANCE_MATRIX.md   # This matrix, updated to final HEAD
 ```
 
 *Inherited from base `wip/xaverius` (not part of this branch delta):*
@@ -299,7 +300,7 @@ ninja -C build-xaverius
 
 | Item | Value |
 |------|-------|
-| **HEAD** | `284745fb40d23fe57790c74938f78da0567d4aad` (19 commits ahead of `wip/xaverius` at `9cc27e103`) |
+| **HEAD** | `f5729545c15b23b5902d491b8197f6ad3e273822` (20 commits ahead of `wip/xaverius` at `9cc27e103`) |
 | **Branch** | `wip/xaverius-nautilus` |
 | **Build Status** | ✅ Clean (`ninja -C build-xaverius -Dwerror=true`, all targets link, exit 0) |
 | **Unit Tests** | ✅ All 28 registry tests + 7 QV tests pass; pre-existing `signal_logging_test` FAIL unrelated to xaverius |
