@@ -269,7 +269,7 @@ CreateWellKnownSockets(void)
         LogSetDisplay();
     }
 
-    if (ListenTransCount >= MAX_CONNECTIONS) {
+    if (ListenTransCount < 0 || ListenTransCount >= MAX_CONNECTIONS) {
         FatalError ("Tried to clear too many listening sockets - OOM");
         return; // mostly to keep GCC from complaining about too large alloc
     }
