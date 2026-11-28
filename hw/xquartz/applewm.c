@@ -54,6 +54,7 @@
 #include "darwin.h"
 #define _APPLEWM_SERVER_
 #include <X11/extensions/applewmproto.h>
+#include <X11/extensions/applewmconst.h>
 #include "applewmExt.h"
 #include "X11Application.h"
 #include "protocol-versions.h"
@@ -138,6 +139,9 @@ AppleWMDoReorderWindow(WindowPtr pWin)
     return 1;
 }
 
+/* Reported when libXplugin cannot draw a frame icon. FrameDrawWithIcon then draws the X11 logo. */
+#define APPLEWM_MINOR_VERSION_NO_FRAME_ICON 3
+
 static int
 ProcAppleWMQueryVersion(register ClientPtr client)
 {
@@ -145,7 +149,10 @@ ProcAppleWMQueryVersion(register ClientPtr client)
 
     xAppleWMQueryVersionReply reply = {
         .majorVersion = SERVER_APPLEWM_MAJOR_VERSION,
-        .minorVersion = SERVER_APPLEWM_MINOR_VERSION,
+        .minorVersion =
+            ((appleWMProcs->CanDrawFrameIcon && appleWMProcs->CanDrawFrameIcon())
+            ? SERVER_APPLEWM_MINOR_VERSION
+            : APPLEWM_MINOR_VERSION_NO_FRAME_ICON),
         .patchVersion = SERVER_APPLEWM_PATCH_VERSION,
     };
 
@@ -601,6 +608,55 @@ ProcAppleWMFrameDraw(register ClientPtr client)
     return Success;
 }
 
+static int
+ProcAppleWMFrameDrawWithIcon(register ClientPtr client)
+{
+    BoxRec ir, or;
+    unsigned int icon_bytes;
+    const uint32_t *icon_argb = NULL;
+    unsigned char *title_bytes;
+    int err;
+    REQUEST(xAppleWMFrameDrawWithIconReq);
+    WindowPtr pWin;
+
+    REQUEST_AT_LEAST_SIZE(xAppleWMFrameDrawWithIconReq);
+
+    if (Success != dixLookupWindow(&pWin, stuff->window, client,
+                                   DixReadAccess))
+        return BadValue;
+
+    if (stuff->icon_width > AppleWMFrameIconMaxSize ||
+        stuff->icon_height > AppleWMFrameIconMaxSize ||
+        (stuff->icon_width == 0) != (stuff->icon_height == 0)) {
+        client->errorValue = stuff->icon_width;
+        return BadValue;
+    }
+    if (stuff->title_length > AppleWMFrameTitleMaxLength) {
+        client->errorValue = stuff->title_length;
+        return BadValue;
+    }
+
+    /* The caps above bound both terms, so the sum cannot overflow. */
+    icon_bytes = stuff->icon_width * stuff->icon_height * 4;
+    if (client->req_len != bytes_to_int32(sizeof(xAppleWMFrameDrawWithIconReq) +
+                                          icon_bytes + stuff->title_length))
+        return BadLength;
+
+    if (icon_bytes != 0)
+        icon_argb = (const uint32_t *)&stuff[1];
+    title_bytes = (unsigned char *)&stuff[1] + icon_bytes;
+
+    ir = make_box(stuff->ix, stuff->iy, stuff->iw, stuff->ih);
+    or = make_box(stuff->ox, stuff->oy, stuff->ow, stuff->oh);
+
+    err = appleWMProcs->FrameDraw(pWin, stuff->frame_class,
+                                  stuff->frame_attr, &or, &ir,
+                                  stuff->title_length, title_bytes,
+                                  TRUE, stuff->icon_width, stuff->icon_height,
+                                  icon_argb);
+    return err;
+}
+
 /* dispatch */
 
 static int
@@ -649,6 +705,9 @@ ProcAppleWMDispatch(register ClientPtr client)
 
     case X_AppleWMFrameDraw:
         return ProcAppleWMFrameDraw(client);
+
+    case X_AppleWMFrameDrawWithIcon:
+        return ProcAppleWMFrameDrawWithIcon(client);
 
     case X_AppleWMSendPSN:
         return ProcAppleWMSendPSN(client);
