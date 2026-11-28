@@ -114,6 +114,21 @@ xprAttachTransient(WindowPtr pWinChild, WindowPtr pWinParent)
 }
 #endif
 
+static Bool
+xprCanDrawFrameIcon(void)
+{
+#if XPLUGIN_VERSION >= 8
+#if XPLUGIN_VERSION_MIN_REQUIRED < 8
+    /* Weakly imported: NULL on a system with an older libXplugin. */
+    return xp_frame_draw_with_icon != NULL;
+#else
+    return TRUE;
+#endif
+#else
+    return FALSE;
+#endif
+}
+
 static int
 xprFrameDraw(WindowPtr pWin,
              xp_frame_class class,
@@ -121,9 +136,14 @@ xprFrameDraw(WindowPtr pWin,
              const BoxRec *outer,
              const BoxRec *inner,
              unsigned int title_len,
-             const unsigned char *title_bytes)
+             const unsigned char *title_bytes,
+             Bool with_icon,
+             unsigned int icon_width,
+             unsigned int icon_height,
+             const uint32_t *icon_argb)
 {
     xp_window_id wid;
+    xp_error err;
 
     wid = x_cvt_vptr_to_uint(RootlessFrameForWindow(pWin, FALSE));
     if (wid == 0)
@@ -135,8 +155,25 @@ xprFrameDraw(WindowPtr pWin,
      */
     RootlessStopDrawing(pWin, FALSE);
 
-    if (xp_frame_draw(wid, class, attr, outer, inner,
-                      title_len, title_bytes) != Success) {
+    /* Without WITH_ICON, or when libXplugin cannot draw an icon, draw the X11 logo. A NULL ICON_ARGB draws no icon. */
+#if XPLUGIN_VERSION >= 8
+    if (with_icon && xprCanDrawFrameIcon())
+        err = xp_frame_draw_with_icon(wid, class, attr, outer, inner,
+                                      title_len, title_bytes,
+                                      icon_width, icon_height, icon_argb);
+    else
+        err = xp_frame_draw(wid, class, attr, outer, inner,
+                            title_len, title_bytes);
+#else
+    (void)with_icon;
+    (void)icon_width;
+    (void)icon_height;
+    (void)icon_argb;
+    err = xp_frame_draw(wid, class, attr, outer, inner,
+                        title_len, title_bytes);
+#endif
+
+    if (err != Success) {
         return BadValue;
     }
 
@@ -152,11 +189,14 @@ static AppleWMProcsRec xprAppleWMProcs = {
     xprFrameDraw,
 #if defined(XPLUGIN_VERSION) && XPLUGIN_VERSION >= 3
     xp_set_dock_proxy,
-    xprAttachTransient
+    xprAttachTransient,
+    xprCanDrawFrameIcon
 #elif defined(XPLUGIN_VERSION) && XPLUGIN_VERSION >= 2
     xp_set_dock_proxy,
+    NULL,
     NULL
 #else
+    NULL,
     NULL,
     NULL
 #endif
