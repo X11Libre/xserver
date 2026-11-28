@@ -114,7 +114,7 @@ dri2proto_dep = dependency('dri2proto', version: '>= 2.8', fallback: ['xorgproto
 dri3proto_dep = dependency('dri3proto', version: '>= 1.4', fallback: ['xorgproto', 'ext_xorgproto'], required: get_option('dri3') == 'true')
 xineramaproto_dep = dependency('xineramaproto', fallback: ['xorgproto', 'ext_xorgproto'])
 xf86vidmodeproto_dep = dependency('xf86vidmodeproto', version: '>= 2.2.99.1', fallback: ['xorgproto', 'ext_xorgproto'])
-applewmproto_dep = dependency('applewmproto', version: '>= 1.4', fallback: ['xorgproto', 'ext_xorgproto'], required: false)
+applewmproto_dep = dependency('applewmproto', version: '>= 1.5.0', fallback: ['xorgproto', 'ext_xorgproto'], required: false)
 xshmfence_dep = dependency('xshmfence', version: xshmfence_req, required: false)
 dpmsproto_dep = dependency('dpmsproto', version: '>= 1.2', required: get_option('dpms'))
 
@@ -275,6 +275,9 @@ endif
 build_rootless = false
 if build_xquartz
     build_rootless = true
+    if not applewmproto_dep.found()
+        error('Xquartz needs applewmproto >= 1.5.0')
+    endif
 endif
 
 build_xvfb = get_option('xvfb')
