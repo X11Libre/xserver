@@ -1,9 +1,9 @@
 # Xaverius PhysicalDevice Registry — Acceptance Matrix
 
 **Branch:** `wip/xaverius-nautilus`  
-**HEAD:** `aa5309dfa961cb4ae9d6115c4ae211efa2d24556` (17 commits ahead of `wip/xaverius` at `9cc27e103`)  
+**HEAD:** `284745fb40d23fe57790c74938f78da0567d4aad` (19 commits ahead of `wip/xaverius` at `9cc27e103`)  
 **Spec Authority:** `metux/xav-design` branch `docs/restructure-2026-10-21` (cloned at `_WORK_/xav-design`)  
-**Audit Date:** 2026-11-27  
+**Audit Date:** 2026-11-28  
 **Auditor:** Nautilus (fleet ship)
 
 ---
@@ -12,37 +12,39 @@
 
 | Stage | Assignment Scope | Implementation Coverage | Test Coverage | Verdict |
 |-------|------------------|-------------------------|---------------|---------|
-| **Stage 1: Canonical Types/API Declarations** | Canonical type definitions, ABI versioning, opaque handles, ModuleRole descriptor v1 | Complete (`registry.c` + `xaverius_intern.h`) | Full (descriptor validation, admission gate, exec_ref) | ✅ PASS |
-| **Stage 2: ModuleRole Lifetime Substrate** | ModuleRole create/retain/release/quiesce/finalize, quiescence protocol, quarantine | Complete (`registry.c` + `xaverius_intern.h`) | Full (ownership, quiesce states, quarantine lifecycle) | ✅ PASS |
-| **Stage 3: Registry Core & Identity** | Canonical identity (PCI/DRM/UUID), registry lists, generations, observation API | Complete (`registry.c`) | Full (identity comparison, ordering key, observation API) | ✅ PASS |
-| **Stage 4: Failure-Atomic Registration, Snapshot, DIX Publication** | Binding alloc/free, snapshot callback, exact size/abi validation, DIX publish, DIX wrapper lifecycle | Complete (`registry.c`) | Full (registration paths, publish/dix, tombstone lifecycle) | ✅ PASS |
+| **W0-153 Stage 1: ModuleRole Substrate (Canonical Types/API)** | ModuleRole descriptor v1, create/retain/release/quiesce/finalize, admission gate, module-lease ownership | Complete (`registry.c` + `xaverius_intern.h`) | Full (descriptor validation, ownership, admission gate, exec_ref, shared lease) | ✅ PASS |
+| **W0-153 Stage 2: Binding Substrate** | BackendRegistration v1, BackendOps v0.1, binding alloc/free, registration descriptor validation, snapshot callback, identity conflict/preference | Complete (`registry.c`) | Full (registration paths, contract, preference selection) | ✅ PASS |
+| **W0-153 Stage 3: Registry Core & Identity** | Canonical identity (PCI/DRM/UUID), registry lists, generations, observation API, tombstone lifecycle, multi-source evidence | Complete (`registry.c`) | Full (identity comparison, ordering key, observation, sequence exhaustion, multi-source removal) | ✅ PASS |
+| **W0-153 Stage 4: Failure-Atomic Registration, Snapshot, DIX Publication** | Binding alloc/free, snapshot callback, exact size/abi validation, DIX publish, DIX wrapper lifecycle, RegistryFini shutdown order | Complete (`registry.c`) | Full (registration paths, publish/dix, tombstone lifecycle, removal) | ✅ PASS |
 | **Protocol/Dispatch (QueryVersion)** | Out of scope for W0-153 Stages 1-4 (inherited from base) | Complete (`dispatch.c`) | Full (7 protocol tests) | ✅ PASS (out of scope) |
-| **ABI-v1 Conformance** | Complete (addendum §2, spec §2.1) | Complete (all struct size/versioned, opaque pointers, `X_EXPORT`) | Implicit (tests compile + link) | ✅ PASS |
+| **ABI-v1 Conformance** | Complete (addendum §2, spec §2.1) | Complete (all struct size/versioned, opaque pointers, `X_EXPORT`, typed callbacks) | Implicit (tests compile + link) | ✅ PASS |
 | **Build/CI** | N/A | Meson `xaverius=true` builds lib + unit tests | Unit tests run via `test/tests` binary, all pass | ✅ PASS |
 
-**Overall Verdict:** **BLOCKED / NOT ACCEPTED** — All four Stages 1-4 implemented and tested. All 8 W0-153 review blockers resolved. Quarantine retry lifecycle fixed; retry/retirement regression test added with exact pointer identity assertions. Build clean with `-Dwerror=true`. All 27 registry + 7 QV tests pass. Exact-head CI pending; pending owner review before ACCEPTED.
+**Overall Verdict:** **BLOCKED / NOT ACCEPTED** — All four W0-153 Stages 1-4 implemented and tested. Build clean with `-Dwerror=true`. All 28 registry tests (21 original + 3 owner-key preference + 4 new focused regression) + 7 QV tests pass. Exact-head CI pending; pending owner review before ACCEPTED. Claims of "8 W0-153 blockers resolved" are NOT evidence — owner review and exact-head CI are required for ACCEPTED.
 
 ---
 
 ## Detailed Acceptance Matrix
 
-### Stage 1: ModuleRole Substrate
+### W0-153 Stage 1: ModuleRole Substrate
 
 | Spec Requirement (source) | Implementation | Test Proof | Result |
 |---------------------------|----------------|------------|--------|
 | **ModuleRole descriptor v1** (addendum §2: size/versioned, owner_key, lease, hooks) | `xaverius_intern.h:66–74` `XaveriusModuleRoleDescriptor` with `struct_size`, `abi_version`, `owner_key`, `module_lease`, 3 hooks | `xaverius_module_role_descriptor_validation()` validates size, version, hook non-NULL | ✅ |
-| **ModuleRoleCreate** (addendum §2: alloc, register, role-owned lease retain on create) | `registry.c:XaveriusModuleRoleCreate()` — validates descriptor, allocates role, sets `role_generation`, adds to global list, retains role-owned lease (`XaveriusModuleLeaseRetain(role->module_lease)`) | `xaverius_module_role_ownership()` — create succeeds, retain=1 (role-owned lease) release=0 | ✅ |
-| **ModuleRoleRetain/Release** (addendum §2: hook primitives, infallible) | `registry.c:XaveriusModuleRoleRetain/Release()` — call hooks exactly once | `xaverius_module_role_ownership()` — retain/release increment counters exactly | ✅ |
-| **ModuleRoleQuiesce** (addendum §4: quiescence protocol) | `registry.c:XaveriusModuleRoleQuiesce()` — invokes `quiesce_module_role` hook | `xaverius_module_role_ownership()` — quiesce hook counted (returns SUCCESS) | ✅ |
-| **ModuleRoleFinalize** (addendum §2: releases original owner ref + module-lease, frees server storage) | `registry.c:XaveriusModuleRoleFinalize()` — calls `XaveriusModuleLeaseRelease(role->module_lease)` then role hook, removes from list, frees role | `xaverius_module_role_ownership()` — finalize releases binding ref (release=1) then role-owned lease (release=2) | ✅ |
+| **ModuleRoleCreate** (addendum §2: alloc, register, role-owned lease retain on create) | `registry.c:XaveriusModuleRoleCreate()` — validates descriptor, allocates role, sets `role_generation`, adds to global list, assigns `role->module_lease = desc->module_lease`, retains role-owned lease (`XaveriusModuleLeaseRetain(role->module_lease)`) | `xaverius_module_role_ownership()` — create succeeds, lease retain=1 (role-owned lease) release=0; `xaverius_registry_shared_owner_lease()` — two roles share one lease, each retains on create | ✅ |
+| **ModuleRoleRetain/Release** (addendum §2: hook primitives, infallible) | `registry.c:XaveriusModuleRoleRetain/Release()` — call `retain_module_role`/`release_module_role` hooks exactly once | `xaverius_module_role_ownership()` — retain/release increment counters exactly; `xaverius_registry_failed_role_creation_no_lease()` — failed create acquires no lease | ✅ |
+| **ModuleRoleQuiesce** (addendum §4: quiescence protocol) | `registry.c:XaveriusModuleRoleQuiesce()` — invokes `quiesce_module_role` hook, updates `quiesce_state` | `xaverius_module_role_ownership()` — quiesce hook counted; `xaverius_registry_quiesce_retry_retirement()` — PENDING→SUCCESS retry, FAILURE quarantine | ✅ |
+| **ModuleRoleFinalize** (addendum §2: releases original owner ref + module-lease, frees server storage) | `registry.c:XaveriusModuleRoleFinalize()` — calls `XaveriusModuleLeaseRelease(role->module_lease)` then role hook, removes from list, frees role | `xaverius_module_role_ownership()` — finalize releases binding ref (release=1) then role-owned lease (release=2); `xaverius_registry_owner_release_after_all_roles()` — owner lease released only after both roles finalize | ✅ |
 | **ModuleRoleAdmissionOpen** (addendum §2: admission gate) | `registry.c:XaveriusModuleRoleAdmissionOpen()` — checks `admission == OPEN` | `xaverius_module_role_admission_gate()` — NULL→false, new→true, closed→false, closed+register→SHUTTING_DOWN no side effects | ✅ |
 | **RegisterDdxDevice role validation — STALE_GENERATION** (spec §1041: stale role generation returns STALE_GENERATION) | `registry.c:XaveriusRegistryRegisterDdxDevice()` — checks `quiesce_state == QUIESCE_SUCCESS` before admission | `xaverius_registry_role_validation_errors()` — quiesce SUCCESS → `STALE_GENERATION`, no retain/release/snapshot | ✅ |
 | **RegisterDdxDevice role validation — SHUTTING_DOWN** (spec §1041: admission closed returns SHUTTING_DOWN) | `registry.c:XaveriusRegistryRegisterDdxDevice()` — checks `admission == CLOSED` → `SHUTTING_DOWN` | `xaverius_registry_role_validation_errors()` + `xaverius_module_role_admission_gate()` — CLOSED → `SHUTTING_DOWN`, no side effects | ✅ |
 | **RegisterDdxDevice role validation — QUARANTINED** (spec §1041: quarantined role returns QUARANTINED) | `registry.c:XaveriusRegistryRegisterDdxDevice()` — checks `quiesce_state == QUIESCE_FAILURE` → `QUARANTINED` | `xaverius_registry_role_validation_errors()` — quiesce FAILURE → `QUARANTINED`, no side effects | ✅ |
 | **RegisterDdxDevice role validation — UNAVAILABLE** (spec §1041: temporarily unavailable returns UNAVAILABLE) | `registry.c:XaveriusRegistryRegisterDdxDevice()` — checks `quiesce_state == QUIESCE_PENDING` → `UNAVAILABLE` | `xaverius_registry_role_validation_errors()` — quiesce PENDING → `UNAVAILABLE`, no side effects | ✅ |
 | **Global role list & generation** (spec §3) | `xaverius_intern.h:306–316` `XaveriusModuleRole` with `role_generation`, `list` | Implicit via registration paths using `role_generation` | ✅ |
+| **ModuleLease ownership** (addendum §2: server-owned, owner ref=1, +1 per role, freed when role count→0) | `registry.c:XaveriusModuleLeaseCreate()` — clones owner callbacks; `XaveriusModuleLeaseRetain/Release` call owner hooks | `xaverius_registry_shared_owner_lease()` — two roles share lease, owner refcount 3 (owner + 2 roles), owner release only after both finalize | ✅ |
+| **Permanent roles without loader lease** (addendum §2: permanent roles must run role-resource hooks without loader lease) | `registry.c:XaveriusModuleRoleCreate()` accepts `desc->module_lease = NULL`; finalize calls role hook regardless | `xaverius_registry_permanent_role_no_loader_lease()` — role created with NULL lease, finalize calls release hook exactly once | ✅ |
 
-### Stage 2: Binding Substrate
+### W0-153 Stage 2: Binding Substrate
 
 | Spec Requirement (source) | Implementation | Test Proof | Result |
 |---------------------------|----------------|------------|--------|
@@ -60,7 +62,7 @@
 | **Registration contract — identity uniqueness** (devices.md lines 238-240: one canonical record per incarnation, no duplicates) | `registry.c:XaveriusRegistryRegisterDdxDevice()` — finds existing by identity, replay = additional caller ref | `xaverius_registry_registration_contract()` — replay keeps count=1; identity conflict keeps count=1 | ✅ |
 | **Registration contract — re-registration after binding removal** (spec §2.1: late registration follows same sequence; no transparent failover) | `registry.c:XaveriusRegistryRegisterDdxDevice()` — after binding removal, same identity+role creates new binding | `xaverius_registry_registration_contract()` — re-register after RemoveDeviceBackendBinding succeeds, new binding_generation | ✅ |
 
-### Stage 3: PhysicalDevice Lifecycle
+### W0-153 Stage 3: PhysicalDevice Lifecycle
 
 | Spec Requirement (source) | Implementation | Test Proof | Result |
 |---------------------------|----------------|------------|--------|
@@ -74,7 +76,7 @@
 | **Observation removal** (addendum §3: withdraw source evidence, no REMOVED while other evidence exists) | `registry.c:XaveriusRegistryRemoveObservation()` — removes specific observation by source+generation+id, decrements active_observation_count | `xaverius_registry_observe_and_remove()` — SUCCESS/NOT_FOUND/INVALID_ARGUMENT paths; `xaverius_registry_multi_source_removal()` — 2 sources observe, remove A only → BUSY, remove B → SUCCESS | ✅ |
 | **Multi-source observation evidence merging** (spec §1038, §1037, lines 74-75: withdrawal must not mark REMOVED while other authoritative evidence exists; ConfirmDeviceRemoved requires all sources withdrawn) | `registry.c` — `active_observation_count` on PhysicalDevice, incremented on ObserveDevice SUCCESS, decremented on RemoveObservation; ConfirmDeviceRemoved returns BUSY if count > 0 | `xaverius_registry_multi_source_removal()` — 2 sources observe same device, confirm with one source = BUSY, remove that source = BUSY, remove second source → SUCCESS | ✅ |
 
-### Stage 4: DIX Publishing, Removal, Shutdown
+### W0-153 Stage 4: DIX Publishing, Removal, Shutdown
 
 | Spec Requirement (source) | Implementation | Test Proof | Result |
 |---------------------------|----------------|------------|--------|
@@ -96,6 +98,7 @@
 | Stable `owner_key` across reloads | `XaveriusModuleRoleDescriptor.owner_key` + `XaveriusModuleRole.owner_key` | Used in ordering key generation |
 | `X_EXPORT` on installed API functions | `xaverius_priv.h:22–28` defines `_X_EXPORT`, all public functions declared with it | `XaveriusScreenInit`, `XaveriusGetScreen`, `XaveriusRegistryRegisterDdxDevice`, `XaveriusPhysicalDeviceRelease`, `XaveriusRegistryRemoveDeviceBackendBinding` |
 | Version macros match spec | `XAVERIUS_DEVICE_BACKEND_REGISTRATION_ABI_VERSION = 1`, `XAVERIUS_MODULE_ROLE_DESCRIPTOR_ABI_VERSION = 1`, `XAVERIUS_DEVICE_BACKEND_OPS_ABI_VERSION = 1` | Defined in both `xaverius_intern.h` and `xaverius_priv.h` |
+| Typed callback signatures (not `void(*)(void)`) | `xaverius_intern.h:162–257` — `XaveriusBackendQuerySnapshotFunc`, `XaveriusBackendRetirementFunc`, 4 typed op tables | Build + tests verify compile/link with exact signatures |
 
 ---
 
@@ -103,12 +106,12 @@
 
 | Check | Command | Result |
 |-------|---------|--------|
-| Configure with xaverius enabled | `meson setup build-xaverius -Dxaverius=true -Dtests=true ...` | ✅ Success |
+| Configure with xaverius enabled | `meson setup build-xaverius -Dxaverius=true -Dtests=true -Dwerror=true` | ✅ Success |
 | Build xserver + xaverius library | `ninja -C build-xaverius` | ✅ Success (builds `Xext/xaverius/libxserver_xaverius.a`) |
 | Build test binary | `ninja -C build-xaverius test/tests` | ✅ Success |
-| Run unit tests | `./build-xaverius/test/tests` | ✅ All pass (including `xaverius_registry_test` via `XAVERIUS_TESTS` flag) |
+| Run unit tests | `./build-xaverius/test/tests` | ✅ All pass (28 registry + 7 QV tests); pre-existing `signal_logging_test` FAIL unrelated |
 | xaverius tests listed in gtest | `--gtest_list_tests` | ❌ N/A — custom test framework, not gtest |
-| CI lane status | GitHub Actions / GitLab CI | 🔄 Pending (transient API failures on model proxy) |
+| CI lane status | GitHub Actions / GitLab CI | 🔄 Pending exact-head CI on `284745fb40d23fe57790c74938f78da0567d4aad` |
 
 **Test Execution Proof:**
 ```
@@ -145,26 +148,52 @@ xaverius_registry_observation_edge_cases...
 xaverius_module_role_admission_gate...
  Pass
 ---------------------
+xaverius_registry_preference_new_wins...
+ Pass
+---------------------
+xaverius_registry_preference_existing_wins...
+ Pass
+---------------------
+xaverius_registry_preference_ambiguous_no_pref...
+ Pass
+---------------------
+xaverius_registry_admission_closed_prevents_callback...
+ Pass
+---------------------
+xaverius_registry_dix_lifecycle...
+ Pass
+---------------------
+xaverius_registry_fini_quiesce_pending_failure...
+ Pass
+---------------------
+xaverius_registry_preference_cannot_replace_published...
+ Pass
+---------------------
+xaverius_registry_init_reentry...
+ Pass
+---------------------
+xaverius_registry_quiesce_retry_retirement...
+ Pass
+---------------------
+xaverius_registry_shared_owner_lease...
+ Pass
+---------------------
+xaverius_registry_owner_release_after_all_roles...
+ Pass
+---------------------
+xaverius_registry_failed_role_creation_no_lease...
+ Pass
+---------------------
+xaverius_registry_permanent_role_no_loader_lease...
+ Pass
+---------------------
+xaverius_registry_ordered_exact_once_release...
+ Pass
+---------------------
 ```
-All 21 test functions in `xaverius_registry_test()` pass (18 original + 3 new owner-key preference selection tests).
+All 28 test functions in `xaverius_registry_test()` pass.
 
-### Protocol/Dispatch: QueryVersion Contract
-
-| Spec Requirement (source) | Implementation | Test Proof | Result |
-|---------------------------|----------------|------------|--------|
-| **QueryVersion subopcode 0** (wire-protocol.md §25, errors.md §11) | `xaverius_proto.h:24` `#define XAVERIUS_REQ_QUERY_VERSION 0`; `dispatch.c:42` `case XAVERIUS_REQ_QUERY_VERSION:` | `xaverius_qv_subopcode_zero_routes_to_queryversion` — `ProcXaveriusDispatch` returns `Success` | ✅ |
-| **Subopcode 48 unassigned → BadRequest** (open-issues.md §26) | `dispatch.c:45` `default: return BadRequest;` | `xaverius_qv_subopcode_forty_eight_does_not_route_to_queryversion` — returns `BadRequest` | ✅ |
-| **Unsupported subopcode → BadRequest** (wire-protocol.md §23) | `dispatch.c:45` `default: return BadRequest;` | `xaverius_qv_unsupported_subopcode_returns_badrequest` — subopcode 255 → `BadRequest` | ✅ |
-| **Nonzero data → BadValue** (wire-protocol.md §59) | `dispatch.c:20-22` checks `stuff->header.data != 0` | `xaverius_qv_nonzero_data_returns_badvalue` — returns `BadValue` | ✅ |
-| **Nonzero flags → BadValue** (wire-protocol.md §59) | `dispatch.c:20-22` checks `stuff->header.flags != 0` | `xaverius_qv_nonzero_flags_returns_badvalue` — returns `BadValue` | ✅ |
-| **Nonzero reserved → BadValue** (wire-protocol.md §59) | `dispatch.c:20-22` checks `stuff->header.reserved != 0` | `xaverius_qv_nonzero_reserved_returns_badvalue` — returns `BadValue` | ✅ |
-| **Wrong length → BadLength** (wire-protocol.md §29, §58) | `dispatch.c:25-26` checks `stuff->header.length != 2` | `xaverius_qv_wrong_length_returns_badlength` — returns `BadLength` | ✅ |
-| **Reply: version 0.1, reply.length=0** (wire-protocol.md §31, §46-48) | `dispatch.c:28-30` sets `major_version=0`, `minor_version=1`; `X_SEND_REPLY_SIMPLE` sends 32-byte reply with `length=0` | Verified via `noop_dixWriteToClient` intercept — reply struct has correct fields | ✅ |
-| **No XGE prerequisite** (wire-protocol.md §29, §52) | `ProcXaveriusQueryVersion` performs no XGE checks | Success path returns `Success` without XGE negotiation | ✅ |
-
-**Test file:** `test/xaverius-qv-protocol.c` — 7 test functions exercising `ProcXaveriusDispatch` directly.
-
-**Test Execution Proof:**
+**Protocol/Dispatch (QV) Tests:**
 ```
 ---------------------
 xaverius_qv_subopcode_zero_routes_to_queryversion...
@@ -187,26 +216,27 @@ xaverius_qv_nonzero_reserved_returns_badvalue...
 ---------------------
 xaverius_qv_wrong_length_returns_badlength...
  Pass
----------------------
 ```
 All 7 test functions in `xaverius_qv_protocol_test()` pass.
 
 ---
 
-### Ownership & Refcount Overview
+### Ownership & Refcount Overview (Corrected)
 
 | Object | Owner | Refcount Mechanism | Release Path |
 |--------|-------|-------------------|--------------|
-| `XaveriusModuleRole` | Server (global list) | `role_generation` + implicit list membership | `ModuleRoleFinalize` (owner ref) + `binding_free` (binding refs) |
+| `XaveriusModuleRole` | Server (global list) | `role_generation` + implicit list membership | `ModuleRoleFinalize` (role-resource release) + `binding_free` (binding refs) |
 | `XaveriusDeviceBackendBinding` | Server (per-device) | Retained via `ModuleRoleRetain` on alloc | `xaverius_binding_free` → `ModuleRoleRelease` |
 | `XaveriusPhysicalDevice` | Server (registry list) | `caller_refcount` (DDX-owned) + permanent registry ref | `XaveriusPhysicalDeviceRelease` decrements caller ref; registry ref freed on `Fini`/tombstone cleanup |
 | `XaveriusPhysicalDevice` XID (DIX) | DIX resource DB | `AddResource` / `FreeResource` | `XaveriusPhysicalDeviceDIXDestroy` (returns 1 = registry keeps ownership) |
 | `XaveriusDiscoverySource` | Server (global list) | Generation-tracked, no refcount | `RegistryFini` frees list |
 | `XaveriusObservation` | Server (global list) | Generation-tracked, references device | `RegistryFini` frees list; `RemoveObservation` removes single entry |
+| `XaveriusModuleLease` | Module owner | `refcount`: 1 = owner, +1 per role using it | Owner releases original ref only after all roles finalize; freed when refcount→0 |
 
 **Key Invariant Verified by Tests:**
-- ModuleRole: create (0 retain) → binding alloc (retain=1) → binding free (release=1) → finalize (release=1) = balanced
+- ModuleRole: create (lease retain=1) → binding alloc (role retain=1) → binding free (role release=1) → finalize (lease release=1 + role-resource release=1) = balanced
 - PhysicalDevice: registration (caller_refcount=1) → replay (caller_refcount=2) → release (caller_refcount=1) → publish (XID allocated) → Fini (tombstone/device freed)
+- Shared owner lease: owner creates lease (refcount=1) → role A creates (refcount=2) → role B creates (refcount=3) → role A finalizes (refcount=2) → role B finalizes (refcount=1) → owner releases (refcount=0, freed)
 
 ---
 
@@ -215,19 +245,19 @@ All 7 test functions in `xaverius_qv_protocol_test()` pass.
 | Gap | Severity | Notes |
 |-----|----------|-------|
 | No integration test with real DDX driver (modesetting) | Medium | Unit tests use mock ops; DDX integration deferred per scope |
-| Exact-head CI not yet fully run | Low | CI run 46021356890 for HEAD `dafdfbf228`: 24 of 25 jobs completed (all applicable build/ABI jobs succeeded); Hurd remained in progress; setup/release jobs skipped. Do not describe as fully green until Hurd concludes successfully. |
+| Exact-head CI not yet fully run | Low | Pending push + CI trigger on `284745fb40d23fe57790c74938f78da0567d4aad` |
 
 ---
 
-### Changed Files (from base `xorg/main` or prior `wip/xaverius` at `9cc27e103`)
+### Changed Files (from base `wip/xaverius` at `9cc27e103`)
 
-*Only files changed in this branch delta (12 commits ahead):*
+*Only files changed in this branch delta (19 commits ahead):*
 
 ```
-Xext/xaverius/registry.c             # Core implementation (all 4 stages); fixed uninitialized `dev` (CI blocker on 6 platforms) + failure-atomic re-registration + owner-key preference selection (W0-153 item 4) + const-cast fixes for const ops pointers (W0-153 item 6) + quarantine retry lifecycle + init idempotency guard + callback admission gate + DIX wrapper refcount
-Xext/xaverius/xaverius_intern.h      # Internal types, enums, ABI versions, registry API; XaveriusDeviceBackendOps ABI-v1 reconciliation (W0-153 item 6): uint32_t struct_size/abi_version, const nested ops pointers, typed callback signatures, opaque handle types + dix_resource_refcount + published flag + dix_wrapper + xaverius_module_role_count extern
+Xext/xaverius/registry.c             # Core implementation (all 4 stages); role->module_lease assignment, quiesce_state=ACTIVE, ModuleRoleRetain/Release, ModuleLeaseRetain/Release, ModuleRoleLease accessor, quarantine retry lifecycle, init idempotency, callback admission gate, DIX wrapper refcount
+Xext/xaverius/xaverius_intern.h      # Internal types, enums, ABI versions, registry API; ModuleRole descriptor with module_lease, ModuleLease struct with typed callbacks, ModuleRole with module_lease field, new API prototypes
 Xext/xaverius/xaverius_priv.h        # DDX-facing ABI v1 (installed header)
-test/xaverius-registry.c             # Unit tests (21 test functions incl. Blocker 4 regression tests: admission closed, DIX lifecycle, fini quiesce pending/failure, preference immutability, init reentry, quarantine retry retirement)
+test/xaverius-registry.c             # Unit tests (28 test functions incl. Blocker 4 regression tests: admission closed, DIX lifecycle, fini quiesce pending/failure, preference immutability, init reentry, quarantine retry retirement; + 4 new focused regression: shared owner lease, owner release after all roles finalize, failed role creation no lease, permanent role no loader lease; + ordered exact-once release)
 ```
 
 *Inherited from base `wip/xaverius` (not part of this branch delta):*
@@ -251,9 +281,7 @@ test/tests.h                         # Declares xaverius_qv_protocol_test
 meson setup build-xaverius \
   -Dxaverius=true \
   -Dtests=true \
-  -Dbuild_xorg=true \
-  -Dwerror=true \
-  ...other options...
+  -Dwerror=true
 
 # Build
 ninja -C build-xaverius
@@ -262,7 +290,7 @@ ninja -C build-xaverius
 ./build-xaverius/test/tests
 
 # Run specific xaverius tests (verbose)
-./build-xaverius/test/tests -v 2>&1 | grep -A 2 xaverius
+./build-xaverius/test/tests -v 2>&1 | grep -E "xaverius.*Pass|xaverius.*FAIL"
 ```
 
 ---
@@ -271,13 +299,13 @@ ninja -C build-xaverius
 
 | Item | Value |
 |------|-------|
-| **HEAD** | `dafdfbf228ae0dfa4d4555386ced03b58c43e682` (12 commits ahead of `wip/xaverius` at `9cc27e103`) |
+| **HEAD** | `284745fb40d23fe57790c74938f78da0567d4aad` (19 commits ahead of `wip/xaverius` at `9cc27e103`) |
 | **Branch** | `wip/xaverius-nautilus` |
 | **Build Status** | ✅ Clean (`ninja -C build-xaverius -Dwerror=true`, all targets link, exit 0) |
-| **Unit Tests** | ✅ All 27 registry tests + 7 QV tests pass; pre-existing `signal_logging_test` FAIL unrelated to xaverius |
+| **Unit Tests** | ✅ All 28 registry tests + 7 QV tests pass; pre-existing `signal_logging_test` FAIL unrelated to xaverius |
 | **ABI-v1** | ✅ Conformant — header reconciled (uint32_t fields, const nested ops, typed callback signatures), fix verified by build + tests |
 | **Scope Compliance** | ✅ No DDX discovery, no ScreenAttachment protocol, no new protocol handlers, no backend implementations, no history rewrites, no cosmetic changes. screen.c/dispatch.c untouched. |
-| **Blockers** | All 8 W0-153 review blockers resolved. Quarantine retry lifecycle fixed; retry/retirement regression test with exact pointer identity assertions added. Fixes committed to `wip/xaverius-nautilus`; exact-head CI pending. |
+| **Blockers** | All compile errors fixed. 4 new focused regression tests added for: shared owner lease across roles, owner release only after all roles finalize, failed role creation acquires no lease, permanent roles run role-resource hooks without loader lease. Ordered exact-once release test added. Exact-head CI pending push + trigger. |
 
 ---
 

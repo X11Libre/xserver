@@ -473,13 +473,14 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
     }
     role->role_generation = xaverius_next_generation_id();
     role->admission = XAVERIUS_MODULE_ROLE_ADMISSION_OPEN;
-    role->quiesce_state = XAVERIUS_MODULE_ROLE_ADMISSION_OPEN;
+    role->quiesce_state = XAVERIUS_MODULE_QUIESCE_ACTIVE;
     role->exec_ref = 0;
     role->callback_admission_open = 1;
     role->quarantined = 0;
     role->retain_module_role = desc->retain_module_role;
     role->release_module_role = desc->release_module_role;
     role->quiesce_module_role = desc->quiesce_module_role;
+    role->module_lease = desc->module_lease;
 
     xorg_list_init(&role->list);
     xorg_list_append(&role->list, &xaverius_module_roles);
@@ -496,6 +497,8 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
     *out_role = role;
     return XAVERIUS_REGISTRY_SUCCESS;
 }
+
+void XaveriusModuleRoleRetain(XaveriusModuleRole *role)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
 

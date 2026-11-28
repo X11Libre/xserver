@@ -441,6 +441,8 @@ XaveriusRegistryResult XaveriusModuleLeaseCreate(
 void XaveriusModuleLeaseRetain(XaveriusModuleLease *lease);
 void XaveriusModuleLeaseRelease(XaveriusModuleLease *lease);
 
+const XaveriusModuleLease *XaveriusModuleRoleLease(XaveriusModuleRole *role);
+
 /* Callback-execution reference management. Acquire before entering DDX backend
  * module code; release after XaveriusBackendCompletionDispatch returns. */
 bool XaveriusModuleRoleAcquireExecRef(XaveriusModuleRole *role);
