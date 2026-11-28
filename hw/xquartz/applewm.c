@@ -610,7 +610,8 @@ ProcAppleWMFrameDraw(register ClientPtr client)
 
     errno = appleWMProcs->FrameDraw(pWin, stuff->frame_class,
                                     stuff->frame_attr, &or, &ir,
-                                    title_length, title_bytes);
+                                    title_length, title_bytes,
+                                    FALSE, 0, 0, NULL);
     if (errno != Success) {
         return errno;
     }
