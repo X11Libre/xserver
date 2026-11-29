@@ -102,6 +102,7 @@ counting_release(XaveriusModuleRole *role)
 {
     (void)role;
     test_release_calls++;
+    test_event_log("role_resource_release");
 }
 
 static void
@@ -109,6 +110,7 @@ counting_lease_retain(XaveriusModuleLease *lease)
 {
     (void)lease;
     test_lease_acquire_calls++;
+    test_event_log("lease_retain");
 }
 
 static void
@@ -116,6 +118,7 @@ counting_lease_release(XaveriusModuleLease *lease)
 {
     (void)lease;
     test_lease_release_calls++;
+    test_event_log("lease_release");
 }
 
 static XaveriusModuleQuiescenceResult
@@ -165,6 +168,8 @@ make_valid_desc(XaveriusModuleRoleDescriptor *desc, const char *owner_key)
     desc->retain_module_role = counting_retain;
     desc->release_module_role = counting_release;
     desc->quiesce_module_role = counting_quiesce;
+    desc->retain_lease = counting_lease_retain;
+    desc->release_lease = counting_lease_release;
 }
 
 static void
@@ -2166,6 +2171,10 @@ xaverius_registry_shared_owner_lease(void)
     /* Verify both roles retained the lease (owner refcount already 3) */
     assert(lease1->refcount == 3);
 
+    /* Release devices first (releases binding refs), THEN finalize roles */
+    XaveriusPhysicalDeviceRelease(dev1);
+    XaveriusPhysicalDeviceRelease(dev2);
+
     /* Finalize role1 - lease refcount should drop to 2 (owner + role2) */
     reset_hook_counts();
     XaveriusModuleRoleFinalize(role1);
@@ -2181,8 +2190,6 @@ xaverius_registry_shared_owner_lease(void)
     /* Owner still holds the lease; it is NOT freed yet */
     assert(lease1 != NULL);
 
-    XaveriusPhysicalDeviceRelease(dev1);
-    XaveriusPhysicalDeviceRelease(dev2);
     XaveriusRegistryFini();
     xaverius_binding_preference_set(NULL);
 }
@@ -2235,6 +2242,10 @@ xaverius_registry_owner_release_after_all_roles(void)
     assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev2, &dev_gen2,
                                              &bind_gen2) == XAVERIUS_REGISTRY_SUCCESS);
 
+    /* Release devices first (releases binding refs), THEN finalize roles */
+    XaveriusPhysicalDeviceRelease(dev1);
+    XaveriusPhysicalDeviceRelease(dev2);
+
     /* Simulate owner releasing its reference by calling release hook directly
      * (in real usage this happens when module owner unloads after all roles finalize) */
     reset_hook_counts();
@@ -2257,8 +2268,6 @@ xaverius_registry_owner_release_after_all_roles(void)
     /* Lease should now be freed by registry (refcount reached 0) */
     /* Note: we can't access freed memory, but the test verifies the release sequence */
 
-    XaveriusPhysicalDeviceRelease(dev1);
-    XaveriusPhysicalDeviceRelease(dev2);
     XaveriusRegistryFini();
     xaverius_binding_preference_set(NULL);
 }
@@ -2413,11 +2422,17 @@ xaverius_registry_ordered_exact_once_release(void)
 
     /* Finalize role - should release role-resource THEN lease, exactly once each */
     reset_hook_counts();
+    test_event_count = 0;  /* clear event log for this sequence */
     XaveriusModuleRoleFinalize(role);
 
     /* Verify ordered release: role-resource release FIRST, then lease release */
     assert(test_release_calls == 1);  /* role-resource release */
     assert(test_lease_release_calls == 1);  /* lease release */
+
+    /* Verify event log order */
+    assert(test_event_count >= 2);
+    assert(strcmp(test_events[test_event_count - 2].event, "role_resource_release") == 0);
+    assert(strcmp(test_events[test_event_count - 1].event, "lease_release") == 0);
 
     /* Verify lease refcount: owner only (1) */
     assert(lease->refcount == 1);

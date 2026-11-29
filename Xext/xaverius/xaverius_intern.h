@@ -71,10 +71,12 @@ typedef struct _XaveriusModuleRoleDescriptor {
     uint32_t struct_size;
     uint32_t abi_version;
     const char *owner_key;          /* stable role key across reloads */
-    XaveriusModuleLease *module_lease;  /* server-owned module lease */
+    XaveriusModuleLease *module_lease;  /* server-owned module lease (shared) */
     void (*retain_module_role)(XaveriusModuleRole *role);
     void (*release_module_role)(XaveriusModuleRole *role);
     XaveriusModuleQuiescenceResult (*quiesce_module_role)(XaveriusModuleRole *role);
+    void (*retain_lease)(XaveriusModuleLease *lease);    /* owner-provided lease hooks */
+    void (*release_lease)(XaveriusModuleLease *lease);   /* owner-provided lease hooks */
 } XaveriusModuleRoleDescriptor;
 
 /* ---- ModuleRole lease object (v1) ----

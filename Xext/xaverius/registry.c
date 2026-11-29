@@ -406,6 +406,17 @@ XaveriusRegistryResult xaverius_module_role_descriptor_validate(
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wreturn-type"
+/* Create the owner's module lease. This is called once by the module owner
+ * (DDX driver) when the module is loaded. The lease is then shared by all
+ * roles created for this module instance. The owner holds the initial
+ * reference (refcount=1). Each role that uses this lease will retain it
+ * at creation time via XaveriusModuleLeaseRetain(). The owner releases
+ * its original reference only after all roles have finalized.
+ *
+ * desc->module_lease must be NULL on input (owner creates the lease).
+ * desc->retain_lease and desc->release_lease must be non-NULL.
+ * Returns the newly created lease with refcount=1.
+ */
 XaveriusRegistryResult XaveriusModuleLeaseCreate(
     const XaveriusModuleRoleDescriptor *desc,
     XaveriusModuleLease **out_lease)
@@ -415,28 +426,26 @@ XaveriusRegistryResult XaveriusModuleLeaseCreate(
     if (desc == NULL || out_lease == NULL)
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
 
-if (desc->module_lease == NULL)
-        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
+    if (desc->module_lease != NULL)
+        return XAVERIUS_REGISTRY_INVALID_ARGUMENT; /* owner creates lease once */
+
+    if (desc->retain_lease == NULL || desc->release_lease == NULL)
+        return XAVERIUS_REGISTRY_INVALID_ARGUMENT; /* owner must provide lease hooks */
 
     lease = calloc(1, sizeof(*lease));
     if (lease == NULL)
         return XAVERIUS_REGISTRY_OUT_OF_MEMORY;
 
-    /* owner-owned lease reference: acquire exactly once after all fallible
-     * validation/allocation succeeds. Multiple roles can share one owner lease;
-     * each role retains/releases its own reference, but the owner's original
-     * reference is released only after all roles finalize. */
+    /* Owner's original reference. */
     lease->refcount = 1;
     lease->owner_key = strdup(desc->owner_key ? desc->owner_key : "");
     if (lease->owner_key == NULL) {
         free(lease);
         return XAVERIUS_REGISTRY_OUT_OF_MEMORY;
     }
-    lease->retain_lease = desc->module_lease->retain_lease;
-    lease->release_lease = desc->module_lease->release_lease;
-
-    /* Role acquires its own lease reference at creation time. */
-    XaveriusModuleLeaseRetain(lease);
+    /* Owner provides the retain/release hooks. */
+    lease->retain_lease = desc->retain_lease;
+    lease->release_lease = desc->release_lease;
 
     *out_lease = lease;
     return XAVERIUS_REGISTRY_SUCCESS;
@@ -535,6 +544,7 @@ void XaveriusModuleLeaseRetain(XaveriusModuleLease *lease)
         return;
 
     /* Infallible, non-blocking lifetime primitive. */
+    l->refcount++;
     l->retain_lease(l);
 }
 
@@ -548,6 +558,8 @@ void XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
     /* Infallible, non-blocking lifetime primitive; does NOT initiate
      * quiescence. */
     l->release_lease(l);
+    if (l->refcount > 0)
+        l->refcount--;
 }
 
 const XaveriusModuleLease *XaveriusModuleRoleLease(XaveriusModuleRole *role)
