@@ -62,6 +62,14 @@ DEALINGS IN THE SOFTWARE.
 
 
 
+Xsixel (including its documentation, tests, and Xsixel build integration)
+Copyright (C) 2026 by the Dyne.org foundation
+SPDX-License-Identifier: X11 OR MIT OR AGPL-3.0-or-later
+
+The recipient may choose any of the licenses in this expression.
+See hw/xsixel/README.md for links to the license texts.
+
+
 The following licenses are 'legacy': usually MIT/X11 licenses with the name
 of the copyright holder(s) in the license statement, but also some BSD-like
 licenses.

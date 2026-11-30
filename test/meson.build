@@ -79,6 +79,24 @@ rendercheck = find_program('rendercheck', required:false)
 
 subdir('info')
 
+if build_xsixel
+    xsixel_python = find_program('python3')
+    test('SIXEL display and input', xsixel_python,
+         args: [files('scripts/xsixel.py'), xsixel_server],
+         suite: 'xsixel', is_parallel: false)
+    test('SIXEL+ negotiation', xsixel_python,
+         args: [files('scripts/xsixel_protocol.py'), xsixel_server],
+         suite: 'xsixel', is_parallel: false)
+    foreach protocol : ['SIXEL', 'SIXEL+']
+        test(protocol + ' framebuffer', xsixel_python,
+             args: [files('scripts/xsixel_frames.py'), xsixel_server, protocol],
+             suite: 'xsixel', is_parallel: false)
+    endforeach
+    test('SIXEL+ frame pacing', executable('xsixel-pacing-test',
+         ['xsixel-pacing.c', '../hw/xsixel/pacing.c'],
+         include_directories: include_directories('../hw/xsixel')), suite: 'xsixel')
+endif
+
 if get_option('xvfb')
     xvfb_args = [
         xvfb_server.full_path(),
