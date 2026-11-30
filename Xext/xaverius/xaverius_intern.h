@@ -49,6 +49,8 @@ typedef enum {
     XAVERIUS_REGISTRY_STALE_EVENT        = 16,
     XAVERIUS_REGISTRY_REMOVED            = 17,
     XAVERIUS_REGISTRY_INTERNAL_ERROR     = 18,
+    XAVERIUS_REGISTRY_OVERFLOW           = 19,
+    XAVERIUS_REGISTRY_DOUBLE_RELEASE     = 20,
 } XaveriusRegistryResult;
 
 /* ModuleRole quiescence result */
@@ -75,19 +77,15 @@ typedef struct _XaveriusModuleRoleDescriptor {
     void (*retain_module_role)(XaveriusModuleRole *role);
     void (*release_module_role)(XaveriusModuleRole *role);
     XaveriusModuleQuiescenceResult (*quiesce_module_role)(XaveriusModuleRole *role);
-    void (*retain_lease)(XaveriusModuleLease *lease);    /* owner-provided lease hooks */
-    void (*release_lease)(XaveriusModuleLease *lease);   /* owner-provided lease hooks */
 } XaveriusModuleRoleDescriptor;
 
 /* ---- ModuleRole lease object (v1) ----
  * Owned by module owner; retained once per role that binds to it.
  * Freed when role count drops to zero.
- */
+ * Pure server-owned refcount object — no module callbacks. */
 struct _XaveriusModuleLease {
     uint32_t refcount;      /* reference count: 1 = owner, +1 per role */
     const char *owner_key;  /* stable owner key across reloads */
-    void (*retain_lease)(XaveriusModuleLease *lease);   /* owner-provided retain hook */
-    void (*release_lease)(XaveriusModuleLease *lease);   /* owner-provided release hook */
 };
 
 /* ---- Canonical PhysicalDevice identity (shared with DDX-facing header) ----
@@ -434,14 +432,21 @@ XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *rol
 void XaveriusModuleRoleFinalize(XaveriusModuleRole *role);
 
 /* Module-lease ownership: the module owner holds an original lease reference.
- * Each role retains its own lease reference via retain_module_role. The owner
- * releases its original reference only after all roles finalize. Permanent
- * roles have no loader lease but still run role-retain/release hooks. */
-XaveriusRegistryResult XaveriusModuleLeaseCreate(
-    const XaveriusModuleRoleDescriptor *desc,
-    XaveriusModuleLease **out_lease);
-void XaveriusModuleLeaseRetain(XaveriusModuleLease *lease);
-void XaveriusModuleLeaseRelease(XaveriusModuleLease *lease);
+ * Each role retains its own lease reference. The owner releases its original
+ * reference only after all roles finalize. Permanent roles have no loader lease
+ * but still run role-retain/release hooks. */
+XaveriusModuleLease *XaveriusModuleLeaseCreate(
+    void *module_owner,
+    XaveriusRegistryResult *out_result);
+XaveriusRegistryResult XaveriusModuleLeaseRetain(XaveriusModuleLease *lease);
+XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease);
+
+/* Finalizes a ModuleRole during server shutdown: calls release_module_role
+ * once while the lease is held, then releases the role's lease reference.
+ * On lease-release failure, retains the closed role/lease record for retry;
+ * retry does not re-call release_module_role. */
+XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
+    XaveriusModuleRole *role);
 
 const XaveriusModuleLease *XaveriusModuleRoleLease(XaveriusModuleRole *role);
 

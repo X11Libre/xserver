@@ -20,23 +20,21 @@
 #include "tests-common.h"
 #include "xaverius_priv.h"
 #include "xaverius_intern.h"
-#include "xaverius_intern.h"
 
 static int test_retain_calls;
 static int test_release_calls;
 static int test_quiesce_calls;
 static int test_lease_acquire_calls;
 static int test_lease_release_calls;
-
-static XaveriusModuleLease test_lease = {
-    .refcount = 1,
-    .owner_key = "test-lease",
-    .retain_lease = NULL,
-    .release_lease = NULL,
-};
-
 static int snapshot_calls;
-static XaveriusBackendResult snapshot_result_mode;
+static int snapshot_result_mode;
+
+/* Test injection point for final unpin failure simulation. */
+extern bool final_unpin_fails;
+
+/* Test fixture lease: allocated via real API, managed by server refcount. */
+static XaveriusModuleLease *test_lease = NULL;
+static XaveriusRegistryResult test_lease_create_result;
 
 /* Ordered event log for tracking release sequence */
 #define MAX_EVENTS 32
@@ -105,22 +103,6 @@ counting_release(XaveriusModuleRole *role)
     test_event_log("role_resource_release");
 }
 
-static void
-counting_lease_retain(XaveriusModuleLease *lease)
-{
-    (void)lease;
-    test_lease_acquire_calls++;
-    test_event_log("lease_retain");
-}
-
-static void
-counting_lease_release(XaveriusModuleLease *lease)
-{
-    (void)lease;
-    test_lease_release_calls++;
-    test_event_log("lease_release");
-}
-
 static XaveriusModuleQuiescenceResult
 counting_quiesce(XaveriusModuleRole *role)
 {
@@ -153,6 +135,18 @@ reset_hook_counts(void)
     test_quiesce_calls = 0;
     test_lease_acquire_calls = 0;
     test_lease_release_calls = 0;
+    final_unpin_fails = false;
+}
+
+static void
+create_test_lease(void)
+{
+    /* Create a test lease using the real API */
+    test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
+    test_lease = XaveriusModuleLeaseCreate((void *)0x1, &test_lease_create_result);
+    assert(test_lease != NULL);
+    assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
+    assert(test_lease->refcount == 1);  /* owner only */
 }
 
 static void
@@ -162,14 +156,10 @@ make_valid_desc(XaveriusModuleRoleDescriptor *desc, const char *owner_key)
     desc->struct_size = sizeof(*desc);
     desc->abi_version = XAVERIUS_MODULE_ROLE_DESCRIPTOR_ABI_VERSION;
     desc->owner_key = owner_key;
-    desc->module_lease = &test_lease;
-    desc->module_lease->retain_lease = counting_lease_retain;
-    desc->module_lease->release_lease = counting_lease_release;
+    desc->module_lease = test_lease;  /* set by test setup */
     desc->retain_module_role = counting_retain;
     desc->release_module_role = counting_release;
     desc->quiesce_module_role = counting_quiesce;
-    desc->retain_lease = counting_lease_retain;
-    desc->release_lease = counting_lease_release;
 }
 
 static void
@@ -309,15 +299,20 @@ xaverius_module_role_ownership(void)
 {
     XaveriusModuleRoleDescriptor desc;
     XaveriusModuleRole *role = NULL;
+    XaveriusModuleLease *lease = NULL;
+    XaveriusRegistryResult res;
 
     /* Successful creation acquires exactly one role-owned shared-resource retain
      * AND one role-owned lease retain after all fallible validation/allocation. */
+    create_test_lease();
     make_valid_desc(&desc, "owner-a");
     reset_hook_counts();
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
     assert(role != NULL);
     assert(test_retain_calls == 1);     /* role-owned shared-resource retain */
-    assert(test_lease_acquire_calls == 1);  /* role-owned lease reference acquired */
+    lease = (XaveriusModuleLease *)XaveriusModuleRoleLease(role);
+    assert(lease != NULL);
+    assert(lease->refcount == 2);       /* owner (1) + role (1) */
     assert(test_lease_release_calls == 0);
     assert(test_release_calls == 0);
 
@@ -328,9 +323,10 @@ xaverius_module_role_ownership(void)
 
     /* Finalize releases the role-owned shared-resource reference exactly once
      * and the role-owned lease reference exactly once. */
-    XaveriusModuleRoleFinalize(role);
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
     assert(test_release_calls == 2);  /* binding release + role-owned shared-resource release */
-    assert(test_lease_release_calls == 1);  /* role-owned lease release */
+    assert(test_lease_release_calls == 0);  /* lease counter not used anymore */
 
     /* Failed validation: no role hook invoked, no retain. */
     make_valid_desc(&desc, "owner-b");
@@ -341,8 +337,6 @@ xaverius_module_role_ownership(void)
     assert(role == NULL);
     assert(test_retain_calls == 0);
     assert(test_release_calls == 0);
-    assert(test_lease_acquire_calls == 0);
-    assert(test_lease_release_calls == 0);
 
     /* Missing retain hook: creation fails, no retain. */
     make_valid_desc(&desc, "owner-c");
@@ -351,8 +345,6 @@ xaverius_module_role_ownership(void)
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
     assert(test_retain_calls == 0);
     assert(test_release_calls == 0);
-    assert(test_lease_acquire_calls == 0);
-    assert(test_lease_release_calls == 0);
 }
 
 static void
@@ -2138,10 +2130,14 @@ xaverius_registry_shared_owner_lease(void)
     uint64_t dev_gen2 = 0, bind_gen2 = 0;
     XaveriusModuleLease *lease1 = NULL;
     XaveriusModuleLease *lease2 = NULL;
+    XaveriusRegistryResult res;
     static const char *prefs[] = { NULL };
 
     assert(XaveriusRegistryInit());
     xaverius_binding_preference_set(prefs);
+
+    /* Create test lease using real API */
+    create_test_lease();
 
     /* Create first role with lease */
     make_valid_desc(&desc, "shared-lease-role-1");
@@ -2185,15 +2181,15 @@ xaverius_registry_shared_owner_lease(void)
 
     /* Finalize role1 - lease refcount should drop to 2 (owner + role2) */
     reset_hook_counts();
-    XaveriusModuleRoleFinalize(role1);
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role1);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease1->refcount == 2);
-    assert(test_lease_release_calls == 1);  /* role1's lease release */
 
     /* Finalize role2 - lease refcount should drop to 1 (owner only) */
     reset_hook_counts();
-    XaveriusModuleRoleFinalize(role2);
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role2);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease1->refcount == 1);
-    assert(test_lease_release_calls == 1);  /* role2's lease release */
 
     /* Owner still holds the lease; it is NOT freed yet */
     assert(lease1 != NULL);
@@ -2217,10 +2213,14 @@ xaverius_registry_owner_release_after_all_roles(void)
     uint64_t dev_gen = 0, bind_gen = 0;
     uint64_t dev_gen2 = 0, bind_gen2 = 0;
     XaveriusModuleLease *lease = NULL;
+    XaveriusRegistryResult res;
     static const char *prefs[] = { NULL };
 
     assert(XaveriusRegistryInit());
     xaverius_binding_preference_set(prefs);
+
+    /* Create test lease using real API */
+    create_test_lease();
 
     /* Create two roles sharing one lease */
     make_valid_desc(&desc, "owner-release-role-1");
@@ -2256,19 +2256,20 @@ xaverius_registry_owner_release_after_all_roles(void)
 
     /* Finalize both roles first (normative: owner releases only after all roles finalize) */
     reset_hook_counts();
-    XaveriusModuleRoleFinalize(role1);
-    assert(test_lease_release_calls == 1);
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role1);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->refcount == 2);  /* owner + role2 */
 
     reset_hook_counts();
-    XaveriusModuleRoleFinalize(role2);
-    assert(test_lease_release_calls == 1);
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role2);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->refcount == 1);  /* owner only */
 
     /* Now owner releases its original reference via the public API */
     reset_hook_counts();
-    XaveriusModuleLeaseRelease(lease);
-    assert(test_lease_release_calls == 1);  /* owner release */
+    res = XaveriusModuleLeaseRelease(lease);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
+    assert(lease->refcount == 0);  /* owner release */
     /* lease refcount is now 0; lease object has been freed.
      * Do NOT dereference lease after this point. */
 
@@ -2288,7 +2289,10 @@ xaverius_registry_failed_role_creation_no_lease(void)
     assert(XaveriusRegistryInit());
     xaverius_binding_preference_set(prefs);
 
-    /* Create a lease */
+    /* Create a lease using real API */
+    create_test_lease();
+
+    /* Create a role with the lease */
     make_valid_desc(&desc, "lease-for-failed-create");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
     lease = (XaveriusModuleLease *)XaveriusModuleRoleLease(role);
@@ -2312,10 +2316,9 @@ xaverius_registry_failed_role_creation_no_lease(void)
     /* Lease refcount should be unchanged (still owner + role) */
     reset_hook_counts();
     assert(lease->refcount == 2);
-    assert(test_lease_acquire_calls == 0);  /* no retain for failed role */
 
     /* Clean up */
-    XaveriusModuleRoleFinalize(role);
+    XaveriusRegistryFinalizeModuleRoleShutdown(role);
     XaveriusRegistryFini();
     xaverius_binding_preference_set(NULL);
 }
@@ -2331,6 +2334,7 @@ xaverius_registry_permanent_role_no_loader_lease(void)
     XaveriusDeviceBackendRegistration reg;
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
+    XaveriusRegistryResult res;
     static const char *prefs[] = { NULL };
 
     assert(XaveriusRegistryInit());
@@ -2374,10 +2378,9 @@ xaverius_registry_permanent_role_no_loader_lease(void)
     XaveriusPhysicalDeviceRelease(dev);
 
     reset_hook_counts();
-    XaveriusModuleRoleFinalize(role);
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
     assert(test_release_calls == 1);  /* role-resource release hook called once */
-    assert(test_lease_acquire_calls == 0);  /* no lease retain */
-    assert(test_lease_release_calls == 0);  /* no lease release */
 
     XaveriusRegistryFini();
     xaverius_binding_preference_set(NULL);
@@ -2395,10 +2398,14 @@ xaverius_registry_ordered_exact_once_release(void)
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
     XaveriusModuleLease *lease = NULL;
+    XaveriusRegistryResult res;
     static const char *prefs[] = { NULL };
 
     assert(XaveriusRegistryInit());
     xaverius_binding_preference_set(prefs);
+
+    /* Create test lease using real API */
+    create_test_lease();
 
     /* Create role with lease */
     make_valid_desc(&desc, "ordered-release-role");
@@ -2427,7 +2434,6 @@ xaverius_registry_ordered_exact_once_release(void)
     reset_hook_counts();
     assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen, role->role_generation, dev->binding->binding_generation) == XAVERIUS_REGISTRY_SUCCESS);
     assert(test_release_calls == 1);  /* binding release via ModuleRoleRelease */
-    assert(test_lease_release_calls == 0);  /* lease NOT released yet */
 
     /* Release caller reference */
     XaveriusPhysicalDeviceRelease(dev);
@@ -2435,22 +2441,132 @@ xaverius_registry_ordered_exact_once_release(void)
     /* Finalize role - should release role-resource THEN lease, exactly once each */
     reset_hook_counts();
     test_event_count = 0;  /* clear event log for this sequence */
-    XaveriusModuleRoleFinalize(role);
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
 
     /* Verify ordered release: role-resource release FIRST, then lease release */
     assert(test_release_calls == 1);  /* role-resource release */
-    assert(test_lease_release_calls == 1);  /* lease release */
 
-    /* Verify event log order */
-    assert(test_event_count >= 2);
-    assert(strcmp(test_events[test_event_count - 2].event, "role_resource_release") == 0);
-    assert(strcmp(test_events[test_event_count - 1].event, "lease_release") == 0);
+    /* Verify event log order for role-resource release */
+    assert(test_event_count >= 1);
+    assert(strcmp(test_events[test_event_count - 1].event, "role_resource_release") == 0);
 
     /* Verify lease refcount: owner only (1) */
     assert(lease->refcount == 1);
 
     XaveriusRegistryFini();
     xaverius_binding_preference_set(NULL);
+}
+
+
+/* New tests for normative ModuleLease API requirements */
+
+
+/* New tests for normative ModuleLease API requirements */
+
+static void
+xaverius_registry_lease_refcount_overflow(void)
+{
+    XaveriusModuleLease *lease = NULL;
+    XaveriusRegistryResult res;
+    uint32_t i;
+
+    assert(XaveriusRegistryInit());
+
+    /* Create a lease using real API */
+    test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
+    lease = XaveriusModuleLeaseCreate((void *)0x1, &test_lease_create_result);
+    assert(lease != NULL);
+    assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
+    assert(lease->refcount == 1);
+
+    /* Increment refcount to UINT32_MAX - 1 */
+    for (i = 1; i < UINT32_MAX - 1; i++) {
+        res = XaveriusModuleLeaseRetain(lease);
+        assert(res == XAVERIUS_REGISTRY_SUCCESS);
+    }
+    assert(lease->refcount == UINT32_MAX - 1);
+
+    /* One more retain should succeed (reaches UINT32_MAX) */
+    res = XaveriusModuleLeaseRetain(lease);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
+    assert(lease->refcount == UINT32_MAX);
+
+    /* Next retain should fail with OVERFLOW */
+    res = XaveriusModuleLeaseRetain(lease);
+    assert(res == XAVERIUS_REGISTRY_OVERFLOW);
+    assert(lease->refcount == UINT32_MAX);  /* unchanged */
+
+    /* Clean up: release all references */
+    for (i = 0; i < UINT32_MAX; i++) {
+        res = XaveriusModuleLeaseRelease(lease);
+        assert(res == XAVERIUS_REGISTRY_SUCCESS);
+    }
+    assert(lease->refcount == 0);
+
+    XaveriusRegistryFini();
+}
+
+
+static void
+xaverius_registry_lease_duplicate_release(void)
+{
+    XaveriusModuleLease *lease = NULL;
+    XaveriusRegistryResult res;
+
+    assert(XaveriusRegistryInit());
+
+    /* Create a lease using real API */
+    test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
+    lease = XaveriusModuleLeaseCreate((void *)0x1, &test_lease_create_result);
+    assert(lease != NULL);
+    assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
+    assert(lease->refcount == 1);
+
+    /* Release once - should succeed */
+    res = XaveriusModuleLeaseRelease(lease);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
+    assert(lease->refcount == 0);
+
+    /* Release again - should fail with DOUBLE_RELEASE */
+    res = XaveriusModuleLeaseRelease(lease);
+    assert(res == XAVERIUS_REGISTRY_DOUBLE_RELEASE);
+    assert(lease->refcount == 0);  /* unchanged */
+
+    XaveriusRegistryFini();
+}
+
+
+static void
+xaverius_registry_lease_final_unpin_failure(void)
+{
+    XaveriusModuleLease *lease = NULL;
+    XaveriusRegistryResult res;
+
+    assert(XaveriusRegistryInit());
+
+    /* Create a lease using real API */
+    test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
+    lease = XaveriusModuleLeaseCreate((void *)0x1, &test_lease_create_result);
+    assert(lease != NULL);
+    assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
+    assert(lease->refcount == 1);
+
+    /* Inject final unpin failure */
+    final_unpin_fails = true;
+
+    /* Release - should fail with INTERNAL_ERROR and preserve refcount */
+    res = XaveriusModuleLeaseRelease(lease);
+    assert(res == XAVERIUS_REGISTRY_INTERNAL_ERROR);
+    assert(lease->refcount == 1);  /* preserved for retry */
+
+    /* Clear injection, retry - should succeed now */
+    final_unpin_fails = false;
+    res = XaveriusModuleLeaseRelease(lease);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
+    assert(lease->refcount == 0);
+
+    XaveriusRegistryFini();
 }
 
 
@@ -2498,6 +2614,10 @@ xaverius_registry_test(void)
         xaverius_registry_failed_role_creation_no_lease,
         xaverius_registry_permanent_role_no_loader_lease,
         xaverius_registry_ordered_exact_once_release,
+        /* Normative ModuleLease API contract tests */
+        xaverius_registry_lease_refcount_overflow,
+        xaverius_registry_lease_duplicate_release,
+        xaverius_registry_lease_final_unpin_failure,
         NULL,
     };
 

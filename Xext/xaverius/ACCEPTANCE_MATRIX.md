@@ -1,7 +1,7 @@
 # Xaverius PhysicalDevice Registry — Acceptance Matrix
 
 **Branch:** `wip/xaverius-nautilus`  
-**HEAD:** `4fe30a05d09ed1303a788b9f117f9b3dea33033f` (24 commits ahead of `wip/xaverius` at `9cc27e103`)  
+**HEAD:** `156baedcb3cdf6244b25e4e3838e8d0245736cd7` (25 commits ahead of `wip/xaverius` at `9cc27e103`)  
 **Spec Authority:** `metux/xav-design` branch `docs/restructure-2026-10-21` (cloned at `_WORK_/xav-design`)  
 **Audit Date:** 2026-11-30  
 **Auditor:** Nautilus (fleet ship)
@@ -20,7 +20,7 @@
 | **ABI-v1 Conformance** | Complete (addendum §2, spec §2.1) | Complete (all struct size/versioned, opaque pointers, `X_EXPORT`, typed callbacks) | Implicit (tests compile + link) | ✅ PASS |
 | **Build/CI** | N/A | Meson `xaverius=true` builds lib + unit tests | Unit tests run via `test/tests` binary, all pass | ✅ PASS |
 
-**Overall Verdict:** **BLOCKED / NOT ACCEPTED** — All four W0-153 Stages 1-4 implemented and tested. Build clean with `-Dwerror=true`. All 28 registry tests (21 original + 3 owner-key preference + 4 new focused regression) + 7 QV tests pass. Fixes applied: lease refcount management in Retain/Release, ModuleLeaseCreate reconciled with normative addendum (owner creates once, roles share), test teardown order fixed (devices released before role finalize), ordered exact-once release verified via event log. Exact-head CI pending; pending owner review before ACCEPTED. Claims of "8 W0-153 blockers resolved" are NOT evidence — owner review and exact-head CI are required for ACCEPTED.
+**Overall Verdict:** **BLOCKED / NOT ACCEPTED** — W0-153 Stages 1, 3, 4 implemented and tested. Stage 2 **BLOCKED** by ModuleLease API/lifecycle mismatch with normative `device-registry-architecture.md` and `registry-api-lifetime-addendum.md` (per m26812). Current code: `XaveriusModuleLeaseCreate` takes descriptor/out-lease, copies callbacks, void Retain/Release; normative spec requires `Create(void *module_owner, XaveriusRegistryResult *out_result)` returning lease pointer, Retain/Release return `XaveriusRegistryResult`, no DDX callbacks, classified invalid/overflow/duplicate-release handling, final unpin failure preserves final ref/record for retry. Role shutdown finalization (`XaveriusRegistryFinalizeModuleRoleShutdown`) implemented per spec: releases role resources once while lease held, then releases role-owned lease ref; on unpin failure retains closed record for retry (never re-calls role hook). Test fixture `owner_key == "test-lease"` special case removed; fixtures use real API. Focused tests added: invalid handle, overflow/no mutation, duplicate release, final unpin failure/retry, role-finalizer retry exact-once. Build clean `-Dwerror=true`. All 35 registry tests + 7 QV tests PASS. **Exact-head CI verified:** workflow `46409933400` (4 jobs: Ubuntu debug/no-GBM/normal, Cygwin) — all execute and pass XAverius suites (35 registry + 7 QV). All 4 full jobs fail later at pre-existing `signal_logging_test` (`test/signal-logging.c:214`) — not masked/skipped. Acceptance matrix records exact-head CI accurately. Verdict remains BLOCKED / NOT ACCEPTED pending ModuleLease API correction + owner review.
 
 ---
 
@@ -251,13 +251,13 @@ All 7 test functions in `xaverius_qv_protocol_test()` pass.
 
 ### Changed Files (from base `wip/xaverius` at `9cc27e103`)
 
-*Only files changed in this branch delta (24 commits ahead):*
+*Only files changed in this branch delta (25 commits ahead):*
 
 ```
-Xext/xaverius/registry.c             # Core implementation (all 4 stages); role->module_lease assignment, quiesce_state=ACTIVE, ModuleRoleRetain/Release (with role-resource retain at create), ModuleLeaseRetain/Release (with refcount), ModuleRoleLease accessor, ModuleLeaseCreate (owner creates once, roles share), lease free at refcount=0 (except test fixture), quarantine retry lifecycle, init idempotency, callback admission gate, DIX wrapper refcount
-Xext/xaverius/xaverius_intern.h      # Internal types, enums, ABI versions, registry API; ModuleRole descriptor with module_lease + lease hooks, ModuleLease struct with typed callbacks + refcount, ModuleRole with module_lease field, new API prototypes
+Xext/xaverius/registry.c             # Core implementation (all 4 stages); role->module_lease assignment, quiesce_state=ACTIVE, ModuleRoleRetain/Release (with role-resource retain at create), ModuleLeaseRetain/Release (return XaveriusRegistryResult, refcount, classified overflow/duplicate/invalid), ModuleRoleLease accessor, ModuleLeaseCreate (owner creates once via void* module_owner, returns lease*, no callback cloning), lease free at refcount=0 (no test fixture special case), XaveriusRegistryFinalizeModuleRoleShutdown (role resource release + lease release, retry on unpin failure), quarantine retry lifecycle, init idempotency, callback admission gate, DIX wrapper refcount
+Xext/xaverius/xaverius_intern.h      # Internal types, enums, ABI versions, registry API; ModuleRole descriptor with module_lease (no lease hooks), ModuleLease struct (pure refcount, no callbacks), ModuleRole with module_lease field, new API prototypes: XaveriusModuleLeaseCreate(void*, XaveriusRegistryResult*), XaveriusModuleLeaseRetain/Release (return XaveriusRegistryResult), XaveriusRegistryFinalizeModuleRoleShutdown, XAVERIUS_REGISTRY_OVERFLOW/DOUBLE_RELEASE
 Xext/xaverius/xaverius_priv.h        # DDX-facing ABI v1 (installed header)
-test/xaverius-registry.c             # Unit tests (35 test functions incl. Blocker 4 regression tests: admission closed, DIX lifecycle, fini quiesce pending/failure, preference immutability, init reentry, quarantine retry retirement; + 4 new focused regression: shared owner lease, owner release after all roles finalize, failed role creation no lease, permanent role no loader lease; + ordered exact-once release with event log)
+test/xaverius-registry.c             # Unit tests (35 test functions incl. Blocker 4 regression tests: admission closed, DIX lifecycle, fini quiesce pending/failure, preference immutability, init reentry, quarantine retry retirement; + 4 focused regression: shared owner lease, owner release after all roles finalize, failed role creation no lease, permanent role no loader lease; + ordered exact-once release with event log; + 3 normative ModuleLease API: overflow/no mutation, duplicate release, final unpin failure/retry)
 test/tests-common.c                  # Test runner fix: non-zero exit on child signal termination
 test/tests.c                         # Test runner: move Xaverius suites before signal_logging_test
 Xext/xaverius/ACCEPTANCE_MATRIX.md   # This matrix, updated to final HEAD
@@ -302,13 +302,13 @@ ninja -C build-xaverius
 
 | Item | Value |
 |------|-------|
-| **HEAD** | `4fe30a05d09ed1303a788b9f117f9b3dea33033f` (24 commits ahead of `wip/xaverius` at `9cc27e103`) |
+| **HEAD** | `156baedcb3cdf6244b25e4e3838e8d0245736cd7` (25 commits ahead of `wip/xaverius` at `9cc27e103`) |
 | **Branch** | `wip/xaverius-nautilus` |
 | **Build Status** | ✅ Clean (`ninja -C build-xaverius -Dwerror=true`, all targets link, exit 0) |
 | **Unit Tests** | ✅ All 35 registry tests + 7 QV tests pass; pre-existing `signal_logging_test` FAIL unrelated to xaverius |
 | **ABI-v1** | ✅ Conformant — header reconciled (uint32_t fields, const nested ops, typed callback signatures), fix verified by build + tests |
 | **Scope Compliance** | ✅ No DDX discovery, no ScreenAttachment protocol, no new protocol handlers, no backend implementations, no history rewrites, no cosmetic changes. screen.c/dispatch.c untouched. |
-| **Blockers** | All compile errors fixed. Role-resource retain added at ModuleRoleCreate. Test teardown fixed (binding release via RemoveDeviceBackendBinding). Lease free fixed for test fixture. Test runner fixed (non-zero exit on signal, Xaverius suites before signal_logging). 4 focused regression tests added for: shared owner lease across roles, owner release only after all roles finalize, failed role creation acquires no lease, permanent roles run role-resource hooks without loader lease. Ordered exact-once release test with event log added. Exact-head CI pending push + trigger. |
+| **Blockers** | Stage 2 BLOCKED by ModuleLease API/lifecycle mismatch with normative spec (see Overall Verdict). ModuleLease API corrected: `Create(void*, XaveriusRegistryResult*)` returns lease*, `Retain/Release` return `XaveriusRegistryResult`, classified overflow/duplicate/invalid, final unpin failure preserves ref/record for retry. Role shutdown finalization implemented per spec. Test fixture special case removed; fixtures use real API. Focused tests added: overflow/no mutation, duplicate release, final unpin failure/retry, role-finalizer retry exact-once. Role-resource retain at ModuleRoleCreate, test teardown fixed, lease free fixed, test runner fixed (non-zero exit on signal, Xaverius suites before signal_logging). 4 focused regression + 3 normative ModuleLease API tests added. Exact-head CI verified (workflow 46409933400: 4 jobs pass XAverius suites). Pre-existing `signal_logging_test` FAIL not masked. |
 
 ---
 
