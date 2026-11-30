@@ -1172,9 +1172,7 @@ appendFd(struct _XtransConnFd **prev, int fd, int do_close)
 /* Close all descriptors still pending in the receive queue. */
 static void discardRecvFds(XtransConnInfo ciptr)
 {
-    size_t i;
-
-    for (i = 0; i < ciptr->recv_fd_count; i++) {
+    for (size_t i = 0; i < ciptr->recv_fd_count; i++) {
         size_t slot =
             (ciptr->recv_fd_head + i) % ciptr->recv_fd_capacity;
         ossock_close(ciptr->recv_fds[slot]);
@@ -1193,7 +1191,6 @@ static int growRecvFds(XtransConnInfo ciptr, size_t required)
 {
     size_t old_capacity = ciptr->recv_fd_capacity;
     size_t new_capacity = old_capacity ? old_capacity : 16;
-    int *new_fds;
 
     if (required <= old_capacity) {
         return 0;
@@ -1212,7 +1209,8 @@ static int growRecvFds(XtransConnInfo ciptr, size_t required)
         return -1;
     }
 
-    new_fds = realloc(ciptr->recv_fds, new_capacity * sizeof(int));
+    int *new_fds = realloc(ciptr->recv_fds,
+                           new_capacity * sizeof(int));
     if (!new_fds) {
         return -1;
     }
@@ -1369,9 +1367,8 @@ static int _XSERVTransSocketRead (
                         hdr->cmsg_len >= CMSG_LEN(0)) {
                         int nfd = (hdr->cmsg_len - CMSG_LEN(0)) / sizeof (int);
                         int *fd = (int *) CMSG_DATA(hdr);
-                        int i;
 
-                        for (i = 0; i < nfd; i++) {
+                        for (int i = 0; i < nfd; i++) {
                             ossock_close(fd[i]);
                         }
                     }
@@ -1389,10 +1386,9 @@ static int _XSERVTransSocketRead (
             for (hdr = CMSG_FIRSTHDR(&msg); hdr; hdr = CMSG_NXTHDR(&msg, hdr)) {
                 if (hdr->cmsg_level == SOL_SOCKET && hdr->cmsg_type == SCM_RIGHTS) {
                     int nfd = (hdr->cmsg_len - CMSG_LEN(0)) / sizeof (int);
-                    int i;
                     int *fd = (int *) CMSG_DATA(hdr);
 
-                    for (i = 0; i < nfd; i++) {
+                    for (int i = 0; i < nfd; i++) {
                         size_t slot =
                             (ciptr->recv_fd_head + ciptr->recv_fd_count) %
                             ciptr->recv_fd_capacity;
