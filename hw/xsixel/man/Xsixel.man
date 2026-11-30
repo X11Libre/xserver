@@ -8,6 +8,8 @@ Xsixel \- run an interactive X11 display in a SIXEL terminal
 .RI [ options ]
 .SH DESCRIPTION
 Xsixel runs in the foreground of a SIXEL-capable terminal.
+At startup the terminal must advertise SIXEL in its primary device attributes
+within one second or the server exits before drawing.
 It provides one software-rendered 24-bit X screen. X clients connect
 using the usual DISPLAY and Xauthority settings.
 The screen stays active when a client exits. Ctrl-C stops the server
@@ -21,7 +23,9 @@ Screen damage triggers a full repaint.
 .PP
 The focused X client receives printable ASCII, arrow keys, Return, Tab,
 Escape and Backspace. Mouse motion, dragging, three buttons and the scroll
-wheel use xterm-style mouse reports at character-cell resolution.
+wheel use xterm-style mouse reports. Xsixel tries SGR pixel mode (1016)
+and uses pixel coordinates when the terminal confirms the mode is active.
+Otherwise it uses character-cell coordinates.
 .SH OPTIONS
 .TP
 .BI "\-colors " "fixed|adaptive|high"

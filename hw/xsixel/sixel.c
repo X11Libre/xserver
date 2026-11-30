@@ -22,6 +22,7 @@ static SCREEN *terminal;
 static DeviceIntPtr keyboard;
 static DeviceIntPtr pointer;
 static int width, height, cols, rows;
+static Bool pixelMouse;
 /* Outside the range of ncurses' built-in keys and extended terminfo keys. */
 #define KEY_SGR_MOUSE (KEY_MAX + 4096)
 static char sgrReport[32];
@@ -66,7 +67,7 @@ xsixelClose(void)
 {
     if (terminal) {
         RemoveNotifyFd(STDIN_FILENO);
-        fputs("\033[?1003l\033[?1006l\033[?80r", stdout);
+        fputs("\033[?1003l\033[?1016l\033[?1006l\033[?80r", stdout);
         sgrLength = -1;
         endwin();
         delscreen(terminal);
@@ -89,6 +90,111 @@ writePixels(char *data, int size, void *closure)
     return fwrite(data, 1, size, stdout);
 }
 
+/** Read one CSI reply before the shared startup deadline, including fragmented replies. */
+static Bool
+readReply(char *reply, size_t capacity, CARD32 start)
+{
+    size_t length = 0;
+    enum { IDLE, ESCAPE, CSI } state = IDLE;
+    CARD32 elapsed;
+
+    while ((elapsed = GetTimeInMillis() - start) < 1000) {
+        timeout(1000 - elapsed);
+        int ch = getch();
+        if (ch == ERR)
+            break;
+        if (ch == 0x1b)
+            state = ESCAPE;
+        else if (ch == 0x9b || (state == ESCAPE && ch == '[')) {
+            state = CSI;
+            length = 0;
+        }
+        else if (state == CSI && ch >= 0x20 && ch <= 0x7e && length + 1 < capacity) {
+            reply[length++] = ch;
+            if (ch >= 0x40) {
+                reply[length] = '\0';
+                return TRUE;
+            }
+        }
+        else
+            state = IDLE;
+    }
+    return FALSE;
+}
+
+/** Parse the DA1 option list. The VT100 reports a bitmask instead of options. */
+static Bool
+deviceAttributes(const char *reply, Bool *sixel)
+{
+    if (*reply++ != '?')
+        return FALSE;
+    size_t digits = strspn(reply, "0123456789");
+    if (!digits)
+        return FALSE;
+    Bool vt100 = digits == 1 && *reply == '1';
+    Bool found = FALSE;
+    reply += digits;
+    while (*reply == ';') {
+        reply++;
+        digits = strspn(reply, "0123456789");
+        if (!digits)
+            return FALSE;
+        if (digits == 1 && *reply == '4')
+            found = TRUE;
+        reply += digits;
+    }
+    if (strcmp(reply, "c") != 0)
+        return FALSE;
+    *sixel = found && !vt100;
+    return TRUE;
+}
+
+/** Confirm SIXEL and pixel mouse support on the actual tty, including over SSH. */
+static void
+probeTerminal(struct winsize *ws)
+{
+    Bool haveSize = ws->ws_xpixel && ws->ws_ypixel;
+    Bool haveDA = FALSE, haveMouse = FALSE, sixel = FALSE;
+    char reply[256];
+
+    pixelMouse = FALSE;
+    if (!haveSize)
+        fputs("\033[14t", stdout);
+    /* Try SGR-Pixels, then ask whether it actually took effect. */
+    fputs("\033[?1016h\033[?1016$p\033[c", stdout);
+    fflush(stdout);
+    CARD32 start = GetTimeInMillis();
+    while (!(haveDA && haveMouse && haveSize) && readReply(reply, sizeof(reply), start)) {
+        unsigned int h, w;
+        int consumed = 0;
+
+        if (deviceAttributes(reply, &sixel)) {
+            haveDA = TRUE;
+            if (!sixel)
+                break;
+        }
+        else if (strncmp(reply, "?1016;", 6) == 0 &&
+                 reply[6] >= '0' && reply[6] <= '4' && strcmp(reply + 7, "$y") == 0) {
+            haveMouse = TRUE;
+            pixelMouse = reply[6] == '1' || reply[6] == '3';
+        }
+        else if (!haveSize && sscanf(reply, "4;%5u;%5ut%n", &h, &w, &consumed) == 2 &&
+                 consumed == strlen(reply) && h && h <= UINT16_MAX && w && w <= UINT16_MAX) {
+            ws->ws_xpixel = w;
+            ws->ws_ypixel = h;
+            haveSize = TRUE;
+        }
+    }
+    if (!sixel) {
+        /* Leave the alternate screen before printing the diagnostic on the tty. */
+        xsixelClose();
+        FatalError("%s\n", haveDA ? "Terminal does not advertise SIXEL support" :
+                   "Could not confirm SIXEL support: no valid primary device attributes reply");
+    }
+    if (!pixelMouse)
+        fputs("\033[?1016l", stdout);
+}
+
 /** Enter terminal mode and return the pixel dimensions for the X screen. */
 void
 xsixelOpen(int *screenWidth, int *screenHeight)
@@ -104,34 +210,8 @@ xsixelOpen(int *screenWidth, int *screenHeight)
         FatalError("Could not initialize terminal (check TERM)\n");
     cbreak();
     noecho();
-    /* Some ptys (notably over SSH) only supply rows and columns. */
-    if (!ws.ws_xpixel || !ws.ws_ypixel) {
-        char reply[32];
-        size_t length = 0;
-        fputs("\033[14t", stdout);
-        fflush(stdout);
-        timeout(150);
-        while (length < sizeof(reply) - 1) {
-            int ch = getch();
-            if (ch == ERR)
-                break;
-            reply[length++] = ch;
-            if (ch == 't')
-                break;
-        }
-        reply[length] = '\0';
-        unsigned int h, w;
-        int consumed = 0;
-        if (sscanf(reply, "\033[4;%5u;%5ut%n", &h, &w, &consumed) == 2 &&
-            consumed == (int)length && h && h <= UINT16_MAX && w && w <= UINT16_MAX) {
-            ws.ws_xpixel = w;
-            ws.ws_ypixel = h;
-        }
-        else {
-            while (length > 0)
-                ungetch((unsigned char)reply[--length]);
-        }
-    }
+    fputs("\033[?80s", stdout);
+    probeTerminal(&ws);
     width = ws.ws_xpixel ? ws.ws_xpixel : ws.ws_col * 8;
     height = ws.ws_ypixel ? ws.ws_ypixel : ws.ws_row * 16;
     if (width < 1 || height < 1 || width > 16384 || height > 16384 ||
@@ -158,12 +238,14 @@ xsixelOpen(int *screenWidth, int *screenHeight)
     mouseinterval(0);
     if (!(mousemask(ALL_MOUSE_EVENTS | REPORT_MOUSE_POSITION, NULL) & BUTTON1_PRESSED))
         FatalError("Xsixel requires terminal mouse reporting (check TERM)\n");
-    /* Older screen/tmux terminfo entries only recognize the legacy mouse prefix. */
-    if (key_defined("\033[<") != KEY_MOUSE && define_key("\033[<", KEY_SGR_MOUSE) == ERR)
+    /* Decode pixels ourselves. Older terminfo entries also need our SGR decoder. */
+    if ((pixelMouse || key_defined("\033[<") != KEY_MOUSE) &&
+        define_key("\033[<", KEY_SGR_MOUSE) == ERR)
         FatalError("Could not register SGR mouse input\n");
     refresh();
     /* Anchor full-screen images at the top instead of scrolling the viewport. */
-    fputs("\033[?80s\033[?80h\033[?1006h\033[?1003h", stdout);
+    fputs("\033[?80h\033[?1003h", stdout);
+    fputs(pixelMouse ? "\033[?1016h" : "\033[?1006h", stdout);
     fflush(stdout);
 }
 
@@ -254,9 +336,10 @@ cellPixel(int cell, int cells, int pixels)
 
 /** Position the pointer using the tty geometry that sized the X screen. */
 static void
-movePointer(int x, int y)
+movePointer(int x, int y, Bool pixels)
 {
-    int coords[] = {cellPixel(x, cols, width), cellPixel(y, rows, height)};
+    int coords[] = {pixels ? min(x, width - 1) : cellPixel(x, cols, width),
+                    pixels ? min(y, height - 1) : cellPixel(y, rows, height)};
     ValuatorMask mask;
     valuator_mask_set_range(&mask, 0, 2, coords);
     QueuePointerEvents(pointer, MotionNotify, 0, POINTER_ABSOLUTE | POINTER_SCREEN, &mask);
@@ -269,7 +352,7 @@ mouseEvent(void)
     MEVENT m;
     if (getmouse(&m) != OK || !pointer->public.on)
         return;
-    movePointer(m.x, m.y);
+    movePointer(m.x, m.y, FALSE);
     const mmask_t press[] = {BUTTON1_PRESSED, BUTTON2_PRESSED, BUTTON3_PRESSED};
     const mmask_t release[] = {BUTTON1_RELEASED, BUTTON2_RELEASED, BUTTON3_RELEASED};
     const mmask_t click[] = {BUTTON1_CLICKED, BUTTON2_CLICKED, BUTTON3_CLICKED};
@@ -290,7 +373,7 @@ mouseEvent(void)
     }
 }
 
-/** Collect an SGR report across reads when terminfo only decodes legacy reports. */
+/** Collect an SGR cell or pixel report across reads. */
 static Bool
 sgrMouseInput(int key)
 {
@@ -321,7 +404,7 @@ sgrMouseInput(int key)
         consumed != length || x == 0 || y == 0 || code >= 128)
         return TRUE;
 
-    movePointer(x - 1, y - 1);
+    movePointer(x - 1, y - 1, pixelMouse);
     unsigned int button = (code & 3) + 1;
     if (code & 32) /* Hover or drag: button state is already in the X event queue. */
         return TRUE;

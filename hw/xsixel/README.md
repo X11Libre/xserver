@@ -2,6 +2,8 @@
 
 Xsixel runs an X11 display inside a SIXEL terminal. X applications can connect from another shell on the same machine. Xsixel draws their windows and forwards keyboard and mouse events. You can run one application directly or let a window manager arrange several.
 
+At startup Xsixel asks the terminal for its primary device attributes. It exits before drawing if the reply omits SIXEL or the terminal does not answer within one second. Over SSH or inside a multiplexer, the reply must reach Xsixel.
+
 ## Dependencies (Debian / Ubuntu)
 
 ```sh
@@ -88,7 +90,7 @@ xterm -geometry 40x12+20+40
 
 The flags start a trial session with saved applications and automatic preference updates disabled. Window Maker should draw a title bar around the new xterm. Drag the title bar to move the window, then click inside and type. This two-shell setup keeps Xsixel attached to the terminal and works without `startx`.
 
-Press **Ctrl-C in the terminal running Xsixel** to stop the display and disconnect its clients. Restart Xsixel after resizing that terminal. Mouse coordinates have character-cell resolution. The current keyboard mapping supports printable ASCII, arrows, Return, Tab, Escape, and Backspace.
+Press **Ctrl-C in the terminal running Xsixel** to stop the display and disconnect its clients. Restart Xsixel after resizing that terminal. Xsixel tries SGR pixel mouse mode (1016) on every terminal. If the terminal confirms it, the pointer moves at pixel resolution. Otherwise it moves one character cell at a time. The current keyboard mapping supports printable ASCII, arrows, Return, Tab, Escape, and Backspace.
 
 ### Run Window Maker over SSH
 
