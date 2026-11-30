@@ -151,9 +151,8 @@ static bool xaverius_registry_initialized = false;
 static char **xaverius_binding_preference_owner_keys = NULL;
 static uint32_t xaverius_binding_preference_count = 0;
 
-/* Test-only: pending preference list set by xaverius_binding_preference_set_test()
- * for backward compatibility with existing tests. Copied at next XaveriusRegistryInit
- * if create_info is NULL. */
+/* Test-only: pending preference list for next XaveriusRegistryInit call.
+ * For backward compatibility with existing tests. Not part of production API. */
 static const char * const *xaverius_test_pending_preferences = NULL;
 
 bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info)

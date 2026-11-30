@@ -52,10 +52,15 @@ void XaveriusExtensionInit(void)
     xaverius_atom_max_work_group_size = dixAddAtom("XAverius.compute.maxWorkGroupSize");
     xaverius_atom_timeline_semaphore = dixAddAtom("XAverius.timelineSemaphore");
 
-    /* Initialize process-wide PhysicalDevice registry. Must be called before
+/* Initialize process-wide PhysicalDevice registry. Must be called before
      * any device registration so that XaveriusRegistryRegisterDdxDevice() has a
      * valid registry to publish into. */
-    if (!XaveriusRegistryInit()) {
+    XaveriusRegistryCreateInfo create_info = {
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1,
+        .ddx_binding_preference_owner_keys = NULL,
+    };
+    if (!XaveriusRegistryInit(&create_info)) {
         FatalError("failed to initialize Xaverius PhysicalDevice registry\n");
     }
 
