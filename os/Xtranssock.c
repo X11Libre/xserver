@@ -1341,14 +1341,14 @@ static int _XSERVTransSocketRead (
 
         size = recvmsg(ciptr->fd, &msg, 0);
         if (size >= 0) {
-            struct cmsghdr *hdr;
             size_t received_fd_count = 0;
 
             /*
              * Count this read's descriptors before changing the queue, so
              * the complete recvmsg batch is either accepted or rejected.
              */
-            for (hdr = CMSG_FIRSTHDR(&msg); hdr; hdr = CMSG_NXTHDR(&msg, hdr)) {
+            for (struct cmsghdr *hdr = CMSG_FIRSTHDR(&msg); hdr;
+                 hdr = CMSG_NXTHDR(&msg, hdr)) {
                 if (hdr->cmsg_level == SOL_SOCKET && hdr->cmsg_type == SCM_RIGHTS) {
                     received_fd_count +=
                         (hdr->cmsg_len - CMSG_LEN(0)) / sizeof(int);
@@ -1360,7 +1360,7 @@ static int _XSERVTransSocketRead (
                  growRecvFds(ciptr, ciptr->recv_fd_count + received_fd_count) < 0)) {
                 /* Neither the old queue nor this recvmsg batch is usable. */
                 /* Close the complete SCM_RIGHTS batch from this read. */
-                for (hdr = CMSG_FIRSTHDR(&msg); hdr;
+                for (struct cmsghdr *hdr = CMSG_FIRSTHDR(&msg); hdr;
                      hdr = CMSG_NXTHDR(&msg, hdr)) {
                     if (hdr->cmsg_level == SOL_SOCKET &&
                         hdr->cmsg_type == SCM_RIGHTS &&
@@ -1383,7 +1383,8 @@ static int _XSERVTransSocketRead (
                 return -1;
             }
 
-            for (hdr = CMSG_FIRSTHDR(&msg); hdr; hdr = CMSG_NXTHDR(&msg, hdr)) {
+            for (struct cmsghdr *hdr = CMSG_FIRSTHDR(&msg); hdr;
+                 hdr = CMSG_NXTHDR(&msg, hdr)) {
                 if (hdr->cmsg_level == SOL_SOCKET && hdr->cmsg_type == SCM_RIGHTS) {
                     int nfd = (hdr->cmsg_len - CMSG_LEN(0)) / sizeof (int);
                     int *fd = (int *) CMSG_DATA(hdr);
