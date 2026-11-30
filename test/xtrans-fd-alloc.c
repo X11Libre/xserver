@@ -20,17 +20,17 @@
 
 static void open_xtrans_local_connection(XtransConnInfo *server, int *client_fd)
 {
-    XtransConnInfo listener;
-    struct sockaddr_un addr;
-    char path[sizeof(addr.sun_path)];
+    char path[sizeof(((struct sockaddr_un *) 0)->sun_path)];
 
     snprintf(path, sizeof(path), "/tmp/xtrans-fd-alloc-%ld.sock",
              (long) getpid());
-    listener = _XSERVTransOpenCOTSServer(path);
+    XtransConnInfo listener = _XSERVTransOpenCOTSServer(path);
     assert(listener != NULL);
     assert(_XSERVTransCreateListener(listener, path, 0) == 0);
     *client_fd = socket(AF_UNIX, SOCK_STREAM, 0);
     assert(*client_fd >= 0);
+    struct sockaddr_un addr;
+
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
     assert(strlen(path) < sizeof(addr.sun_path));
@@ -174,7 +174,6 @@ static void xtrans_recv_fd_close_cleanup_test(void)
 {
     XtransConnInfo server;
     int client, pipe_fds[2];
-    char byte;
 
     open_xtrans_local_connection(&server, &client);
     assert(pipe(pipe_fds) == 0);
@@ -182,6 +181,8 @@ static void xtrans_recv_fd_close_cleanup_test(void)
     int sent_fd = pipe_fds[0];
 
     send_fds(client, &sent_fd, 1);
+    char byte;
+
     assert(_XSERVTransRead(server, &byte, 1) == 1);
     assert(byte == 'F');
 
