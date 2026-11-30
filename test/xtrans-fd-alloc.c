@@ -44,9 +44,7 @@ static void open_xtrans_local_connection(XtransConnInfo *server, int *client_fd)
 
 static int first_free_fd(void)
 {
-    int fd;
-
-    for (fd = 3; fd < 1024; fd++) {
+    for (int fd = 3; fd < 1024; fd++) {
         errno = 0;
         if (fcntl(fd, F_GETFD) < 0 && errno == EBADF) {
             return fd;
@@ -93,15 +91,15 @@ static void xtrans_recv_fd_queue_growth_test(void)
     enum { INITIAL_BATCH = 256, EXTRA_BATCH = 120,
            TOTAL = INITIAL_BATCH + EXTRA_BATCH, CONSUME_FIRST = 100 };
     XtransConnInfo server;
-    int client, pipe_fds[2], write_fds[TOTAL], received_fd;
-    int i, sent_fd, flags;
-    unsigned int marker, read_marker;
-    char byte;
+    int client, pipe_fds[2], write_fds[TOTAL];
 
     open_xtrans_local_connection(&server, &client);
 
     /* 16 -> 32 -> 64 -> 128 -> 256, with the queue initially unwrapped. */
-    for (i = 0; i < INITIAL_BATCH; i++) {
+    for (int i = 0; i < INITIAL_BATCH; i++) {
+        int sent_fd;
+        char byte;
+
         assert(pipe(pipe_fds) == 0);
         write_fds[i] = pipe_fds[1];
         sent_fd = pipe_fds[0];
@@ -112,8 +110,10 @@ static void xtrans_recv_fd_queue_growth_test(void)
     }
 
     /* Leave a wrapped queue with head=100 and 156 descriptors pending. */
-    for (i = 0; i < CONSUME_FIRST; i++) {
-        received_fd = _XSERVTransRecvFd(server);
+    for (int i = 0; i < CONSUME_FIRST; i++) {
+        int received_fd = _XSERVTransRecvFd(server);
+        int flags;
+        unsigned int marker, read_marker;
         assert(received_fd >= 0);
         flags = fcntl(received_fd, F_GETFL);
         assert(flags >= 0);
@@ -132,7 +132,10 @@ static void xtrans_recv_fd_queue_growth_test(void)
      * Fill the old ring, wrapping its tail, then send one more batch.  The
      * realloc happens while all 256 slots are occupied and the ring wraps.
      */
-    for (i = INITIAL_BATCH; i < TOTAL; i++) {
+    for (int i = INITIAL_BATCH; i < TOTAL; i++) {
+        int sent_fd;
+        char byte;
+
         assert(pipe(pipe_fds) == 0);
         write_fds[i] = pipe_fds[1];
         sent_fd = pipe_fds[0];
@@ -143,8 +146,10 @@ static void xtrans_recv_fd_queue_growth_test(void)
     }
 
     /* The 156 old entries must precede all 120 newly received descriptors. */
-    for (i = CONSUME_FIRST; i < TOTAL; i++) {
-        received_fd = _XSERVTransRecvFd(server);
+    for (int i = CONSUME_FIRST; i < TOTAL; i++) {
+        int received_fd = _XSERVTransRecvFd(server);
+        int flags;
+        unsigned int marker, read_marker;
         assert(received_fd >= 0);
         flags = fcntl(received_fd, F_GETFL);
         assert(flags >= 0);
@@ -168,14 +173,14 @@ static void xtrans_recv_fd_queue_growth_test(void)
 static void xtrans_recv_fd_close_cleanup_test(void)
 {
     XtransConnInfo server;
-    int client, pipe_fds[2], received_fd;
+    int client, pipe_fds[2];
     char byte;
-    int sent_fd;
 
     open_xtrans_local_connection(&server, &client);
     assert(pipe(pipe_fds) == 0);
-    received_fd = first_free_fd();
-    sent_fd = pipe_fds[0];
+    int received_fd = first_free_fd();
+    int sent_fd = pipe_fds[0];
+
     send_fds(client, &sent_fd, 1);
     assert(_XSERVTransRead(server, &byte, 1) == 1);
     assert(byte == 'F');
