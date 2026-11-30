@@ -1,7 +1,7 @@
 # Xaverius PhysicalDevice Registry — Acceptance Matrix
 
 **Branch:** `wip/xaverius-nautilus`  
-**HEAD:** (to be set after commit)  
+**HEAD:** `f684ff19c101feb67dc3cc59a9cfcdb13e6a37fe` (28 commits ahead of `wip/xaverius` at `9cc27e103`)  
 **Spec Authority:** `metux/xav-design` branch `docs/restructure-2026-10-21` (cloned at `_WORK_/xav-design`)  
 **Audit Date:** 2026-11-30  
 **Auditor:** Nautilus (fleet ship)
@@ -302,7 +302,7 @@ ninja -C build-xaverius
 
 | Item | Value |
 |------|-------|
-| **HEAD** | (to be set after commit) |
+| **HEAD** | `f684ff19c101feb67dc3cc59a9cfcdb13e6a37fe` (28 commits ahead of `wip/xaverius` at `9cc27e103`) |
 | **Branch** | `wip/xaverius-nautilus` |
 | **Build Status** | ✅ Clean (`ninja -C build-xaverius -Dwerror=true`, all targets link, exit 0) |
 | **Unit Tests** | ✅ All 35 registry tests + 7 QV tests pass; pre-existing `signal_logging_test` FAIL unrelated to xaverius |
