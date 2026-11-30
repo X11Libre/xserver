@@ -48,11 +48,12 @@ run_test_in_child(const testfunc_t* (*suite)(void), const char *funcname)
         cpid = fork();
         if (cpid) {
             waitpid(cpid, &csts, 0);
-            if (!WIFEXITED(csts))
-                goto child_failed;
+            if (!WIFEXITED(csts)) {
+                printf(" FAIL (signal %d)\n", WTERMSIG(csts));
+                exit(1);
+            }
             exit_code = WEXITSTATUS(csts);
             if (exit_code != 0) {
-    child_failed:
                 printf(" FAIL\n");
                 exit(exit_code);
             }

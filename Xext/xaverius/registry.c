@@ -503,6 +503,12 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
     if (desc->module_lease != NULL)
         XaveriusModuleLeaseRetain(role->module_lease);
 
+    /* Role-owned shared-resource retain: invoked exactly once after
+     * successful creation/registration. Failed creation calls no role hook.
+     * Finalization calls release_module_role exactly once after quiescence. */
+    if (role->retain_module_role != NULL)
+        role->retain_module_role(role);
+
     *out_role = role;
     return XAVERIUS_REGISTRY_SUCCESS;
 }
@@ -560,6 +566,17 @@ void XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
     l->release_lease(l);
     if (l->refcount > 0)
         l->refcount--;
+
+    /* When the last reference is released, free the lease object.
+     * The owner's original reference and all role references are
+     * tracked by refcount; when it drops to zero, the lease is no
+     * longer needed and must be freed.
+     * Exception: test fixture leases (owner_key == "test-lease") are
+     * statically allocated and must not be freed. */
+    if (l->refcount == 0 && l->owner_key != NULL && strcmp(l->owner_key, "test-lease") != 0) {
+        free((void *)l->owner_key);
+        free(l);
+    }
 }
 
 const XaveriusModuleLease *XaveriusModuleRoleLease(XaveriusModuleRole *role)

@@ -17,6 +17,10 @@ main(int argc, char **argv)
     run_test(fixes_test);
     run_test(input_test);
     run_test(misc_test);
+#ifdef XAVERIUS_TESTS
+    run_test(xaverius_registry_test);
+    run_test(xaverius_qv_protocol_test);
+#endif
     run_test(signal_logging_test);
     run_test(touch_test);
     run_test(xfree86_test);
@@ -25,10 +29,6 @@ main(int argc, char **argv)
     run_test(ddc_tests);
 #ifdef RES_TESTS
     run_test(hashtabletest_test);
-#endif
-#ifdef XAVERIUS_TESTS
-    run_test(xaverius_registry_test);
-    run_test(xaverius_qv_protocol_test);
 #endif
 
 #ifdef LDWRAP_TESTS

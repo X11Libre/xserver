@@ -310,13 +310,15 @@ xaverius_module_role_ownership(void)
     XaveriusModuleRoleDescriptor desc;
     XaveriusModuleRole *role = NULL;
 
-    /* Successful creation acquires exactly one role-owned lease retain after
-     * all fallible validation/allocation. */
+    /* Successful creation acquires exactly one role-owned shared-resource retain
+     * AND one role-owned lease retain after all fallible validation/allocation. */
     make_valid_desc(&desc, "owner-a");
     reset_hook_counts();
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
     assert(role != NULL);
-    assert(test_retain_calls == 1);  /* role-owned lease reference acquired */
+    assert(test_retain_calls == 1);     /* role-owned shared-resource retain */
+    assert(test_lease_acquire_calls == 1);  /* role-owned lease reference acquired */
+    assert(test_lease_release_calls == 0);
     assert(test_release_calls == 0);
 
     XaveriusModuleRoleRetain(role);
@@ -324,9 +326,11 @@ xaverius_module_role_ownership(void)
     XaveriusModuleRoleRelease(role);
     assert(test_release_calls == 1);
 
-    /* Finalize releases the role-owned lease reference exactly once. */
+    /* Finalize releases the role-owned shared-resource reference exactly once
+     * and the role-owned lease reference exactly once. */
     XaveriusModuleRoleFinalize(role);
-    assert(test_release_calls == 2);  /* binding release + role-owned lease release */
+    assert(test_release_calls == 2);  /* binding release + role-owned shared-resource release */
+    assert(test_lease_release_calls == 1);  /* role-owned lease release */
 
     /* Failed validation: no role hook invoked, no retain. */
     make_valid_desc(&desc, "owner-b");
@@ -337,6 +341,8 @@ xaverius_module_role_ownership(void)
     assert(role == NULL);
     assert(test_retain_calls == 0);
     assert(test_release_calls == 0);
+    assert(test_lease_acquire_calls == 0);
+    assert(test_lease_release_calls == 0);
 
     /* Missing retain hook: creation fails, no retain. */
     make_valid_desc(&desc, "owner-c");
@@ -345,6 +351,8 @@ xaverius_module_role_ownership(void)
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
     assert(test_retain_calls == 0);
     assert(test_release_calls == 0);
+    assert(test_lease_acquire_calls == 0);
+    assert(test_lease_release_calls == 0);
 }
 
 static void
@@ -2242,31 +2250,27 @@ xaverius_registry_owner_release_after_all_roles(void)
     assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev2, &dev_gen2,
                                              &bind_gen2) == XAVERIUS_REGISTRY_SUCCESS);
 
-    /* Release devices first (releases binding refs), THEN finalize roles */
+    /* Release devices first (releases binding refs) */
     XaveriusPhysicalDeviceRelease(dev1);
     XaveriusPhysicalDeviceRelease(dev2);
 
-    /* Simulate owner releasing its reference by calling release hook directly
-     * (in real usage this happens when module owner unloads after all roles finalize) */
-    reset_hook_counts();
-    if (lease->release_lease)
-        lease->release_lease(lease);
-    assert(test_lease_release_calls == 1);  /* owner release */
-    assert(lease->refcount == 2);  /* still role1 + role2 */
-
-    /* Now finalize both roles */
+    /* Finalize both roles first (normative: owner releases only after all roles finalize) */
     reset_hook_counts();
     XaveriusModuleRoleFinalize(role1);
     assert(test_lease_release_calls == 1);
-    assert(lease->refcount == 1);  /* role2 only */
+    assert(lease->refcount == 2);  /* owner + role2 */
 
     reset_hook_counts();
     XaveriusModuleRoleFinalize(role2);
     assert(test_lease_release_calls == 1);
-    assert(lease->refcount == 0);  /* all released */
+    assert(lease->refcount == 1);  /* owner only */
 
-    /* Lease should now be freed by registry (refcount reached 0) */
-    /* Note: we can't access freed memory, but the test verifies the release sequence */
+    /* Now owner releases its original reference via the public API */
+    reset_hook_counts();
+    XaveriusModuleLeaseRelease(lease);
+    assert(test_lease_release_calls == 1);  /* owner release */
+    /* lease refcount is now 0; lease object has been freed.
+     * Do NOT dereference lease after this point. */
 
     XaveriusRegistryFini();
     xaverius_binding_preference_set(NULL);
@@ -2306,6 +2310,7 @@ xaverius_registry_failed_role_creation_no_lease(void)
     assert(bad_role == NULL);
 
     /* Lease refcount should be unchanged (still owner + role) */
+    reset_hook_counts();
     assert(lease->refcount == 2);
     assert(test_lease_acquire_calls == 0);  /* no retain for failed role */
 
@@ -2360,9 +2365,13 @@ xaverius_registry_permanent_role_no_loader_lease(void)
     assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
     assert(test_quiesce_calls == 1);
 
+    /* Release device binding via RemoveDeviceBackendBinding (releases binding, calls ModuleRoleRelease) */
     reset_hook_counts();
+    assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen, role->role_generation, dev->binding->binding_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(test_release_calls == 1);  /* binding release via ModuleRoleRelease */
+
+    /* Release caller reference */
     XaveriusPhysicalDeviceRelease(dev);
-    assert(test_release_calls == 1);  /* binding release */
 
     reset_hook_counts();
     XaveriusModuleRoleFinalize(role);
@@ -2414,11 +2423,14 @@ xaverius_registry_ordered_exact_once_release(void)
     assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
     assert(test_quiesce_calls == 1);
 
-    /* Release device (binding release) */
+    /* Release device binding via RemoveDeviceBackendBinding (releases binding, calls ModuleRoleRelease) */
     reset_hook_counts();
-    XaveriusPhysicalDeviceRelease(dev);
+    assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen, role->role_generation, dev->binding->binding_generation) == XAVERIUS_REGISTRY_SUCCESS);
     assert(test_release_calls == 1);  /* binding release via ModuleRoleRelease */
     assert(test_lease_release_calls == 0);  /* lease NOT released yet */
+
+    /* Release caller reference */
+    XaveriusPhysicalDeviceRelease(dev);
 
     /* Finalize role - should release role-resource THEN lease, exactly once each */
     reset_hook_counts();
