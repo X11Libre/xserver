@@ -85,7 +85,8 @@ typedef struct _XaveriusModuleRoleDescriptor {
  * Pure server-owned refcount object — no module callbacks. */
 struct _XaveriusModuleLease {
     uint32_t refcount;      /* reference count: 1 = owner, +1 per role */
-    const char *owner_key;  /* stable owner key across reloads */
+    void *module_owner;     /* opaque pointer to module owner (DDX driver) */
+    bool test_fixture;      /* if true, do not free on refcount 0 (test fixtures) */
 };
 
 /* ---- Canonical PhysicalDevice identity (shared with DDX-facing header) ----
@@ -378,6 +379,7 @@ struct _XaveriusModuleRole {
     uint32_t exec_ref;                 /* active callback-execution references */
     uint32_t callback_admission_open;  /* callback admission gate */
     uint32_t quarantined;              /* role is quarantined */
+    uint32_t finalized;                /* role hook has been called (for exact-once retry) */
     void (*retain_module_role)(XaveriusModuleRole *role);
     void (*release_module_role)(XaveriusModuleRole *role);
     XaveriusModuleQuiescenceResult (*quiesce_module_role)(XaveriusModuleRole *role);
