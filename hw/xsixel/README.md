@@ -52,6 +52,12 @@ The executable is `build-xsixel/hw/xsixel/Xsixel`. You can run it directly from 
 
 The initial screen is empty. Once the event window appears, move the pointer into it, click, and type. The shell running `xev` prints the events.
 
+### Partial updates over SSH
+
+Add `-damage` to the **remote Xsixel command** to try partial redraws with the default fixed palette. A cursor blink or a small window change then sends a cell-aligned rectangle. This works alongside `ssh -C`. When the tty fills up, Xsixel keeps handling input and combines new damage until it can send the next image.
+
+Xsixel needs the terminal’s cell dimensions to place patches. For xterm, `xterm -b 0 -xrm '*decTerminalID: vt340'` gives a viewport without an internal border. Xsixel sends full frames if it cannot determine the cell size, when damage reaches the bottom margin, or with adaptive or high color. Partial updates have been tested in xterm. Omit `-damage` if your terminal misplaces patches or scrolls the desktop.
+
 ### Color quality
 
 Add `-colors adaptive` to the Xsixel command for photos, gradients, and desktop themes. It chooses up to 256 colors from the current frame. The default, `-colors fixed`, uses the xterm palette and avoids the work of picking a new palette on each repaint.

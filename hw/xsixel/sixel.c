@@ -3,17 +3,12 @@
 #include "xsixel.h"
 #include "dix/input_priv.h"
 #include "dix/inpututils_priv.h"
-#include "pixmapstr.h"
 #include "inputstr.h"
-#include "shadow.h"
-#include "scrnintstr.h"
 #include "os.h"
-#include "os/ddx_priv.h"
 #include "xkbsrv.h"
 
 #include <X11/keysym.h>
 #include <curses.h>
-#include <sixel.h>
 #include <sys/ioctl.h>
 #include <poll.h>
 #include <unistd.h>
@@ -27,44 +22,12 @@ static Bool pixelMouse;
 #define KEY_SGR_MOUSE (KEY_MAX + 4096)
 static char sgrReport[32];
 static int sgrLength = -1;
-static unsigned char *rgb;
-static sixel_output_t *output;
-static sixel_dither_t *palette;
-/** Fixed and high-color encoders are reusable. Adaptive palettes belong to one frame. */
-static enum { COLOR_FIXED, COLOR_ADAPTIVE, COLOR_HIGH } colorMode = COLOR_FIXED;
-
-/** Select how the RGB framebuffer is represented in SIXEL. */
-int
-ddxProcessArgument(int argc, char *argv[], int i)
-{
-    if (strcmp(argv[i], "-colors") != 0)
-        return 0;
-    if (i + 1 == argc)
-        FatalError("-colors requires fixed, adaptive or high\n");
-    const char *mode = argv[i + 1];
-    if (!strcmp(mode, "fixed"))
-        colorMode = COLOR_FIXED;
-    else if (!strcmp(mode, "adaptive"))
-        colorMode = COLOR_ADAPTIVE;
-    else if (!strcmp(mode, "high"))
-        colorMode = COLOR_HIGH;
-    else
-        FatalError("Unknown -colors mode '%s' (use fixed, adaptive or high)\n", mode);
-    return 2;
-}
-
-/** Describe the tty requirements in the server help output. */
-void
-ddxUseMsg(void)
-{
-    ErrorF("Xsixel uses the foreground SIXEL terminal for its screen, keyboard and pointer.\n");
-    ErrorF("-colors fixed|adaptive|high   fixed xterm palette (default), per-frame palette or 15-bit SIXEL\n");
-}
-
+static int cellWidth, cellHeight;
 /** Restore the terminal modes and release the encoder and pixel buffer. */
 void
 xsixelClose(void)
 {
+    xsixelStopOutput();
     if (terminal) {
         RemoveNotifyFd(STDIN_FILENO);
         fputs("\033[?1003l\033[?1016l\033[?1006l\033[?80r", stdout);
@@ -73,21 +36,6 @@ xsixelClose(void)
         delscreen(terminal);
         terminal = NULL;
     }
-    if (output)
-        sixel_output_unref(output);
-    if (palette)
-        sixel_dither_unref(palette);
-    output = NULL;
-    palette = NULL;
-    free(rgb);
-    rgb = NULL;
-}
-
-/** Write a chunk of encoded SIXEL data to the foreground terminal. */
-static int
-writePixels(char *data, int size, void *closure)
-{
-    return fwrite(data, 1, size, stdout);
 }
 
 /** Read one CSI reply before the shared startup deadline, including fragmented replies. */
@@ -157,6 +105,11 @@ probeTerminal(struct winsize *ws)
     Bool haveDA = FALSE, haveMouse = FALSE, sixel = FALSE;
     char reply[256];
 
+    cellWidth = cellHeight = 0;
+    Bool wantCell = xsixelWantsCellSize() &&
+        (!haveSize || ws->ws_xpixel % cols || ws->ws_ypixel % rows);
+    if (wantCell)
+        fputs("\033[16t", stdout);
     pixelMouse = FALSE;
     if (!haveSize)
         fputs("\033[14t", stdout);
@@ -164,7 +117,7 @@ probeTerminal(struct winsize *ws)
     fputs("\033[?1016h\033[?1016$p\033[c", stdout);
     fflush(stdout);
     CARD32 start = GetTimeInMillis();
-    while (!(haveDA && haveMouse && haveSize) && readReply(reply, sizeof(reply), start)) {
+    while (!(haveDA && haveMouse && haveSize && !wantCell) && readReply(reply, sizeof(reply), start)) {
         unsigned int h, w;
         int consumed = 0;
 
@@ -178,6 +131,12 @@ probeTerminal(struct winsize *ws)
             haveMouse = TRUE;
             pixelMouse = reply[6] == '1' || reply[6] == '3';
         }
+        else if (wantCell && sscanf(reply, "6;%5u;%5ut%n", &h, &w, &consumed) == 2 &&
+                 consumed == strlen(reply) && h && h <= UINT16_MAX && w && w <= UINT16_MAX) {
+            cellWidth = w;
+            cellHeight = h;
+            wantCell = FALSE;
+        }
         else if (!haveSize && sscanf(reply, "4;%5u;%5ut%n", &h, &w, &consumed) == 2 &&
                  consumed == strlen(reply) && h && h <= UINT16_MAX && w && w <= UINT16_MAX) {
             ws->ws_xpixel = w;
@@ -190,6 +149,17 @@ probeTerminal(struct winsize *ws)
         xsixelClose();
         FatalError("%s\n", haveDA ? "Terminal does not advertise SIXEL support" :
                    "Could not confirm SIXEL support: no valid primary device attributes reply");
+    }
+    if (!haveSize && cellWidth && cellHeight) {
+        if (cellWidth > UINT16_MAX / cols || cellHeight > UINT16_MAX / rows)
+            FatalError("Unsupported SIXEL terminal cell dimensions\n");
+        ws->ws_xpixel = cols * cellWidth;
+        ws->ws_ypixel = rows * cellHeight;
+    }
+    if (xsixelWantsCellSize() && !cellWidth && haveSize &&
+        ws->ws_xpixel % cols == 0 && ws->ws_ypixel % rows == 0) {
+        cellWidth = ws->ws_xpixel / cols;
+        cellHeight = ws->ws_ypixel / rows;
     }
     if (!pixelMouse)
         fputs("\033[?1016l", stdout);
@@ -220,18 +190,7 @@ xsixelOpen(int *screenWidth, int *screenHeight)
 
     *screenWidth = width;
     *screenHeight = height;
-    rgb = calloc((size_t)width * height, 3);
-    if (colorMode == COLOR_FIXED)
-        palette = sixel_dither_get(SIXEL_BUILTIN_XTERM256);
-    else if (colorMode == COLOR_HIGH && SIXEL_FAILED(sixel_dither_new(&palette, -1, NULL)))
-        FatalError("Could not initialize high-color SIXEL palette\n");
-    if (!rgb || (colorMode != COLOR_ADAPTIVE && !palette) ||
-        SIXEL_FAILED(sixel_output_new(&output, writePixels, NULL, NULL)))
-        FatalError("Could not initialize SIXEL output\n");
-    if (palette) {
-        sixel_dither_set_pixelformat(palette, SIXEL_PIXELFORMAT_RGB888);
-        sixel_dither_set_diffusion_type(palette, SIXEL_DIFFUSE_NONE);
-    }
+    xsixelStartOutput(width, height, cols, rows, cellWidth, cellHeight);
     keypad(stdscr, TRUE);
     nodelay(stdscr, TRUE);
     curs_set(0);
@@ -247,50 +206,6 @@ xsixelOpen(int *screenWidth, int *screenHeight)
     fputs("\033[?80h\033[?1003h", stdout);
     fputs(pixelMouse ? "\033[?1016h" : "\033[?1006h", stdout);
     fflush(stdout);
-}
-
-/** Create a fresh color lookup for adaptive frames so cached indices cannot go stale. */
-static SIXELSTATUS
-encodeFrame(void)
-{
-    if (colorMode != COLOR_ADAPTIVE)
-        return sixel_encode(rgb, width, height, 3, palette, output);
-
-    sixel_dither_t *framePalette = NULL;
-    SIXELSTATUS status = sixel_dither_new(&framePalette, 256, NULL);
-    if (SIXEL_FAILED(status))
-        return status;
-    status = sixel_dither_initialize(framePalette, rgb, width, height, SIXEL_PIXELFORMAT_RGB888,
-                                     SIXEL_LARGE_AUTO, SIXEL_REP_AUTO, SIXEL_QUALITY_LOW);
-    if (SIXEL_SUCCEEDED(status)) {
-        sixel_dither_set_diffusion_type(framePalette, SIXEL_DIFFUSE_NONE);
-        status = sixel_encode(rgb, width, height, 3, framePalette, output);
-    }
-    sixel_dither_unref(framePalette);
-    return status;
-}
-
-/** Convert the damaged screen pixmap to RGB and present one full SIXEL frame. */
-static void
-sixelUpdate(ScreenPtr screen, shadowBufPtr buf)
-{
-    PixmapPtr pix = buf->pPixmap;
-    if (!terminal || pix->drawable.width != width || pix->drawable.height != height ||
-        pix->drawable.bitsPerPixel != 32)
-        return;
-    for (int y = 0; y < height; y++) {
-        const CARD32 *row = (const CARD32 *)((const char *)pix->devPrivate.ptr + (size_t)y * pix->devKind);
-        unsigned char *dst = rgb + (size_t)y * width * 3;
-        for (int x = 0; x < width; x++) {
-            *dst++ = row[x] >> 16;
-            *dst++ = row[x] >> 8;
-            *dst++ = row[x];
-        }
-    }
-    fputs("\033[H", stdout);
-    if (SIXEL_FAILED(encodeFrame()) ||
-        fflush(stdout) == EOF || ferror(stdout))
-        GiveUp(0);
 }
 
 /** Synthesize a key press and release using group zero of the active XKB map. */
@@ -457,27 +372,4 @@ xsixelInput(DeviceIntPtr k, DeviceIntPtr p)
     pointer = p;
     if (!SetNotifyFd(STDIN_FILENO, readInput, X_NOTIFY_READ, NULL))
         FatalError("Could not register terminal input\n");
-}
-
-static CreateScreenResourcesProcPtr createResources;
-
-/** Register the screen pixmap for damage notifications once resources exist. */
-static Bool
-attachPixmap(ScreenPtr screen)
-{
-    screen->CreateScreenResources = createResources;
-    if (!createResources(screen))
-        return FALSE;
-    return shadowAdd(screen, screen->GetScreenPixmap(screen), sixelUpdate, NULL, 0, NULL);
-}
-
-/** Install the shadow update hook before the server creates screen resources. */
-Bool
-xsixelAttach(ScreenPtr screen)
-{
-    if (!shadowSetup(screen))
-        return FALSE;
-    createResources = screen->CreateScreenResources;
-    screen->CreateScreenResources = attachPixmap;
-    return TRUE;
 }

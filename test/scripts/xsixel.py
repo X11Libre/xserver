@@ -29,8 +29,15 @@ def matches(actual, expected):
     return all(abs(v - e) <= 8 for v, e in zip(actual, expected))
 
 
+def decode_frame(frame):
+    """Decode a full screen or patch into packed RGB pixels."""
+    png = subprocess.check_output(["sixel2png"], input=frame)
+    return subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", "pipe:0",
+                                    "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], input=png)
+
+
 def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
-         attributes=b"\x1b[?65;1;9;4;22c", error=None):
+         attributes=b"\x1b[?65;1;9;4;22c", error=None, damage=False):
     """Exercise display startup, client rendering, input, and tty restoration."""
     with tempfile.TemporaryDirectory() as folder:
         auth = Path(folder) / "authority"
@@ -53,7 +60,8 @@ def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
             fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
 
         color_args = ["-colors", colors] if colors else []
-        server = subprocess.Popen([binary, *color_args, "-nolisten", "tcp",
+        render_args = ["-damage"] if damage else []
+        server = subprocess.Popen([binary, *render_args, *color_args, "-nolisten", "tcp",
                                    "-auth", str(auth), "-displayfd", str(notify)],
                                   stdin=slave, stdout=slave, stderr=subprocess.PIPE if error else None,
                                   pass_fds=(notify,), preexec_fn=own_terminal,
@@ -61,10 +69,16 @@ def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
         os.close(notify)
         output = queue.Queue()
         stopped = threading.Event()
+        pause = threading.Event()
+        paused = threading.Event()
 
         def drain_output():
             """Keep draining frames while the client waits for X11 replies."""
             while not stopped.is_set():
+                if pause.is_set():
+                    paused.set()
+                    stopped.wait(0.01)
+                    continue
                 if select.select([master], [], [], 0.1)[0]:
                     output.put(os.read(master, 65536))
 
@@ -83,7 +97,10 @@ def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
                 os.write(master, attributes[3:])
             if mouse_status is not None:
                 os.write(master, f"\x1b[?1016;{mouse_status}$y".encode())
-            if query_pixels:
+            if query_pixels and damage:
+                assert b"\x1b[16t" in request
+                os.write(master, b"\x1b[6;18;9t")
+            elif query_pixels:
                 os.write(master, f"\x1b[4;{height};{width}t".encode())
             assert select.select([ready], [], [], 10)[0], "server startup timeout"
             if error:
@@ -117,6 +134,9 @@ def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
             screen.root.change_attributes(event_mask=X.PointerMotionMask | X.ButtonPressMask | X.ButtonReleaseMask)
             window.map()
             window.set_input_focus(X.RevertToParent, X.CurrentTime)
+            if damage:
+                # Force a full repaint after mapping so the first decoded view is complete.
+                screen.root.clear_area(0, height - 1, width, 1)
             client.sync()
             data = b""
             startup = b""
@@ -128,9 +148,7 @@ def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
                 data += chunk
                 painted = False
                 for frame in FRAME.finditer(data):
-                    png = subprocess.check_output(["sixel2png"], input=frame.group())
-                    raw = subprocess.check_output(["ffmpeg", "-loglevel", "error", "-i", "pipe:0",
-                                                   "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1"], input=png)
+                    raw = decode_frame(frame.group())
                     pixel = (18 * width + 18) * 3
                     if (len(raw) == width * height * 3 and matches(raw[:3], (0, 0, 255))
                             and matches(raw[pixel:pixel+3], fill.to_bytes(3, "big"))):
@@ -226,6 +244,53 @@ def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
 
             os.write(master, b"\x1bOD")
             expect_event(X.KeyPress, client.keysym_to_keycode(XK.XK_Left))
+            if damage:
+                # Hold a noisy packet in flight while X clients keep drawing and typing.
+                pause.set()
+                assert paused.wait(2)
+                gc = window.create_gc()
+                window.put_image(gc, 0, 0, 256, 128, X.ZPixmap, 24, 0, os.urandom(256 * 128 * 4))
+                client.sync()
+                # The large image is still incomplete when we stop reading.
+                data = b""
+                deadline = time.monotonic() + 3
+                while len(data) < 32768:
+                    assert select.select([master], [], [], max(0, deadline - time.monotonic()))[0]
+                    data += os.read(master, 4096)
+                start = data.rfind(b"\x1bP")
+                assert start >= 0 and b"\x1b\\" not in data[start:]
+                data = data[start:]
+                os.write(master, b"b")
+                expect_event(X.KeyPress, client.keysym_to_keycode(XK.XK_b))
+                for step in range(16):
+                    gc.change(foreground=0xff0000 if step % 2 == 0 else 0x00ff00)
+                    window.fill_rectangle(gc, 33, 32, 8, 16)
+                    client.sync()
+                pause.clear()
+                deadline = time.monotonic() + 5
+                while len(frames := list(FRAME.finditer(data))) < 2:
+                    data += output.get(timeout=max(0, deadline - time.monotonic()))
+                assert len(frames) == 2
+                # Root pixel (41,40) lies within cell (4,2), using zero-based coordinates.
+                assert data[frames[0].end():frames[1].start()].endswith(b"\x1b[3;5H")
+                patch = frames[1].group()
+                assert b'"1;1;18;36' in patch
+                raw = decode_frame(patch)
+                for y in range(4, 20):
+                    for x in range(5, 13):
+                        offset = (y * 18 + x) * 3
+                        assert matches(raw[offset:offset+3], (0, 255, 0))
+                # A patch on the bottom edge must not scroll the existing desktop.
+                gc.change(foreground=0xff00ff)
+                screen.root.fill_rectangle(gc, width - 1, height - 1, 1, 1)
+                client.sync()
+                data = data[frames[1].end():]
+                deadline = time.monotonic() + 3
+                while not (frame := FRAME.search(data)):
+                    data += output.get(timeout=max(0, deadline - time.monotonic()))
+                raw = decode_frame(frame.group())
+                assert len(raw) == width * height * 3 and matches(raw[-3:], (255, 0, 255))
+                print("Blocked tty: key delivered, 16 paints merged into one 18x36 final patch")
             client.close()
             display.Display(name).close()
             assert server.poll() is None
@@ -249,6 +314,7 @@ if __name__ == "__main__":
             print(f"Missing {program}")
             sys.exit(77)
     main(sys.argv[1])
+    main(sys.argv[1], damage=True, query_pixels=True)
     main(sys.argv[1], query_pixels=True, colors="adaptive", mouse_status=1)
     main(sys.argv[1], wide=True, mouse_status=None)
     main(sys.argv[1], colors="high", mouse_status=2)
