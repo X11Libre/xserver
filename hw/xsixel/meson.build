@@ -1,6 +1,6 @@
 xsixel_server = executable(
     'Xsixel',
-    vfb_sources, 'sixel.c',
+    vfb_sources, 'sixel.c', 'present.c',
     include_directories: inc,
     dependencies: [common_dep, dependency('libsixel'), dependency('ncursesw')],
     c_args: ['-DXSIXEL', '-DVFB_SERVER_NAME="Xsixel"'],
