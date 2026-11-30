@@ -20,7 +20,7 @@ only rows and columns, Xsixel queries the terminal for its pixel size.
 If the query goes unanswered, it uses the reported cell size when available
 or assumes 8 by 16 pixels per cell.
 Restart Xsixel after resizing the terminal.
-Screen damage triggers a full repaint by default. While terminal output is
+With the fixed palette and known cell dimensions, screen damage triggers a partial repaint. While terminal output is
 blocked, the server merges new damage and continues handling input.
 .PP
 The focused X client receives printable ASCII, arrow keys, Return, Tab,
@@ -31,10 +31,14 @@ Otherwise it uses character-cell coordinates.
 .SH OPTIONS
 .TP
 .B \-damage
-Enable partial redraws with the fixed palette. Xsixel expands changed
+Use automatic partial redraws with the fixed palette (default). Xsixel expands changed
 areas to cell boundaries and sends them at the terminal cursor position.
 It sends a full frame at startup, when the cell size is unknown, or when
 a patch could scroll the bottom of the viewport.
+.TP
+.B \-nodamage
+Always repaint the full screen. Use this if the terminal misplaces patches
+or scrolls during a partial redraw.
 .TP
 .BI "\-colors " "fixed|adaptive|high"
 The default, fixed, uses the xterm 256-color palette.

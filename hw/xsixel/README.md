@@ -54,9 +54,9 @@ The initial screen is empty. Once the event window appears, move the pointer int
 
 ### Partial updates over SSH
 
-Add `-damage` to the **remote Xsixel command** to try partial redraws with the default fixed palette. A cursor blink or a small window change then sends a cell-aligned rectangle. This works alongside `ssh -C`. When the tty fills up, Xsixel keeps handling input and combines new damage until it can send the next image.
+With the default fixed palette, Xsixel automatically uses partial redraws when it can determine the terminal’s cell dimensions. A cursor blink or a small window change then sends a cell-aligned rectangle. This works alongside `ssh -C`. When the tty fills up, Xsixel keeps handling input and combines new damage until it can send the next image.
 
-Xsixel needs the terminal’s cell dimensions to place patches. For xterm, `xterm -b 0 -xrm '*decTerminalID: vt340'` gives a viewport without an internal border. Xsixel sends full frames if it cannot determine the cell size, when damage reaches the bottom margin, or with adaptive or high color. Partial updates have been tested in xterm. Omit `-damage` if your terminal misplaces patches or scrolls the desktop.
+Xsixel needs the terminal’s cell dimensions to place patches. For xterm, `xterm -b 0 -xrm '*decTerminalID: vt340'` gives a viewport without an internal border. Xsixel sends full frames if it cannot determine the cell size, when damage reaches the bottom margin, or with adaptive or high color. Partial updates have been tested in xterm. Pass `-nodamage` to the remote Xsixel command to force full frames if your terminal misplaces patches or scrolls the desktop. Existing commands that include `-damage` still use automatic selection.
 
 ### Color quality
 

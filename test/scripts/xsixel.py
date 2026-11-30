@@ -37,7 +37,7 @@ def decode_frame(frame):
 
 
 def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
-         attributes=b"\x1b[?65;1;9;4;22c", error=None, damage=False):
+         attributes=b"\x1b[?65;1;9;4;22c", error=None, exercise_damage=False, render_option=None, padded=False):
     """Exercise display startup, client rendering, input, and tty restoration."""
     with tempfile.TemporaryDirectory() as folder:
         auth = Path(folder) / "authority"
@@ -46,7 +46,7 @@ def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
         auth.write_bytes(b"\xff\xff" + b"".join(struct.pack(">H", len(v)) + v for v in fields))
         os.environ["XAUTHORITY"] = str(auth)
         cols, rows = (270, 71) if wide else (40, 12)
-        width, height = cols * 9, rows * 18
+        width, height = cols * 9 + int(padded), rows * 18
         term = "screen-256color" if wide else "xterm-256color"
         master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols,
@@ -60,7 +60,7 @@ def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
             fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
 
         color_args = ["-colors", colors] if colors else []
-        render_args = ["-damage"] if damage else []
+        render_args = [render_option] if render_option else []
         server = subprocess.Popen([binary, *render_args, *color_args, "-nolisten", "tcp",
                                    "-auth", str(auth), "-displayfd", str(notify)],
                                   stdin=slave, stdout=slave, stderr=subprocess.PIPE if error else None,
@@ -97,7 +97,7 @@ def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
                 os.write(master, attributes[3:])
             if mouse_status is not None:
                 os.write(master, f"\x1b[?1016;{mouse_status}$y".encode())
-            if query_pixels and damage:
+            if query_pixels and exercise_damage:
                 assert b"\x1b[16t" in request
                 os.write(master, b"\x1b[6;18;9t")
             elif query_pixels:
@@ -134,9 +134,8 @@ def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
             screen.root.change_attributes(event_mask=X.PointerMotionMask | X.ButtonPressMask | X.ButtonReleaseMask)
             window.map()
             window.set_input_focus(X.RevertToParent, X.CurrentTime)
-            if damage:
-                # Force a full repaint after mapping so the first decoded view is complete.
-                screen.root.clear_area(0, height - 1, width, 1)
+            # Force a full repaint after mapping so the first decoded view is complete.
+            screen.root.clear_area(0, height - 1, width, 1)
             client.sync()
             data = b""
             startup = b""
@@ -159,6 +158,20 @@ def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
                 end = list(FRAME.finditer(data))
                 if end:
                     data = data[end[-1].end():]
+
+            if render_option == "-nodamage" or padded:
+                # An interior change must still produce a full frame when patches
+                # are disabled or the tty pixel width includes an unknown border.
+                gc = window.create_gc(foreground=0x00ff00)
+                window.fill_rectangle(gc, 12, 12, 1, 1)
+                client.sync()
+                data = b""
+                deadline = time.monotonic() + 3
+                while not (frame := FRAME.search(data)):
+                    data += output.get(timeout=max(0, deadline - time.monotonic()))
+                raw = decode_frame(frame.group())
+                pixel = (20 * width + 20) * 3
+                assert len(raw) == width * height * 3 and matches(raw[pixel:pixel+3], (0, 255, 0))
 
             if colors == "high":
                 # Draw 512 distinct 15-bit colors in one X11 image.
@@ -244,7 +257,7 @@ def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
 
             os.write(master, b"\x1bOD")
             expect_event(X.KeyPress, client.keysym_to_keycode(XK.XK_Left))
-            if damage:
+            if exercise_damage:
                 # Hold a noisy packet in flight while X clients keep drawing and typing.
                 pause.set()
                 assert paused.wait(2)
@@ -314,7 +327,9 @@ if __name__ == "__main__":
             print(f"Missing {program}")
             sys.exit(77)
     main(sys.argv[1])
-    main(sys.argv[1], damage=True, query_pixels=True)
+    main(sys.argv[1], exercise_damage=True, query_pixels=True)
+    main(sys.argv[1], render_option="-nodamage")
+    main(sys.argv[1], padded=True)
     main(sys.argv[1], query_pixels=True, colors="adaptive", mouse_status=1)
     main(sys.argv[1], wide=True, mouse_status=None)
     main(sys.argv[1], colors="high", mouse_status=2)
