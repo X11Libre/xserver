@@ -27,6 +27,9 @@ from The Open Group.
 */
 
 #include <dix-config.h>
+#ifdef XSIXEL
+#include "hw/xsixel/xsixel.h"
+#endif
 
 #if defined(WIN32)
 #include <X11/Xwinsock.h>
@@ -78,7 +81,7 @@ from The Open Group.
 #include "glx_extinit.h"
 #include "randrstr.h"
 
-#ifdef GLAMOR
+#ifdef VFB_GLAMOR
 #include "glamor.h"
 #include "glamor_egl.h"
 
@@ -131,7 +134,7 @@ typedef struct {
 #ifdef CONFIG_MITSHM
     int shmid;
 #endif /* CONFIG_MITSHM */
-#ifdef GLAMOR
+#ifdef VFB_GLAMOR
     int dri_fd;
 #endif
 } vfbScreenInfo, *vfbScreenInfoPtr;
@@ -167,7 +170,7 @@ typedef enum { NORMAL_MEMORY_FB, SHARED_MEMORY_FB, MMAPPED_FILE_FB } fbMemType;
 static fbMemType fbmemtype = NORMAL_MEMORY_FB;
 static char needswap = 0;
 static Bool Render = TRUE;
-#ifdef GLAMOR
+#ifdef VFB_GLAMOR
 static Bool use_glamor = FALSE;
 static char *render_node = NULL;
 #endif
@@ -206,6 +209,7 @@ vfbSetCrtcInfo(vfbScreenInfoPtr screen, int numCrtcs, int crtcWidth,
     screen->numCrtcs = numCrtcs;
 }
 
+#ifndef XSIXEL
 static vfbScreenInfoPtr
 vfbInitializeScreenInfo(vfbScreenInfoPtr screen)
 {
@@ -239,6 +243,8 @@ vfbInitializePixmapDepths(void)
     for (i = 2; i <= 32; i++)
         vfbPixmapDepths[i] = FALSE;
 }
+
+#endif
 
 static int
 vfbBitsPerPixel(int depth)
@@ -295,6 +301,10 @@ ddxGiveUp(enum ExitCode error)
 {
     int i;
 
+#ifdef XSIXEL
+    xsixelClose();
+#endif
+
     /* clean up the framebuffers */
     for (i = 0; i < vfbNumScreens; i++) {
         freeScreenInfo(&vfbScreens[i]);
@@ -318,6 +328,7 @@ ddxInputThreadInit(void)
 }
 #endif
 
+#ifndef XSIXEL
 void
 ddxUseMsg(void)
 {
@@ -338,7 +349,7 @@ ddxUseMsg(void)
     ErrorF("-shmem                 put framebuffers in shared memory\n");
 #endif /* CONFIG_MITSHM */
 
-#ifdef GLAMOR
+#ifdef VFB_GLAMOR
     ErrorF("-glamor                enable glamor render acceleration\n");
     ErrorF("-dri </dev/dri/renderDxxx>  render device to use\n");
 #endif
@@ -473,7 +484,7 @@ ddxProcessArgument(int argc, char *argv[], int i)
     }
 #endif /* CONFIG_MITSHM */
 
-#ifdef GLAMOR
+#ifdef VFB_GLAMOR
     if (strcmp(argv[i], "-glamor") == 0) {
         use_glamor = TRUE;
         return 1;
@@ -548,6 +559,8 @@ ddxProcessArgument(int argc, char *argv[], int i)
     }
     return 0;
 }
+
+#endif /* !XSIXEL */
 
 static void
 vfbInstallColormap(ColormapPtr pmap)
@@ -665,6 +678,8 @@ vfbAllocateMmappedFramebuffer(vfbScreenInfoPtr pvfb)
     char dummyBuffer[DUMMY_BUFFER_SIZE];
     int currentFileSize, writeThisTime;
 
+    if (!pfbdir)
+        return;
     snprintf(pvfb->mmap_file, sizeof(pvfb->mmap_file), "%s/Xvfb_screen%d",
              pfbdir, (int) (pvfb - vfbScreens));
     if (-1 == (pvfb->mmap_fd = open(pvfb->mmap_file, O_CREAT | O_RDWR, 0666))) {
@@ -888,7 +903,7 @@ vfbCloseScreen(ScreenPtr pScreen)
     dixDestroyPixmap(pScreen->devPrivate, 0);
     pScreen->devPrivate = NULL;
 
-#ifdef GLAMOR
+#ifdef VFB_GLAMOR
     if (pvfb->dri_fd >= 0) {
         close(pvfb->dri_fd);
         pvfb->dri_fd = -1;
@@ -898,7 +913,7 @@ vfbCloseScreen(ScreenPtr pScreen)
     return pScreen->CloseScreen(pScreen);
 }
 
-#ifdef GLAMOR
+#ifdef VFB_GLAMOR
 static Bool
 vfbGlamorInit(ScreenPtr pScreen)
 {
@@ -1173,7 +1188,7 @@ static bool vfbScreenInit(ScreenPtr pScreen, int argc, char **argv, void *closur
 
     if (Render) {
         fbPictureInit(pScreen, 0, 0);
-#ifdef GLAMOR
+#ifdef VFB_GLAMOR
         vfbGlamorInit(pScreen);
 #endif
     }
@@ -1198,6 +1213,10 @@ static bool vfbScreenInit(ScreenPtr pScreen, int argc, char **argv, void *closur
     pvfb->closeScreen = pScreen->CloseScreen;
     pScreen->CloseScreen = vfbCloseScreen;
 
+#ifdef XSIXEL
+    if (ret)
+        ret = xsixelAttach(pScreen);
+#endif
     return ret;
 
 }                               /* end vfbScreenInit */
@@ -1216,6 +1235,16 @@ InitOutput(int argc, char **argv)
     if (!monitorResolution)
                monitorResolution = 96;
 
+#ifdef XSIXEL
+    int width, height;
+    xsixelOpen(&width, &height);
+    if (defaultScreenInfo.pfbMemory &&
+        (width != defaultScreenInfo.width || height != defaultScreenInfo.height))
+        FatalError("Terminal size changed. Restart Xsixel to resize the display.\n");
+    defaultScreenInfo.width = width;
+    defaultScreenInfo.height = height;
+    vfbSetCrtcInfo(&defaultScreenInfo, 1, width, height);
+#endif
     /* initialize pixmap formats */
 
     /* must have a pixmap depth to match every screen depth */
