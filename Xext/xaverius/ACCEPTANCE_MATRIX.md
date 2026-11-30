@@ -1,9 +1,9 @@
 # Xaverius PhysicalDevice Registry — Acceptance Matrix
 
 **Branch:** `wip/xaverius-nautilus`  
-**HEAD:** `34c4a1e7d59b89f849b63858623cdae1c063f5ea` (22 commits ahead of `wip/xaverius` at `9cc27e103`)  
+**HEAD:** `4fe30a05d09ed1303a788b9f117f9b3dea33033f` (24 commits ahead of `wip/xaverius` at `9cc27e103`)  
 **Spec Authority:** `metux/xav-design` branch `docs/restructure-2026-10-21` (cloned at `_WORK_/xav-design`)  
-**Audit Date:** 2026-11-29  
+**Audit Date:** 2026-11-30  
 **Auditor:** Nautilus (fleet ship)
 
 ---
@@ -251,13 +251,15 @@ All 7 test functions in `xaverius_qv_protocol_test()` pass.
 
 ### Changed Files (from base `wip/xaverius` at `9cc27e103`)
 
-*Only files changed in this branch delta (22 commits ahead):*
+*Only files changed in this branch delta (24 commits ahead):*
 
 ```
-Xext/xaverius/registry.c             # Core implementation (all 4 stages); role->module_lease assignment, quiesce_state=ACTIVE, ModuleRoleRetain/Release, ModuleLeaseRetain/Release (with refcount), ModuleRoleLease accessor, ModuleLeaseCreate (owner creates once, roles share), quarantine retry lifecycle, init idempotency, callback admission gate, DIX wrapper refcount
+Xext/xaverius/registry.c             # Core implementation (all 4 stages); role->module_lease assignment, quiesce_state=ACTIVE, ModuleRoleRetain/Release (with role-resource retain at create), ModuleLeaseRetain/Release (with refcount), ModuleRoleLease accessor, ModuleLeaseCreate (owner creates once, roles share), lease free at refcount=0 (except test fixture), quarantine retry lifecycle, init idempotency, callback admission gate, DIX wrapper refcount
 Xext/xaverius/xaverius_intern.h      # Internal types, enums, ABI versions, registry API; ModuleRole descriptor with module_lease + lease hooks, ModuleLease struct with typed callbacks + refcount, ModuleRole with module_lease field, new API prototypes
 Xext/xaverius/xaverius_priv.h        # DDX-facing ABI v1 (installed header)
-test/xaverius-registry.c             # Unit tests (28 test functions incl. Blocker 4 regression tests: admission closed, DIX lifecycle, fini quiesce pending/failure, preference immutability, init reentry, quarantine retry retirement; + 4 new focused regression: shared owner lease, owner release after all roles finalize, failed role creation no lease, permanent role no loader lease; + ordered exact-once release with event log)
+test/xaverius-registry.c             # Unit tests (35 test functions incl. Blocker 4 regression tests: admission closed, DIX lifecycle, fini quiesce pending/failure, preference immutability, init reentry, quarantine retry retirement; + 4 new focused regression: shared owner lease, owner release after all roles finalize, failed role creation no lease, permanent role no loader lease; + ordered exact-once release with event log)
+test/tests-common.c                  # Test runner fix: non-zero exit on child signal termination
+test/tests.c                         # Test runner: move Xaverius suites before signal_logging_test
 Xext/xaverius/ACCEPTANCE_MATRIX.md   # This matrix, updated to final HEAD
 ```
 
@@ -300,13 +302,13 @@ ninja -C build-xaverius
 
 | Item | Value |
 |------|-------|
-| **HEAD** | `34c4a1e7d59b89f849b63858623cdae1c063f5ea` (22 commits ahead of `wip/xaverius` at `9cc27e103`) |
+| **HEAD** | `4fe30a05d09ed1303a788b9f117f9b3dea33033f` (24 commits ahead of `wip/xaverius` at `9cc27e103`) |
 | **Branch** | `wip/xaverius-nautilus` |
 | **Build Status** | ✅ Clean (`ninja -C build-xaverius -Dwerror=true`, all targets link, exit 0) |
-| **Unit Tests** | ✅ All 28 registry tests + 7 QV tests pass; pre-existing `signal_logging_test` FAIL unrelated to xaverius |
+| **Unit Tests** | ✅ All 35 registry tests + 7 QV tests pass; pre-existing `signal_logging_test` FAIL unrelated to xaverius |
 | **ABI-v1** | ✅ Conformant — header reconciled (uint32_t fields, const nested ops, typed callback signatures), fix verified by build + tests |
 | **Scope Compliance** | ✅ No DDX discovery, no ScreenAttachment protocol, no new protocol handlers, no backend implementations, no history rewrites, no cosmetic changes. screen.c/dispatch.c untouched. |
-| **Blockers** | All compile errors fixed. 4 new focused regression tests added for: shared owner lease across roles, owner release only after all roles finalize, failed role creation acquires no lease, permanent roles run role-resource hooks without loader lease. Ordered exact-once release test added. Exact-head CI pending push + trigger. |
+| **Blockers** | All compile errors fixed. Role-resource retain added at ModuleRoleCreate. Test teardown fixed (binding release via RemoveDeviceBackendBinding). Lease free fixed for test fixture. Test runner fixed (non-zero exit on signal, Xaverius suites before signal_logging). 4 focused regression tests added for: shared owner lease across roles, owner release only after all roles finalize, failed role creation acquires no lease, permanent roles run role-resource hooks without loader lease. Ordered exact-once release test with event log added. Exact-head CI pending push + trigger. |
 
 ---
 
