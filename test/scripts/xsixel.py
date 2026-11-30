@@ -29,7 +29,8 @@ def matches(actual, expected):
     return all(abs(v - e) <= 8 for v, e in zip(actual, expected))
 
 
-def main(binary, query_pixels=False, wide=False, colors=None):
+def main(binary, query_pixels=False, wide=False, colors=None, mouse_status=0,
+         attributes=b"\x1b[?65;1;9;4;22c", error=None):
     """Exercise display startup, client rendering, input, and tty restoration."""
     with tempfile.TemporaryDirectory() as folder:
         auth = Path(folder) / "authority"
@@ -54,7 +55,8 @@ def main(binary, query_pixels=False, wide=False, colors=None):
         color_args = ["-colors", colors] if colors else []
         server = subprocess.Popen([binary, *color_args, "-nolisten", "tcp",
                                    "-auth", str(auth), "-displayfd", str(notify)],
-                                  stdin=slave, stdout=slave, pass_fds=(notify,), preexec_fn=own_terminal,
+                                  stdin=slave, stdout=slave, stderr=subprocess.PIPE if error else None,
+                                  pass_fds=(notify,), preexec_fn=own_terminal,
                                   env={**os.environ, "TERM": term, "COLUMNS": str(cols), "LINES": str(rows)})
         os.close(notify)
         output = queue.Queue()
@@ -69,12 +71,35 @@ def main(binary, query_pixels=False, wide=False, colors=None):
         reader = threading.Thread(target=drain_output)
         reader.start()
         try:
+            request = b""
+            while b"\x1b[c" not in request:
+                request += output.get(timeout=2)
+            assert b"\x1b[?1016h\x1b[?1016$p" in request
             if query_pixels:
-                request = b""
-                while b"\x1b[14t" not in request:
-                    request += output.get(timeout=2)
+                assert b"\x1b[14t" in request
+            # Replies may arrive out of order or across more than one read over SSH.
+            if attributes:
+                os.write(master, attributes[:3])
+                os.write(master, attributes[3:])
+            if mouse_status is not None:
+                os.write(master, f"\x1b[?1016;{mouse_status}$y".encode())
+            if query_pixels:
                 os.write(master, f"\x1b[4;{height};{width}t".encode())
             assert select.select([ready], [], [], 10)[0], "server startup timeout"
+            if error:
+                assert os.read(ready, 32) == b"", "unsupported terminal became ready"
+                _, message = server.communicate(timeout=3)
+                assert server.returncode != 0 and error in message, message
+                assert termios.tcgetattr(slave) == original
+                stopped.set()
+                reader.join()
+                while select.select([master], [], [], 0)[0]:
+                    request += os.read(master, 65536)
+                while not output.empty():
+                    request += output.get_nowait()
+                assert b"\x1bP" not in request, "SIXEL frame emitted during refusal"
+                print(error.decode(), "-> refused before first frame, tty restored")
+                return
             number = os.read(ready, 32).strip()
             assert number.isdigit(), "server exited during startup"
             name = ":" + number.decode()
@@ -139,8 +164,19 @@ def main(binary, query_pixels=False, wide=False, colors=None):
                         data = data[frames[-1].end():]
             if wide:
                 # screen-256color normally selects the limited legacy mouse encoding.
+                assert b"\x1b[?1016l" in startup, "unconfirmed pixel mode left enabled"
                 assert re.search(rb"\x1b\[\?(?:[0-9]+;)*1006(?:;[0-9]+)*h", startup), "SGR mouse mode disabled"
-            os.write(master, b"a\x1b[<0;6;4M\x1b[<0;6;4m")
+            pixels = mouse_status in (1, 3)
+            first = (45, 54)
+            second = (46, 55) if pixels else (63, 72)
+            def mouse(report, cell, pixel, final="M"):
+                # Wire coordinates start at one. Pixel cases move within one text cell.
+                x, y = (pixel[0] + 1, pixel[1] + 1) if pixels else cell
+                os.write(master, f"\x1b[<{report};{x};{y}{final}".encode())
+
+            os.write(master, b"a")
+            mouse(0, (6, 4), first)
+            mouse(0, (6, 4), first, "m")
             seen = set()
             deadline = time.monotonic() + 5
             while not {X.KeyPress, X.KeyRelease, X.MotionNotify, X.ButtonPress, X.ButtonRelease} <= seen:
@@ -165,14 +201,14 @@ def main(binary, query_pixels=False, wide=False, colors=None):
                             return event
                 raise AssertionError((kind, detail, xy))
 
-            os.write(master, b"\x1b[<0;6;4M")
+            mouse(0, (6, 4), first)
             expect_event(X.ButtonPress, 1, (45, 54))
-            os.write(master, b"\x1b[<32;8;5M")
-            assert expect_event(X.MotionNotify, xy=(63, 72)).state & X.Button1Mask
-            os.write(master, b"\x1b[<0;8;5m")
-            expect_event(X.ButtonRelease, 1, (63, 72))
+            mouse(32, (8, 5), second)
+            assert expect_event(X.MotionNotify, xy=second).state & X.Button1Mask
+            mouse(0, (8, 5), second, "m")
+            expect_event(X.ButtonRelease, 1, second)
             for report, button in [(64, 4), (65, 5)]:
-                os.write(master, f"\x1b[<{report};8;5M".encode())
+                mouse(report, (8, 5), second)
                 expect_event(X.ButtonPress, button)
                 expect_event(X.ButtonRelease, button)
 
@@ -213,6 +249,10 @@ if __name__ == "__main__":
             print(f"Missing {program}")
             sys.exit(77)
     main(sys.argv[1])
-    main(sys.argv[1], query_pixels=True, colors="adaptive")
-    main(sys.argv[1], wide=True)
-    main(sys.argv[1], colors="high")
+    main(sys.argv[1], query_pixels=True, colors="adaptive", mouse_status=1)
+    main(sys.argv[1], wide=True, mouse_status=None)
+    main(sys.argv[1], colors="high", mouse_status=2)
+    for attributes in (b"\x1b[?64;14;24c", b"\x1b[?1;4c"):
+        main(sys.argv[1], attributes=attributes, error=b"does not advertise SIXEL")
+    for attributes in (b"", b"\x1b[?65;4;xc"):
+        main(sys.argv[1], attributes=attributes, error=b"Could not confirm SIXEL")
