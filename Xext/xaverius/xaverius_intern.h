@@ -16,6 +16,7 @@
 #include "include/list.h"
 #include "include/privates.h"
 #include "include/xlibre_ptrtypes.h"
+#include "hw/xfree86/loader/loaderProcs.h"
 
 #include "xaverius_proto.h"
 
@@ -81,12 +82,15 @@ typedef struct _XaveriusModuleRoleDescriptor {
 
 /* ---- ModuleRole lease object (v1) ----
  * Owned by module owner; retained once per role that binds to it.
- * Freed when role count drops to zero.
- * Pure server-owned refcount object — no module callbacks. */
+ * Lifetime: created by module owner at load time; retained by each role.
+ * The lease is NOT an independent loader pin — the DDX module remains
+ * loaded for server lifetime per Xorg's loader semantics. This lease
+ * only tracks role references for finalization ordering.
+ * Freed only at server shutdown (RegistryFini). */
 struct _XaveriusModuleLease {
     uint32_t refcount;      /* reference count: 1 = owner, +1 per role */
     void *module_owner;     /* opaque pointer to module owner (DDX driver) */
-    bool test_fixture;      /* if true, do not free on refcount 0 (test fixtures) */
+    bool released;          /* true after final owner+role release; freed at server shutdown */
 };
 
 /* ---- Canonical PhysicalDevice identity (shared with DDX-facing header) ----
@@ -406,7 +410,13 @@ struct _XaveriusModuleRole *xaverius_find_module_role_by_generation(uint64_t rol
 extern RESTYPE XaveriusPhysicalDeviceType;
 
 /* ---- Internal registry API ---- */
-bool XaveriusRegistryInit(void);
+typedef struct {
+    uint32_t struct_size;
+    uint32_t abi_version;
+    const char * const *ddx_binding_preference_owner_keys;  /* NULL-terminated array; copied on init */
+} XaveriusRegistryCreateInfo;
+
+bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info);
 void XaveriusRegistryFini(void);
 
 /* ---- ModuleRole substrate (Stage 2) ---- */
@@ -507,10 +517,9 @@ XaveriusRegistryResult xaverius_create_ordering_key(
     const char *owner_key);
 int xaverius_compare_ordering_key(const char *a, const char *b);
 
-/* Set the ordered owner_key preference list for binding selection (W0-153).
- * Caller retains ownership of the array and its strings. Passing NULL clears
- * the preference list (all owner_keys equal rank). */
-void xaverius_binding_preference_set(const char * const *preference_keys);
+/* Test-only: set pending preference list for next XaveriusRegistryInit call.
+ * For backward compatibility with existing tests. Not part of production API. */
+void xaverius_binding_preference_set_test(const char * const *preference_keys);
 
 /* ---- Observation / removal (Stage 3) ---- */
 /* Discovery source and observation bookkeeping (minimal, server-side only).

@@ -29,6 +29,11 @@ struct _XaveriusDeviceBackendBinding *
 xaverius_binding_alloc(const XaveriusDeviceBackendRegistration *registration,
                        struct _XaveriusModuleRole *role);
 
+static XaveriusPhysicalDevice *
+xaverius_find_device_by_identity(const XaveriusDeviceIdentity *identity);
+static int
+xaverius_owner_key_rank(const char *owner_key);
+
 /* ---- Process-wide generation counter (non-reusable generations) ---- */
 uint64_t xaverius_next_generation = 1;
 
@@ -140,13 +145,62 @@ bool XaveriusPhysicalDeviceTypeInit(void)
  */
 static bool xaverius_registry_initialized = false;
 
-bool XaveriusRegistryInit(void)
+/* Server-owned immutable copied preference list of owner_key values (NULL-term).
+ * Set during XaveriusRegistryInit from XaveriusRegistryCreateInfo.
+ * The registry owns the copied array and its strings. */
+static char **xaverius_binding_preference_owner_keys = NULL;
+static uint32_t xaverius_binding_preference_count = 0;
+
+/* Test-only: pending preference list set by xaverius_binding_preference_set_test()
+ * for backward compatibility with existing tests. Copied at next XaveriusRegistryInit
+ * if create_info is NULL. */
+static const char * const *xaverius_test_pending_preferences = NULL;
+
+bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info)
 {
     if (!XaveriusPhysicalDeviceTypeInit())
         return false;
 
     if (xaverius_registry_initialized)
         return true;
+
+    /* Determine preference source: create_info takes priority, then test-only pending */
+    const char * const *src_keys = NULL;
+    if (create_info != NULL && create_info->ddx_binding_preference_owner_keys != NULL) {
+        src_keys = create_info->ddx_binding_preference_owner_keys;
+    } else if (xaverius_test_pending_preferences != NULL) {
+        src_keys = xaverius_test_pending_preferences;
+    }
+
+    /* Copy the preference list if provided */
+    if (src_keys != NULL) {
+        uint32_t count = 0;
+        /* Count the keys */
+        while (src_keys[count] != NULL)
+            count++;
+
+        if (count > 0) {
+            xaverius_binding_preference_owner_keys = calloc(count + 1, sizeof(char *));
+            if (xaverius_binding_preference_owner_keys == NULL)
+                return false;
+
+            for (uint32_t i = 0; i < count; i++) {
+                xaverius_binding_preference_owner_keys[i] = strdup(src_keys[i]);
+                if (xaverius_binding_preference_owner_keys[i] == NULL) {
+                    /* Cleanup on failure */
+                    for (uint32_t j = 0; j < i; j++)
+                        free(xaverius_binding_preference_owner_keys[j]);
+                    free(xaverius_binding_preference_owner_keys);
+                    xaverius_binding_preference_owner_keys = NULL;
+                    return false;
+                }
+            }
+            xaverius_binding_preference_count = count;
+        }
+    }
+
+    /* Clear test-only pending preferences after use */
+    xaverius_test_pending_preferences = NULL;
 
     xorg_list_init(&xaverius_physical_devices);
     xaverius_physical_device_count = 0;
@@ -160,6 +214,13 @@ bool XaveriusRegistryInit(void)
     xaverius_observation_count = 0;
     xaverius_registry_initialized = true;
     return true;
+}
+
+/* Test-only: set pending preference list for next XaveriusRegistryInit call.
+ * For backward compatibility with existing tests. Not part of production API. */
+void xaverius_binding_preference_set_test(const char * const *preference_keys)
+{
+    xaverius_test_pending_preferences = preference_keys;
 }
 
 /* Helper to free a binding and all its nested operation tables.
@@ -338,7 +399,19 @@ void XaveriusRegistryFini(void)
         xaverius_observation_count == 0;
 
     if (all_empty)
+    {
+        /* Free the copied preference strings and array */
+        if (xaverius_binding_preference_owner_keys != NULL)
+        {
+            for (uint32_t i = 0; i < xaverius_binding_preference_count; i++)
+                free(xaverius_binding_preference_owner_keys[i]);
+            free(xaverius_binding_preference_owner_keys);
+            xaverius_binding_preference_owner_keys = NULL;
+            xaverius_binding_preference_count = 0;
+        }
+
         xaverius_registry_initialized = false;
+    }
 }
 
 /* ---- Canonical identity comparison ---- */
@@ -431,6 +504,9 @@ XaveriusRegistryResult xaverius_module_role_descriptor_validate(
  * its original reference only after all roles have finalized.
  *
  * module_owner is an opaque pointer identifying the module owner (DDX driver).
+ * The lease is NOT an independent loader pin — the DDX module remains
+ * loaded for server lifetime per Xorg's loader semantics. This lease
+ * only tracks role references for finalization ordering.
  * Returns the newly created lease with refcount=1 on success, NULL on failure.
  * out_result is set to the result code.
  */
@@ -456,7 +532,8 @@ XaveriusModuleLease *XaveriusModuleLeaseCreate(
 
     /* Owner's original reference. */
     lease->refcount = 1;
-    lease->module_owner = module_owner;  /* store opaque module owner pointer */
+    lease->module_owner = module_owner;
+    lease->released = false;
 
     *out_result = XAVERIUS_REGISTRY_SUCCESS;
     return lease;
@@ -582,7 +659,9 @@ XaveriusRegistryResult XaveriusModuleLeaseRetain(XaveriusModuleLease *lease)
 /* Release a module-lease reference. Returns INVALID_ARGUMENT if lease is NULL
  * or refcount already 0 (duplicate release/invalid handle); INTERNAL_ERROR
  * on final unpin failure (preserves final owner reference/record for retry).
- * Does NOT call into module code — pure server-side refcount management. */
+ * Does NOT call into module code — pure server-side refcount management.
+ * The lease is NOT freed at refcount 0 — it is retained until server shutdown
+ * (RegistryFini) per Xorg's module lifetime semantics. */
 XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
 {
     struct _XaveriusModuleLease *l = (struct _XaveriusModuleLease *)lease;
@@ -597,16 +676,16 @@ XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
 
     l->refcount--;
 
-    /* Final unpin: refcount reached 0. Free the lease object. */
+    /* Final release: refcount reached 0. Mark as released but do NOT free.
+     * The lease object is retained until server shutdown (RegistryFini)
+     * per Xorg's module lifetime semantics — DDX modules remain loaded
+     * for server lifetime. */
     if (l->refcount == 0) {
         if (final_unpin_fails) {
             l->refcount = 1;  /* restore for retry */
             return XAVERIUS_REGISTRY_INTERNAL_ERROR;
         }
-        /* Normal final unpin: free the lease object, unless it's a test fixture. */
-        if (!l->test_fixture) {
-            free(l);
-        }
+        l->released = true;
     }
 
     return XAVERIUS_REGISTRY_SUCCESS;
@@ -1014,19 +1093,6 @@ int xaverius_compare_ordering_key(const char *a, const char *b)
  * which case all owner_keys have equal rank.
  */
 
-/* Server-configured ordered preference list of owner_key values (NULL-term).
- * Set via xaverius_binding_preference_set(). */
-static const char * const *xaverius_binding_preference_owner_keys = NULL;
-
-/* Set the ordered owner_key preference list. Caller retains ownership of the
- * array and its strings; they must outlive the registry. Passing NULL clears
- * the preference list (all owner_keys equal rank). */
-void
-xaverius_binding_preference_set(const char * const *preference_keys)
-{
-    xaverius_binding_preference_owner_keys = preference_keys;
-}
-
 /* Return the preference rank of owner_key: index into the preference list
  * (0 = highest preference), or a large value if not listed. */
 static int
@@ -1037,7 +1103,7 @@ xaverius_owner_key_rank(const char *owner_key)
     if (owner_key == NULL || xaverius_binding_preference_owner_keys == NULL)
         return 1000000;
 
-    for (i = 0; xaverius_binding_preference_owner_keys[i] != NULL; i++) {
+    for (i = 0; i < xaverius_binding_preference_count; i++) {
         if (strcmp(owner_key, xaverius_binding_preference_owner_keys[i]) == 0)
             return i;
     }

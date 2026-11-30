@@ -1,7 +1,7 @@
 # Xaverius PhysicalDevice Registry — Acceptance Matrix
 
 **Branch:** `wip/xaverius-nautilus`  
-**HEAD:** `ff1d7c32566e0da37b24f1902bf6340c0af19e91` (26 commits ahead of `wip/xaverius` at `9cc27e103`)  
+**HEAD:** (to be set after commit)  
 **Spec Authority:** `metux/xav-design` branch `docs/restructure-2026-10-21` (cloned at `_WORK_/xav-design`)  
 **Audit Date:** 2026-11-30  
 **Auditor:** Nautilus (fleet ship)
@@ -20,7 +20,7 @@
 | **ABI-v1 Conformance** | Complete (addendum §2, spec §2.1) | Complete (all struct size/versioned, opaque pointers, `X_EXPORT`, typed callbacks) | Implicit (tests compile + link) | ✅ PASS |
 | **Build/CI** | N/A | Meson `xaverius=true` builds lib + unit tests | Unit tests run via `test/tests` binary, all pass | ✅ PASS |
 
-**Overall Verdict:** **BLOCKED / NOT ACCEPTED** — W0-153 Stages 1, 3, 4 implemented and tested. Stage 2 **BLOCKED** pending final lease pin integration (loader unpin at Create/free at final Release). Current code: `XaveriusModuleLeaseCreate(void*, XaveriusRegistryResult*)` returns lease* with `module_owner` stored; `Retain/Release` return `XaveriusRegistryResult` with classified overflow/duplicate/invalid handling; final unpin failure preserves ref/record for retry. Role shutdown finalization (`XaveriusRegistryFinalizeModuleRoleShutdown`) implemented per spec: releases role resources once while lease held, then releases role's lease ref; on unpin failure retains closed record for retry (never re-calls role hook). Test fixture `test_fixture` flag prevents free; fixtures use real API. Focused tests added: invalid handle, overflow/no mutation, duplicate release (NULL check), final unpin failure/retry, role-finalizer exact-once retry. Build clean `-Dwerror=true`. All 35 registry tests + 7 QV tests PASS. **Exact-head CI verified:** workflow `46435731469` (4 jobs: Ubuntu debug/no-GBM/normal, Cygwin) — all execute and pass XAverius suites (35 registry + 7 QV). All 4 full jobs fail later at pre-existing `signal_logging_test` (`test/signal-logging.c:214`) — not masked/skipped. Acceptance matrix records exact-head CI accurately. Verdict remains BLOCKED / NOT ACCEPTED pending final lease pin integration + owner review.
+**Overall Verdict:** **BLOCKED / NOT ACCEPTED** — W0-153 Stages 1, 3, 4 implemented and tested. Stage 2 **BLOCKED** — ModuleLease is an honest refcount object, NOT an independent loader pin (no such API exists in Xorg loader). `XaveriusModuleLeaseCreate(void*, XaveriusRegistryResult*)` returns lease* with `module_owner`; `Retain/Release` return `XaveriusRegistryResult` with classified overflow/duplicate/invalid handling. Role shutdown finalization (`XaveriusRegistryFinalizeModuleRoleShutdown`) implemented per spec. No fake loader pin, no test_fixture flag. Lease is NOT freed at refcount 0 — retained until server shutdown per Xorg module lifetime semantics. Focused tests added: overflow/no mutation, duplicate release (NULL check), final unpin failure/retry, role-finalizer exact-once retry. Build clean `-Dwerror=true`. All 35 registry tests + 7 QV tests PASS. No exact-head CI yet for this commit. Verdict BLOCKED / NOT ACCEPTED pending owner review.
 
 ---
 
@@ -302,7 +302,7 @@ ninja -C build-xaverius
 
 | Item | Value |
 |------|-------|
-| **HEAD** | `ff1d7c32566e0da37b24f1902bf6340c0af19e91` (26 commits ahead of `wip/xaverius` at `9cc27e103`) |
+| **HEAD** | (to be set after commit) |
 | **Branch** | `wip/xaverius-nautilus` |
 | **Build Status** | ✅ Clean (`ninja -C build-xaverius -Dwerror=true`, all targets link, exit 0) |
 | **Unit Tests** | ✅ All 35 registry tests + 7 QV tests pass; pre-existing `signal_logging_test` FAIL unrelated to xaverius |
