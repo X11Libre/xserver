@@ -16,7 +16,7 @@ static sixel_dither_t *palette;
 /** Fixed and high-color encoders are reusable. Adaptive palettes belong to one frame. */
 static enum { COLOR_FIXED, COLOR_ADAPTIVE, COLOR_HIGH } colorMode = COLOR_FIXED;
 
-static Bool damageUpdates;
+static Bool damageUpdates = TRUE;
 static int width, height, cellWidth, cellHeight, textWidth, textHeight;
 static Bool firstFrame;
 static BoxRec pending;
@@ -31,6 +31,10 @@ ddxProcessArgument(int argc, char *argv[], int i)
 {
     if (!strcmp(argv[i], "-damage")) {
         damageUpdates = TRUE;
+        return 1;
+    }
+    if (!strcmp(argv[i], "-nodamage")) {
+        damageUpdates = FALSE;
         return 1;
     }
     if (strcmp(argv[i], "-colors") != 0)
@@ -54,7 +58,7 @@ void
 ddxUseMsg(void)
 {
     ErrorF("Xsixel uses the foreground SIXEL terminal for its screen, keyboard and pointer.\n");
-    ErrorF("-damage   enable cell-aligned SIXEL patches with the fixed palette\n");
+    ErrorF("-damage | -nodamage   automatic cell-aligned patches (default) or full frames\n");
     ErrorF("-colors fixed|adaptive|high   fixed xterm palette (default), per-frame palette or 15-bit SIXEL\n");
 }
 
@@ -83,8 +87,8 @@ xsixelStartOutput(int w, int h, int cols, int rows, int cw, int ch)
     cellHeight = ch;
     if (cw > width / cols || ch > height / rows)
         cellWidth = cellHeight = 0;
-    if (damageUpdates && (!cellWidth || !cellHeight))
-        LogMessage(X_INFO, "Xsixel: using full frames (-damage needs the fixed palette and known cell dimensions)\n");
+    if (xsixelWantsCellSize() && (!cellWidth || !cellHeight))
+        LogMessage(X_INFO, "Xsixel: using full frames (terminal cell dimensions unknown)\n");
     textWidth = cols * cellWidth;
     textHeight = rows * cellHeight;
     firstFrame = TRUE;
