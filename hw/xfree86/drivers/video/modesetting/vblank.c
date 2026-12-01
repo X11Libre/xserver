@@ -286,12 +286,13 @@ ms_get_kernel_ust_msc(xf86CrtcPtr crtc,
 }
 
 static void
-ms_drm_set_seq_msc(uint32_t seq, uint64_t msc)
+ms_drm_set_seq_msc(modesettingEntPtr entity, uint32_t seq, uint64_t msc)
 {
     struct ms_drm_queue *q;
 
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (q->seq == seq) {
+        if (q->seq == seq && q->entity == entity &&
+            q->event_epoch == entity->event_epoch) {
             q->msc = msc;
             break;
         }
@@ -299,13 +300,14 @@ ms_drm_set_seq_msc(uint32_t seq, uint64_t msc)
 }
 
 static void
-ms_drm_set_seq_queued(uint32_t seq, uint64_t msc)
+ms_drm_set_seq_queued(modesettingEntPtr entity, uint32_t seq, uint64_t msc)
 {
     drmmode_crtc_private_ptr drmmode_crtc;
     struct ms_drm_queue *q;
 
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (q->seq == seq) {
+        if (q->seq == seq && q->entity == entity &&
+            q->event_epoch == entity->event_epoch) {
             drmmode_crtc = q->crtc->driver_private;
             if (msc < drmmode_crtc->next_msc)
                 drmmode_crtc->next_msc = msc;
@@ -320,13 +322,14 @@ static Bool
 ms_queue_coalesce(xf86CrtcPtr crtc, uint32_t seq, uint64_t msc)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+    modesettingEntPtr entity = ms_ent_priv(crtc->scrn);
 
     /* If the next MSC is too late, then this event can't be coalesced */
     if (msc < drmmode_crtc->next_msc)
         return FALSE;
 
     /* Set the target MSC on this sequence number */
-    ms_drm_set_seq_msc(seq, msc);
+    ms_drm_set_seq_msc(entity, seq, msc);
     return TRUE;
 }
 
@@ -338,6 +341,7 @@ ms_queue_vblank_internal(xf86CrtcPtr crtc, ms_queue_flag flags,
     ScreenPtr screen = crtc->randr_crtc->pScreen;
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
+    modesettingEntPtr entity = ms_ent_priv(scrn);
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmVBlank vbl;
     int ret;
@@ -363,7 +367,7 @@ ms_queue_vblank_internal(xf86CrtcPtr crtc, ms_queue_flag flags,
                                        drm_flags, msc, &kernel_queued, seq);
             if (ret == 0) {
                 msc = ms_kernel_msc_to_crtc_msc(crtc, kernel_queued, TRUE);
-                ms_drm_set_seq_queued(seq, msc);
+                ms_drm_set_seq_queued(entity, seq, msc);
                 if (msc_queued)
                     *msc_queued = msc;
                 ms->has_queue_sequence = TRUE;
@@ -388,7 +392,7 @@ ms_queue_vblank_internal(xf86CrtcPtr crtc, ms_queue_flag flags,
         ret = drmWaitVBlank(ms->fd, &vbl);
         if (ret == 0) {
             msc = ms_kernel_msc_to_crtc_msc(crtc, vbl.reply.sequence, FALSE);
-            ms_drm_set_seq_queued(seq, msc);
+            ms_drm_set_seq_queued(entity, seq, msc);
             if (msc_queued)
                 *msc_queued = msc;
             return TRUE;
@@ -481,6 +485,18 @@ ms_drm_socket_handler(int fd, int ready, void *data)
         drmHandleEvent(fd, &ms_ent->event_context);
 }
 
+static Bool
+ms_drm_queue_seq_in_use(uint32_t seq)
+{
+    struct ms_drm_queue *q;
+
+    xorg_list_for_each_entry(q, &ms_drm_queue, list) {
+        if (q->seq == seq)
+            return TRUE;
+    }
+    return FALSE;
+}
+
 /*
  * Enqueue a potential drm response; when the associated response
  * appears, we've got data to pass to the handler from here
@@ -495,23 +511,26 @@ ms_drm_queue_alloc(xf86CrtcPtr crtc,
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     struct ms_drm_queue *q;
 
+    ms_drm_queue_init();
     q = calloc(1, sizeof(struct ms_drm_queue));
 
     if (!q)
         return 0;
-    if (!ms_drm_seq)
-        ++ms_drm_seq;
-    q->seq = ms_drm_seq++;
+    do {
+        if (!ms_drm_seq)
+            ++ms_drm_seq;
+        q->seq = ms_drm_seq++;
+    } while (ms_drm_queue_seq_in_use(q->seq));
     q->msc = UINT64_MAX;
     q->scrn = scrn;
     q->entity = ms_ent_priv(scrn);
+    q->event_epoch = q->entity->event_epoch;
     q->crtc = crtc;
     q->data = data;
     q->handler = handler;
     q->abort = abort;
 
     /* Keep the list formatted in ascending order of sequence number */
-    ms_drm_queue_init();
     xorg_list_append(&q->list, &ms_drm_queue);
 
     return q->seq;
@@ -546,10 +565,12 @@ ms_drm_abort_one(struct ms_drm_queue *q)
 static void
 ms_drm_abort_scrn(ScrnInfoPtr scrn)
 {
+    modesettingEntPtr entity = ms_ent_priv(scrn);
     struct ms_drm_queue *q, *tmp;
 
     xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
-        if (q->scrn == scrn)
+        if (q->scrn == scrn && q->entity == entity &&
+            q->event_epoch == entity->event_epoch)
             ms_drm_abort_one(q);
     }
 }
@@ -560,10 +581,12 @@ ms_drm_abort_scrn(ScrnInfoPtr scrn)
 void
 ms_drm_abort_seq(ScrnInfoPtr scrn, uint32_t seq)
 {
+    modesettingEntPtr entity = ms_ent_priv(scrn);
     struct ms_drm_queue *q, *tmp;
 
     xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
-        if (q->seq == seq) {
+        if (q->seq == seq && q->entity == entity &&
+            q->event_epoch == entity->event_epoch) {
             ms_drm_abort_one(q);
             break;
         }
@@ -578,10 +601,12 @@ void
 ms_drm_abort(ScrnInfoPtr scrn, Bool (*match)(void *data, void *match_data),
              void *match_data)
 {
+    modesettingEntPtr entity = ms_ent_priv(scrn);
     struct ms_drm_queue *q;
 
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (!q->aborted && match(q->data, match_data)) {
+        if (q->entity == entity && q->event_epoch == entity->event_epoch &&
+            !q->aborted && match(q->data, match_data)) {
             ms_drm_abort_one(q);
             break;
         }
@@ -596,6 +621,7 @@ static void
 ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint64_t user_data)
 {
     struct ms_drm_queue *q, *tmp;
+    modesettingEntPtr entity = NULL;
     uint32_t seq = (uint32_t) user_data;
     xf86CrtcPtr crtc = NULL;
     drmmode_crtc_private_ptr drmmode_crtc;
@@ -603,7 +629,13 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
 
     /* Handle the seq for this event first in order to get the CRTC */
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (q->seq == seq) {
+        if (q->seq == seq && q->entity->fd == fd) {
+            if (q->event_epoch != q->entity->event_epoch) {
+                xorg_list_del(&q->list);
+                free(q);
+                return;
+            }
+            entity = q->entity;
             crtc = q->crtc;
             msc = ms_kernel_msc_to_crtc_msc(crtc, frame, is64bit);
 
@@ -624,7 +656,8 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
 
     /* Now run all of the vblank events for this CRTC with an expired MSC */
     xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
-        if (q->crtc == crtc && q->msc <= msc) {
+        if (q->entity == entity && q->event_epoch == entity->event_epoch &&
+            q->crtc == crtc && q->msc <= msc) {
             xorg_list_del(&q->list);
             if (!q->aborted)
                 q->handler(msc, ns / 1000, q->data);
@@ -635,7 +668,8 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
     /* Find this CRTC's next queued MSC and next non-queued MSC to be handled */
     msc = UINT64_MAX;
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (q->crtc == crtc) {
+        if (q->entity == entity && q->event_epoch == entity->event_epoch &&
+            q->crtc == crtc) {
             if (q->kernel_queued) {
                 if (q->msc < next_msc)
                     next_msc = q->msc;
@@ -667,7 +701,8 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
          * first, then notify -- present_event_notify() re-enters ms_drm_queue. */
         xorg_list_init(&expired);
         xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
-            if (q->crtc == crtc && !q->kernel_queued && q->msc < next_msc) {
+            if (q->entity == entity && q->event_epoch == entity->event_epoch &&
+                q->crtc == crtc && !q->kernel_queued && q->msc < next_msc) {
                 xorg_list_del(&q->list);
                 xorg_list_append(&q->list, &expired);
             }
@@ -702,8 +737,11 @@ ms_drm_queue_is_empty(modesettingEntPtr entity)
 {
     struct ms_drm_queue *q;
 
+    if (!entity)
+        return TRUE;
+
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (q->entity == entity)
+        if (q->entity == entity && q->event_epoch == entity->event_epoch)
             return FALSE;
     }
     return TRUE;
@@ -749,5 +787,7 @@ ms_vblank_close_screen(ScreenPtr screen)
         !--ms_ent->fd_wakeup_ref) {
         RemoveNotifyFd(ms->fd);
         ms_ent->fd_wakeup_registered = 0;
+        if (++ms_ent->event_epoch == 0)
+            ++ms_ent->event_epoch;
     }
 }
