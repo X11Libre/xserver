@@ -897,10 +897,12 @@ ms_drm_abort_scrn(ScrnInfoPtr scrn)
     xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
         if (q->scrn == scrn && q->entity == entity &&
             q->event_epoch == entity->event_epoch) {
-            ms_drm_abort_one(q);
             if (q->kernel_queued) {
+                ms_drm_abort_one(q);
                 q->crtc = NULL;
                 q->scrn = NULL;
+            } else {
+                ms_drm_abort_one(q);
             }
         }
     }
