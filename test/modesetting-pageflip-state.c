@@ -36,6 +36,24 @@ test_waits_for_submission_and_all_crtcs(void)
 }
 
 static void
+test_reference_event_can_arrive_last(void)
+{
+    struct ms_pageflip_state state = {
+        .pending_flips = 2,
+        .submission_done = true,
+        .any_submitted = true,
+    };
+
+    /* A secondary CRTC can complete before the timing/reference CRTC. */
+    state.pending_flips--;
+    assert(ms_pageflip_state_finish(&state) == MS_PAGEFLIP_STATE_WAIT);
+
+    state.reference_event_received = true;
+    state.pending_flips--;
+    assert(ms_pageflip_state_finish(&state) == MS_PAGEFLIP_STATE_COMPLETE);
+}
+
+static void
 test_partial_success_then_queue_allocation_failure_aborts(void)
 {
     struct ms_pageflip_state state = {
@@ -94,6 +112,7 @@ modesetting_pageflip_state_test(void)
 {
     static const testfunc_t testfuncs[] = {
         test_waits_for_submission_and_all_crtcs,
+        test_reference_event_can_arrive_last,
         test_partial_success_then_queue_allocation_failure_aborts,
         test_partial_success_waits_for_remaining_crtc,
         test_missing_reference_event_aborts,
