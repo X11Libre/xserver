@@ -176,7 +176,8 @@ ms_drm_retire_fb(modesettingEntPtr entity, uint32_t fb_id)
     }
 
     xorg_list_for_each_entry(retired, &entity->retired_fbs, list) {
-        if (retired->fb_id == fb_id) {
+        if (retired->fb_id == fb_id &&
+            retired->stream_id == entity->drm_stream_id) {
             ms_drm_retire_fbs(entity);
             return;
         }

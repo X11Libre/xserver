@@ -173,6 +173,13 @@ ms_drm_entity_refresh_scanout(modesettingEntPtr entity)
     if (!resources)
         return;
 
+    {
+        struct ms_drm_current_scanout *scanout;
+
+        xorg_list_for_each_entry(scanout, &entity->current_scanout, list)
+            scanout->valid = false;
+    }
+
     for (i = 0; i < resources->count_crtcs; i++) {
         drmModeCrtcPtr crtc = drmModeGetCrtc(entity->fd, resources->crtcs[i]);
 
@@ -889,8 +896,13 @@ ms_drm_abort_scrn(ScrnInfoPtr scrn)
 
     xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
         if (q->scrn == scrn && q->entity == entity &&
-            q->event_epoch == entity->event_epoch)
+            q->event_epoch == entity->event_epoch) {
             ms_drm_abort_one(q);
+            if (q->kernel_queued) {
+                q->crtc = NULL;
+                q->scrn = NULL;
+            }
+        }
     }
 }
 
@@ -964,8 +976,11 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
         }
 
         crtc = q->crtc;
-        if (!crtc)
+        if (!crtc) {
+            xorg_list_del(&q->list);
+            free(q);
             return;
+        }
 
         msc = ms_kernel_msc_to_crtc_msc(crtc, frame, is64bit);
         q->msc = msc;
