@@ -112,7 +112,17 @@ void
 ms_drm_entity_fd_closed(modesettingEntPtr entity)
 {
     entity->drm_stream_id =
-        ms_pageflip_next_stream_id(entity->drm_stream_id);
+        ms_pageflip_stream_id_after_fd_close(entity->drm_stream_id, false);
+    entity->drm_stream_fd = -1;
+    ms_drm_entity_invalidate_scanout(entity);
+}
+
+/* The inherited -masterfd keeps the underlying DRM file and event queue alive. */
+void
+ms_drm_entity_fd_detached(modesettingEntPtr entity)
+{
+    entity->drm_stream_id =
+        ms_pageflip_stream_id_after_fd_close(entity->drm_stream_id, true);
     entity->drm_stream_fd = -1;
     ms_drm_entity_invalidate_scanout(entity);
 }
