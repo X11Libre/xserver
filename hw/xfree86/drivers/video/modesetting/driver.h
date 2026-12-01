@@ -219,7 +219,8 @@ uint32_t ms_drm_queue_alloc(xf86CrtcPtr crtc,
                             ms_drm_abort_proc abort);
 void ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq);
 Bool ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
-                                   uint32_t fb_id);
+                                   uint32_t old_fb_id, uint32_t fb_id,
+                                   Bool retire_old_fb);
 Bool ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id);
 
 typedef enum ms_queue_flag {

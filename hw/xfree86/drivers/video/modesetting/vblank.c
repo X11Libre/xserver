@@ -51,8 +51,10 @@ struct ms_drm_pending_flip {
     struct xorg_list list;
     uint32_t seq;
     uint32_t crtc_id;
+    uint32_t old_fb_id;
     uint32_t fb_id;
     uint64_t event_epoch;
+    Bool retire_old_fb;
     bool accepted;
 };
 
@@ -346,7 +348,9 @@ ms_drm_set_seq_queued(modesettingEntPtr entity, uint32_t seq, uint64_t msc)
  * submission without a stable completion identity.
  */
 Bool
-ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq, uint32_t fb_id)
+ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
+                              uint32_t old_fb_id, uint32_t fb_id,
+                              Bool retire_old_fb)
 {
     modesettingEntPtr entity = ms_ent_priv(crtc->scrn);
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
@@ -371,8 +375,10 @@ ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq, uint32_t fb_id)
 
             physical->seq = seq;
             physical->crtc_id = drmmode_crtc->mode_crtc->crtc_id;
+            physical->old_fb_id = old_fb_id;
             physical->fb_id = fb_id;
             physical->event_epoch = entity->event_epoch;
+            physical->retire_old_fb = retire_old_fb;
             q->physical = physical;
             xorg_list_append(&physical->list, &entity->pending_flips);
             return TRUE;
