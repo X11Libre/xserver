@@ -471,8 +471,12 @@ ms_setup_entity(ScrnInfoPtr scrn, int entity_num)
         pPriv->ptr = XNFcallocarray(1, sizeof(modesettingEntRec));
         ms_ent = pPriv->ptr;
         ms_ent->event_epoch = 1;
+        ms_ent->drm_stream_fd = -1;
+        xorg_list_init(&ms_ent->entity_list);
         xorg_list_init(&ms_ent->pending_flips);
+        xorg_list_init(&ms_ent->current_scanout);
         xorg_list_init(&ms_ent->retired_fbs);
+        ms_drm_entity_register(ms_ent);
     }
 }
 
@@ -1140,12 +1144,15 @@ FreeScreen(ScrnInfoPtr pScrn)
             switch (ms_ent->fd_owner) {
             case MS_DRM_FD_CLOSE_HW:
                 ms_close_hw(ms_ent->fd);
+                ms_drm_entity_fd_closed(ms_ent);
                 break;
             case MS_DRM_FD_DRM_CLOSE:
                 drmClose(ms_ent->fd);
+                ms_drm_entity_fd_closed(ms_ent);
                 break;
             case MS_DRM_FD_PASSED:
                 close(ms_ent->fd);
+                ms_drm_entity_fd_closed(ms_ent);
                 break;
             case MS_DRM_FD_BORROWED:
             case MS_DRM_FD_NONE:
@@ -1296,6 +1303,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
                    " reusing fd for second head\n");
         ms->fd = ms_ent->fd;
         ms_ent->fd_ref++;
+        ms_drm_entity_fd_open(ms_ent, ms->fd);
         return TRUE;
     }
 
@@ -1304,6 +1312,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
         ms_ent->fd = ms->fd;
         ms_ent->fd_ref = 1;
         ms_ent->fd_owner = MS_DRM_FD_PASSED;
+        ms_drm_entity_fd_open(ms_ent, ms->fd);
         return TRUE;
     }
 
@@ -1355,6 +1364,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
     ms_ent->fd = ms->fd;
     ms_ent->fd_ref = 1;
     ms_ent->fd_owner = fd_owner;
+    ms_drm_entity_fd_open(ms_ent, ms->fd);
     return TRUE;
 }
 
@@ -1402,6 +1412,7 @@ PreInit(ScrnInfoPtr pScrn, int flags)
     if (!ms_get_drm_master_fd(pScrn))
         return FALSE;
     ms->drmmode.fd = ms->fd;
+    ms_drm_entity_refresh_scanout(ms_ent_priv(pScrn));
 
     if (!check_outputs(ms->fd, &connector_count))
         return FALSE;

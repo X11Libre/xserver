@@ -90,9 +90,14 @@ typedef struct
     x_server_generation_t fd_wakeup_registered; /* server generation for which fd has been registered for wakeup handling */
     int fd_wakeup_ref;
     uint64_t event_epoch; /* advanced when the last Screen detaches */
+    uint64_t drm_stream_id;
+    int drm_stream_fd;
     unsigned int assigned_crtcs;
+    Bool entity_registered;
     drmEventContext event_context;
+    struct xorg_list entity_list;
     struct xorg_list pending_flips;
+    struct xorg_list current_scanout;
     struct xorg_list retired_fbs;
 } modesettingEntRec, *modesettingEntPtr;
 
@@ -117,7 +122,6 @@ struct ms_drm_queue {
     ScrnInfoPtr scrn;
     modesettingEntPtr entity;
     uint64_t event_epoch; /* epoch captured when this event was queued */
-    struct ms_drm_pending_flip *physical;
     ms_drm_handler_proc handler;
     ms_drm_abort_proc abort;
     Bool kernel_queued;
@@ -213,6 +217,11 @@ typedef struct _modesettingRec {
 
 #define modesettingPTR(p) ((modesettingPtr)((p)->driverPrivate))
 modesettingEntPtr ms_ent_priv(ScrnInfoPtr scrn);
+void ms_drm_entity_register(modesettingEntPtr entity);
+void ms_drm_entity_fd_open(modesettingEntPtr entity, int fd);
+void ms_drm_entity_fd_closed(modesettingEntPtr entity);
+void ms_drm_entity_refresh_scanout(modesettingEntPtr entity);
+Bool ms_drm_entity_crtc_uses_fb(modesettingEntPtr entity, uint32_t fb_id);
 
 uint32_t ms_drm_queue_alloc(xf86CrtcPtr crtc,
                             void *data,

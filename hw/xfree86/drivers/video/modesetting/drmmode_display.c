@@ -69,6 +69,7 @@ static PixmapPtr drmmode_create_pixmap_header(ScreenPtr pScreen, int width, int 
 struct ms_drm_retired_fb {
     struct xorg_list list;
     uint32_t fb_id;
+    uint64_t stream_id;
 };
 
 /*
@@ -103,7 +104,9 @@ ms_drm_retire_fbs(modesettingEntPtr entity)
         int i;
         uint32_t j;
 
-        if (ms_drm_entity_has_pending_fb(entity, retired->fb_id)) {
+        if (retired->stream_id != entity->drm_stream_id ||
+            ms_drm_entity_crtc_uses_fb(entity, retired->fb_id) ||
+            ms_drm_entity_has_pending_fb(entity, retired->fb_id)) {
             continue;
         }
 
@@ -181,6 +184,7 @@ ms_drm_retire_fb(modesettingEntPtr entity, uint32_t fb_id)
 
     retired = XNFcallocarray(1, sizeof(*retired));
     retired->fb_id = fb_id;
+    retired->stream_id = entity->drm_stream_id;
     xorg_list_append(&retired->list, &entity->retired_fbs);
     ms_drm_retire_fbs(entity);
 }
@@ -863,8 +867,12 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
         ret = drmModeAtomicCommit(ms->fd, req, mode_flags, NULL);
     drmModeAtomicFree(req);
 
-    if (ret == 0)
-        ms_drm_retire_fbs(ms_ent_priv(scrn));
+    if (ret == 0) {
+        modesettingEntPtr entity = ms_ent_priv(scrn);
+
+        ms_drm_entity_refresh_scanout(entity);
+        ms_drm_retire_fbs(entity);
+    }
 
     ms->pending_modeset = TRUE;
     xf86DPMSSet(scrn, dpms, flags);
@@ -895,8 +903,11 @@ drmmode_output_disable(xf86OutputPtr output)
         ret = drmModeAtomicCommit(ms->fd, req, flags, NULL);
 
     if (ret == 0) {
+        modesettingEntPtr entity = ms_ent_priv(output->scrn);
+
         drmmode_output->current_crtc = NULL;
-        ms_drm_retire_fbs(ms_ent_priv(output->scrn));
+        ms_drm_entity_refresh_scanout(entity);
+        ms_drm_retire_fbs(entity);
     }
 
     drmModeAtomicFree(req);
@@ -926,6 +937,8 @@ drmmode_crtc_disable(xf86CrtcPtr crtc)
         ret = drmModeAtomicCommit(ms->fd, req, flags, NULL);
 
     drmModeAtomicFree(req);
+    if (ret == 0)
+        ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
     return ret;
 }
 
@@ -1047,6 +1060,8 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
         }
 
         drmModeAtomicFree(req);
+        if (ret == 0 && !test_only)
+            ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
         return ret;
     }
 
@@ -1081,6 +1096,8 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
     drmmode_set_ctm(crtc, ctm);
 
     free(output_ids);
+    if (ret == 0)
+        ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
     return ret;
 }
 
