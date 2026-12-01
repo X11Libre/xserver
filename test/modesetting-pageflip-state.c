@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: MIT */
 /*
+ * Copyright 2026 Enrico Weigelt <info@metux.net>
  * Regression tests for modesetting pageflip completion accounting.
  */
 
@@ -175,7 +176,6 @@ test_current_scanout_blocks_fb_retirement(void)
 }
 
 const testfunc_t *
-modesetting_pageflip_state_test(void)const testfunc_t *
 modesetting_pageflip_state_test(void)
 {
     static const testfunc_t testfuncs[] = {
