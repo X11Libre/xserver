@@ -74,6 +74,8 @@ static Bool ms_drm_queue_initialized;
 static x_server_generation_t ms_drm_queue_generation;
 static uint32_t ms_drm_seq;
 
+static void ms_drm_abort_one(struct ms_drm_queue *q);
+
 /* Entity records outlive individual Screens; index them independently of
  * the generation-scoped logical DRM queue. */
 void
