@@ -243,6 +243,18 @@ static const struct ms_pageflip_retirement_ops fake_retirement_ops = {
     .get_plane_fb = fake_get_plane_fb,
 };
 
+static struct fake_drm_queries
+fake_queries_init(void)
+{
+    return (struct fake_drm_queries) {
+        .fb_id = 77,
+        .active_crtc = UINT32_MAX,
+        .active_plane = UINT32_MAX,
+        .failed_crtc = UINT32_MAX,
+        .failed_plane = UINT32_MAX,
+    };
+}
+
 static void
 test_retirement_rejects_stale_stream_without_querying(void)
 {
@@ -256,18 +268,6 @@ test_retirement_rejects_stale_stream_without_querying(void)
            MS_PAGEFLIP_RETIREMENT_STREAM_MISMATCH);
     assert(queries.crtc_queries == 0);
     assert(queries.plane_queries == 0);
-}
-
-static struct fake_drm_queries
-fake_queries_init(void)
-{
-    return (struct fake_drm_queries) {
-        .fb_id = 77,
-        .active_crtc = UINT32_MAX,
-        .active_plane = UINT32_MAX,
-        .failed_crtc = UINT32_MAX,
-        .failed_plane = UINT32_MAX,
-    };
 }
 
 static void
