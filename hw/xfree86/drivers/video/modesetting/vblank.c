@@ -28,6 +28,7 @@
 #include "dix-config.h"
 
 #include <errno.h>
+#include <stdbool.h>
 #include <unistd.h>
 
 #include <xf86.h>
