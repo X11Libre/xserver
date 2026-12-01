@@ -27,13 +27,11 @@ enum ms_pageflip_retirement_result {
  * Query callbacks make the production retirement decision independently
  * testable. A failed query is never interpreted as an unused CRTC or plane.
  */
-static inline enum ms_pageflip_retirement_result
-ms_pageflip_fb_retirement_check(bool same_stream, bool cached_scanout_uses,
-                                bool pending_target, uint32_t fb_id,
-                                const uint32_t *crtc_ids, size_t num_crtcs,
-                                const uint32_t *plane_ids, size_t num_planes,
-                                const struct ms_pageflip_retirement_ops *ops,
-                                void *data)
+static inline enum ms_pageflip_retirement_result ms_pageflip_fb_retirement_check(
+    bool same_stream, bool cached_scanout_uses, bool pending_target,
+    uint32_t fb_id, const uint32_t *crtc_ids, size_t num_crtcs,
+    const uint32_t *plane_ids, size_t num_planes,
+    const struct ms_pageflip_retirement_ops *ops, void *data)
 {
     size_t i;
     uint32_t current_fb;

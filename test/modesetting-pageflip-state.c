@@ -130,8 +130,8 @@ struct fake_physical_crtc_query {
     unsigned int calls;
 };
 
-static bool
-fake_get_physical_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
+/* Supply a controllable CRTC query for physical-event tests. */
+static bool fake_get_physical_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
 {
     struct fake_physical_crtc_query *query = data;
 
@@ -145,8 +145,7 @@ fake_get_physical_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
     return true;
 }
 
-static void
-test_late_physical_event_completes_after_logical_abort(void)
+static void test_late_physical_event_completes_after_logical_abort(void)
 {
     struct fake_physical_crtc_query query = {
         .succeeds = true,
@@ -164,8 +163,7 @@ test_late_physical_event_completes_after_logical_abort(void)
     assert(query.crtc_id == 7);
 }
 
-static void
-test_old_stream_event_cannot_complete_new_submission(void)
+static void test_old_stream_event_cannot_complete_new_submission(void)
 {
     struct fake_physical_crtc_query query = {
         .succeeds = true,
@@ -181,8 +179,7 @@ test_old_stream_event_cannot_complete_new_submission(void)
     assert(query.calls == 0);
 }
 
-static void
-test_wrong_sequence_event_cannot_complete_submission(void)
+static void test_wrong_sequence_event_cannot_complete_submission(void)
 {
     struct fake_physical_crtc_query query = { .succeeds = true, .fb_id = 99 };
     uint32_t current_fb = 11;
@@ -195,8 +192,7 @@ test_wrong_sequence_event_cannot_complete_submission(void)
     assert(query.calls == 0);
 }
 
-static void
-test_unaccepted_event_cannot_advance_scanout(void)
+static void test_unaccepted_event_cannot_advance_scanout(void)
 {
     struct fake_physical_crtc_query query = { .succeeds = true, .fb_id = 99 };
     uint32_t current_fb = 11;
@@ -209,8 +205,7 @@ test_unaccepted_event_cannot_advance_scanout(void)
     assert(query.calls == 0);
 }
 
-static void
-test_late_event_uses_observed_scanout_after_newer_modeset(void)
+static void test_late_event_uses_observed_scanout_after_newer_modeset(void)
 {
     struct fake_physical_crtc_query query = {
         .succeeds = true,
@@ -226,8 +221,7 @@ test_late_event_uses_observed_scanout_after_newer_modeset(void)
     assert(current_fb == 55);
 }
 
-static void
-test_event_query_failure_does_not_guess_scanout(void)
+static void test_event_query_failure_does_not_guess_scanout(void)
 {
     struct fake_physical_crtc_query query = { .succeeds = false };
     uint32_t current_fb = 55;
@@ -258,8 +252,8 @@ struct fake_drm_queries {
     unsigned int plane_queries;
 };
 
-static bool
-fake_get_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
+/* Supply controllable CRTC FB results for retirement tests. */
+static bool fake_get_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
 {
     struct fake_drm_queries *queries = data;
 
@@ -272,8 +266,8 @@ fake_get_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
     return true;
 }
 
-static bool
-fake_get_plane_fb(void *data, uint32_t plane_id, uint32_t *fb_id)
+/* Supply controllable plane FB results for retirement tests. */
+static bool fake_get_plane_fb(void *data, uint32_t plane_id, uint32_t *fb_id)
 {
     struct fake_drm_queries *queries = data;
 
@@ -291,8 +285,8 @@ static const struct ms_pageflip_retirement_ops fake_retirement_ops = {
     .get_plane_fb = fake_get_plane_fb,
 };
 
-static struct fake_drm_queries
-fake_queries_init(void)
+/* Return fake DRM query state with no active FBs or query failures. */
+static struct fake_drm_queries fake_queries_init(void)
 {
     return (struct fake_drm_queries) {
         .fb_id = 77,
@@ -303,8 +297,7 @@ fake_queries_init(void)
     };
 }
 
-static void
-test_retirement_rejects_stale_stream_without_querying(void)
+static void test_retirement_rejects_stale_stream_without_querying(void)
 {
     const uint32_t crtcs[] = { 10, 11 };
     const uint32_t planes[] = { 20, 21 };
@@ -318,8 +311,7 @@ test_retirement_rejects_stale_stream_without_querying(void)
     assert(queries.plane_queries == 0);
 }
 
-static void
-test_retirement_waits_for_current_scanout(void)
+static void test_retirement_waits_for_current_scanout(void)
 {
     struct fake_drm_queries queries = fake_queries_init();
 
@@ -330,8 +322,7 @@ test_retirement_waits_for_current_scanout(void)
     assert(queries.crtc_queries == 0);
 }
 
-static void
-test_retirement_waits_for_pending_pageflip_target(void)
+static void test_retirement_waits_for_pending_pageflip_target(void)
 {
     struct fake_drm_queries queries = fake_queries_init();
 
@@ -342,8 +333,7 @@ test_retirement_waits_for_pending_pageflip_target(void)
     assert(queries.crtc_queries == 0);
 }
 
-static void
-test_retirement_waits_for_crtc_query_failure(void)
+static void test_retirement_waits_for_crtc_query_failure(void)
 {
     const uint32_t crtcs[] = { 10, 11 };
     struct fake_drm_queries queries = fake_queries_init();
@@ -357,8 +347,7 @@ test_retirement_waits_for_crtc_query_failure(void)
     assert(queries.plane_queries == 0);
 }
 
-static void
-test_retirement_waits_for_active_crtc(void)
+static void test_retirement_waits_for_active_crtc(void)
 {
     const uint32_t crtcs[] = { 10, 11 };
     struct fake_drm_queries queries = fake_queries_init();
@@ -371,8 +360,7 @@ test_retirement_waits_for_active_crtc(void)
     assert(queries.crtc_queries == 2);
 }
 
-static void
-test_retirement_waits_for_plane_query_failure(void)
+static void test_retirement_waits_for_plane_query_failure(void)
 {
     const uint32_t crtcs[] = { 10 };
     const uint32_t planes[] = { 20, 21 };
@@ -387,8 +375,7 @@ test_retirement_waits_for_plane_query_failure(void)
     assert(queries.plane_queries == 2);
 }
 
-static void
-test_retirement_waits_for_active_plane(void)
+static void test_retirement_waits_for_active_plane(void)
 {
     const uint32_t crtcs[] = { 10 };
     const uint32_t planes[] = { 20, 21 };
@@ -403,8 +390,7 @@ test_retirement_waits_for_active_plane(void)
     assert(queries.plane_queries == 2);
 }
 
-static void
-test_retirement_allows_unreferenced_fb_after_all_queries(void)
+static void test_retirement_allows_unreferenced_fb_after_all_queries(void)
 {
     const uint32_t crtcs[] = { 10, 11 };
     const uint32_t planes[] = { 20, 21 };
@@ -418,8 +404,7 @@ test_retirement_allows_unreferenced_fb_after_all_queries(void)
     assert(queries.plane_queries == 2);
 }
 
-static void
-test_retirement_rejects_zero_fb(void)
+static void test_retirement_rejects_zero_fb(void)
 {
     struct fake_drm_queries queries = fake_queries_init();
 
@@ -429,31 +414,27 @@ test_retirement_rejects_zero_fb(void)
            MS_PAGEFLIP_RETIREMENT_NO_FB);
 }
 
-static void
-test_stream_id_advance_skips_zero(void)
+static void test_stream_id_advance_skips_zero(void)
 {
     assert(ms_pageflip_next_stream_id(0) == 1);
     assert(ms_pageflip_next_stream_id(1) == 2);
     assert(ms_pageflip_next_stream_id(UINT64_MAX) == 1);
 }
 
-static void
-test_pending_event_requires_matching_stream_and_sequence(void)
+static void test_pending_event_requires_matching_stream_and_sequence(void)
 {
     assert(ms_pageflip_event_matches(4, 42, 4, 42));
     assert(!ms_pageflip_event_matches(4, 42, 5, 42));
     assert(!ms_pageflip_event_matches(4, 42, 4, 43));
 }
 
-static void
-test_old_stream_pending_fb_does_not_pin_reopened_stream(void)
+static void test_old_stream_pending_fb_does_not_pin_reopened_stream(void)
 {
     assert(ms_pageflip_pending_targets_fb(4, 77, 4, 77));
     assert(!ms_pageflip_pending_targets_fb(4, 77, 5, 77));
 }
 
-static void
-test_passed_fd_reddup_preserves_pending_event_identity(void)
+static void test_passed_fd_reddup_preserves_pending_event_identity(void)
 {
     const uint64_t stream_id = 9;
     uint64_t reattached_stream_id;
@@ -465,8 +446,7 @@ test_passed_fd_reddup_preserves_pending_event_identity(void)
                                      reattached_stream_id, 42));
 }
 
-static void
-test_real_stream_close_rejects_old_pending_event(void)
+static void test_real_stream_close_rejects_old_pending_event(void)
 {
     const uint64_t stream_id = 9;
     uint64_t reopened_stream_id;
@@ -478,8 +458,7 @@ test_real_stream_close_rejects_old_pending_event(void)
                                       reopened_stream_id, 42));
 }
 
-static void
-test_passed_fd_reddup_keeps_stream_id_on_reopen(void)
+static void test_passed_fd_reddup_keeps_stream_id_on_reopen(void)
 {
     struct ms_pageflip_stream_open_result stream;
 
@@ -488,8 +467,7 @@ test_passed_fd_reddup_keeps_stream_id_on_reopen(void)
     assert(!stream.changed);
 }
 
-static void
-test_replacing_live_fd_advances_stream_id(void)
+static void test_replacing_live_fd_advances_stream_id(void)
 {
     struct ms_pageflip_stream_open_result stream;
 
@@ -498,8 +476,7 @@ test_replacing_live_fd_advances_stream_id(void)
     assert(stream.changed);
 }
 
-static void
-test_first_fd_open_initializes_stream_id(void)
+static void test_first_fd_open_initializes_stream_id(void)
 {
     struct ms_pageflip_stream_open_result stream;
 

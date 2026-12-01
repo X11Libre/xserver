@@ -218,7 +218,13 @@ modesettingEntPtr ms_ent_priv(ScrnInfoPtr scrn);
 void ms_drm_entity_register(modesettingEntPtr entity);
 void ms_drm_entity_fd_open(modesettingEntPtr entity, int fd);
 void ms_drm_entity_fd_closed(modesettingEntPtr entity);
-/* Detach a duplicate while its inherited DRM event stream remains alive. */
+/**
+ * ms_drm_entity_fd_detached - detach the entity's duplicate DRM descriptor
+ * @entity: modesetting entity whose duplicate descriptor was closed
+ *
+ * The inherited -masterfd keeps the underlying DRM file and event queue alive,
+ * so the physical event-stream identity must remain unchanged.
+ */
 void ms_drm_entity_fd_detached(modesettingEntPtr entity);
 void ms_drm_entity_refresh_scanout(modesettingEntPtr entity);
 Bool ms_drm_entity_crtc_uses_fb(modesettingEntPtr entity, uint32_t fb_id);

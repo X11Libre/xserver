@@ -118,8 +118,7 @@ ms_drm_entity_fd_closed(modesettingEntPtr entity)
 }
 
 /* The inherited -masterfd keeps the underlying DRM file and event queue alive. */
-void
-ms_drm_entity_fd_detached(modesettingEntPtr entity)
+void ms_drm_entity_fd_detached(modesettingEntPtr entity)
 {
     entity->drm_stream_id =
         ms_pageflip_stream_id_after_fd_close(entity->drm_stream_id, true);
@@ -670,8 +669,8 @@ ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id)
     return FALSE;
 }
 
-static bool
-ms_drm_query_current_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
+/* Read the live CRTC framebuffer after a physical pageflip event. */
+static bool ms_drm_query_current_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
 {
     modesettingEntPtr entity = data;
     drmModeCrtcPtr crtc = drmModeGetCrtc(entity->fd, crtc_id);
