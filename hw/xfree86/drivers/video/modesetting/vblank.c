@@ -54,7 +54,6 @@ struct ms_drm_pending_flip {
     uint32_t crtc_id;
     uint32_t old_fb_id;
     uint32_t fb_id;
-    uint64_t event_epoch;
     uint64_t stream_id;
     Bool retire_old_fb;
     bool accepted;
@@ -103,6 +102,7 @@ ms_drm_entity_fd_open(modesettingEntPtr entity, int fd)
         if (!entity->drm_stream_id) {
             entity->drm_stream_id++;
         }
+        ms_drm_entity_invalidate_scanout(entity);
     }
 
     entity->drm_stream_fd = fd;
@@ -116,6 +116,17 @@ ms_drm_entity_fd_closed(modesettingEntPtr entity)
         entity->drm_stream_id++;
     }
     entity->drm_stream_fd = -1;
+    ms_drm_entity_invalidate_scanout(entity);
+}
+
+static void
+ms_drm_entity_invalidate_scanout(modesettingEntPtr entity)
+{
+    struct ms_drm_current_scanout *scanout;
+
+    xorg_list_for_each_entry(scanout, &entity->current_scanout, list) {
+        scanout->valid = false;
+    }
 }
 
 static struct ms_drm_current_scanout *
@@ -185,9 +196,7 @@ ms_drm_entity_refresh_scanout(modesettingEntPtr entity)
         return;
     }
 
-    xorg_list_for_each_entry(scanout, &entity->current_scanout, list) {
-        scanout->valid = false;
-    }
+    ms_drm_entity_invalidate_scanout(entity);
 
     for (i = 0; i < resources->count_crtcs; i++) {
         drmModeCrtcPtr crtc = drmModeGetCrtc(entity->fd, resources->crtcs[i]);
@@ -564,8 +573,9 @@ ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
         if (q->seq == seq && q->entity == entity &&
             q->event_epoch == entity->event_epoch) {
-            if (ms_drm_entity_find_pending_flip(entity, seq))
+            if (ms_drm_entity_find_pending_flip(entity, seq)) {
                 return FALSE;
+            }
 
             physical = calloc(1, sizeof(*physical));
             if (!physical) {
@@ -576,7 +586,6 @@ ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
             physical->crtc_id = drmmode_crtc->mode_crtc->crtc_id;
             physical->old_fb_id = old_fb_id;
             physical->fb_id = fb_id;
-            physical->event_epoch = q->event_epoch;
             physical->stream_id = entity->drm_stream_id;
             physical->retire_old_fb = retire_old_fb;
             xorg_list_append(&physical->list, &entity->pending_flips);
@@ -607,12 +616,14 @@ ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq)
     }
 
     physical = ms_drm_entity_find_pending_flip(entity, seq);
-    if (!physical)
+    if (!physical) {
         return;
+    }
 
     physical->accepted = true;
-    if (physical->retire_old_fb)
+    if (physical->retire_old_fb) {
         ms_drm_retire_fb(entity, physical->old_fb_id);
+    }
 }
 
 /**
