@@ -43,4 +43,39 @@ ms_pageflip_state_finish(struct ms_pageflip_state *state)
     return MS_PAGEFLIP_STATE_COMPLETE;
 }
 
-#endif /* MODESETTING_PAGEFLIP_STATE_H */
+
+enum ms_pageflip_physical_result {
+    MS_PAGEFLIP_PHYSICAL_MISMATCH,
+    MS_PAGEFLIP_PHYSICAL_NOT_ACCEPTED,
+    MS_PAGEFLIP_PHYSICAL_COMPLETED,
+};
+
+static inline bool
+ms_pageflip_pending_targets_fb(uint64_t record_stream, uint32_t record_fb,
+                               uint64_t stream, uint32_t fb_id)
+{
+    return record_stream == stream && record_fb == fb_id;
+}
+
+static inline enum ms_pageflip_physical_result
+ms_pageflip_physical_complete(uint64_t record_stream, uint32_t record_seq,
+                              bool accepted, uint64_t stream, uint32_t seq,
+                              uint32_t target_fb, uint32_t *current_fb)
+{
+    if (record_stream != stream || record_seq != seq)
+        return MS_PAGEFLIP_PHYSICAL_MISMATCH;
+
+    if (!accepted)
+        return MS_PAGEFLIP_PHYSICAL_NOT_ACCEPTED;
+
+    *current_fb = target_fb;
+    return MS_PAGEFLIP_PHYSICAL_COMPLETED;
+}
+
+static inline bool
+ms_pageflip_scanout_uses_fb(bool valid, uint32_t current_fb, uint32_t fb_id)
+{
+    return valid && fb_id && current_fb == fb_id;
+}
+
+#endif /* MODESETTING_PAGEFLIP_STATE_H */#endif /* MODESETTING_PAGEFLIP_STATE_H */

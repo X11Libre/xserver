@@ -34,6 +34,7 @@
 #include <xf86.h>
 #include <xf86Crtc.h>
 #include "driver.h"
+#include "pageflip_state.h"
 #include "drmmode_display.h"
 
 /**
@@ -152,7 +153,8 @@ ms_drm_entity_crtc_uses_fb(modesettingEntPtr entity, uint32_t fb_id)
         return FALSE;
 
     xorg_list_for_each_entry(scanout, &entity->current_scanout, list) {
-        if (scanout->valid && scanout->fb_id == fb_id)
+        if (ms_pageflip_scanout_uses_fb(scanout->valid, scanout->fb_id,
+                                        fb_id))
             return TRUE;
     }
 
@@ -606,8 +608,9 @@ ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id)
     struct ms_drm_pending_flip *physical;
 
     xorg_list_for_each_entry(physical, &entity->pending_flips, list) {
-        if (physical->stream_id == entity->drm_stream_id &&
-            physical->fb_id == fb_id)
+        if (ms_pageflip_pending_targets_fb(physical->stream_id,
+                                            physical->fb_id,
+                                            entity->drm_stream_id, fb_id))
             return TRUE;
     }
 
@@ -620,11 +623,22 @@ ms_drm_entity_complete_physical_flip(modesettingEntPtr entity, uint32_t seq)
 {
     struct ms_drm_pending_flip *physical;
 
+    uint32_t current_fb = 0;
+    enum ms_pageflip_physical_result result;
+
     physical = ms_drm_entity_find_pending_flip(entity, seq);
-    if (!physical || !physical->accepted)
+    if (!physical)
         return;
 
-    ms_drm_entity_set_current_fb(entity, physical->crtc_id, physical->fb_id);
+    result = ms_pageflip_physical_complete(physical->stream_id,
+                                           physical->seq,
+                                           physical->accepted,
+                                           entity->drm_stream_id, seq,
+                                           physical->fb_id, &current_fb);
+    if (result != MS_PAGEFLIP_PHYSICAL_COMPLETED)
+        return;
+
+    ms_drm_entity_set_current_fb(entity, physical->crtc_id, current_fb);
     xorg_list_del(&physical->list);
     free(physical);
     ms_drm_retire_fbs(entity);
