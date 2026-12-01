@@ -540,6 +540,9 @@ ms_do_pageflip(ScreenPtr screen,
         flip_status = queue_flip_on_crtc(screen, crtc, flipdata,
                                          ref_crtc, flags);
 
+        if (flip_status != QUEUE_FLIP_SUCCESS)
+            flipdata->aborted = TRUE;
+
         switch (flip_status) {
             case QUEUE_FLIP_ALLOC_FAILED:
                 xf86DrvMsg(scrn->scrnIndex, X_WARNING,
