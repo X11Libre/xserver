@@ -12,6 +12,7 @@
 #include <stddef.h>
 
 #include "../hw/xfree86/drivers/video/modesetting/pageflip_state.h"
+#include "../hw/xfree86/drivers/video/modesetting/pageflip_retirement.h"
 #include "tests-common.h"
 
 static void
@@ -199,6 +200,190 @@ test_current_scanout_blocks_fb_retirement(void)
     assert(!ms_pageflip_scanout_uses_fb(false, 99, 99));
 }
 
+static void
+test_retirement_rejects_stale_stream_without_querying(void)
+{
+    const uint32_t crtcs[] = { 10, 11 };
+    const uint32_t planes[] = { 20, 21 };
+    struct fake_drm_queries {
+        unsigned int crtc_queries;
+        unsigned int plane_queries;
+    } queries = { 0 };
+    const struct ms_pageflip_retirement_ops ops = { 0 };
+
+    assert(ms_pageflip_fb_retirement_check(
+               false, false, false, 77, crtcs, 2, planes, 2, &ops,
+               &queries) == MS_PAGEFLIP_RETIREMENT_STREAM_MISMATCH);
+    assert(queries.crtc_queries == 0);
+    assert(queries.plane_queries == 0);
+}
+
+struct fake_drm_queries {
+    uint32_t fb_id;
+    uint32_t active_crtc;
+    uint32_t active_plane;
+    uint32_t failed_crtc;
+    uint32_t failed_plane;
+    unsigned int crtc_queries;
+    unsigned int plane_queries;
+};
+
+static bool
+fake_get_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
+{
+    struct fake_drm_queries *queries = data;
+
+    queries->crtc_queries++;
+    if (crtc_id == queries->failed_crtc) {
+        return false;
+    }
+
+    *fb_id = crtc_id == queries->active_crtc ? queries->fb_id : 0;
+    return true;
+}
+
+static bool
+fake_get_plane_fb(void *data, uint32_t plane_id, uint32_t *fb_id)
+{
+    struct fake_drm_queries *queries = data;
+
+    queries->plane_queries++;
+    if (plane_id == queries->failed_plane) {
+        return false;
+    }
+
+    *fb_id = plane_id == queries->active_plane ? queries->fb_id : 0;
+    return true;
+}
+
+static const struct ms_pageflip_retirement_ops fake_retirement_ops = {
+    .get_crtc_fb = fake_get_crtc_fb,
+    .get_plane_fb = fake_get_plane_fb,
+};
+
+static struct fake_drm_queries
+fake_queries_init(void)
+{
+    return (struct fake_drm_queries) {
+        .fb_id = 77,
+        .active_crtc = UINT32_MAX,
+        .active_plane = UINT32_MAX,
+        .failed_crtc = UINT32_MAX,
+        .failed_plane = UINT32_MAX,
+    };
+}
+
+static void
+test_retirement_waits_for_current_scanout(void)
+{
+    struct fake_drm_queries queries = fake_queries_init();
+
+    assert(ms_pageflip_fb_retirement_check(
+               true, true, false, 77, NULL, 0, NULL, 0,
+               &fake_retirement_ops, &queries) ==
+           MS_PAGEFLIP_RETIREMENT_IN_USE);
+    assert(queries.crtc_queries == 0);
+}
+
+static void
+test_retirement_waits_for_pending_pageflip_target(void)
+{
+    struct fake_drm_queries queries = fake_queries_init();
+
+    assert(ms_pageflip_fb_retirement_check(
+               true, false, true, 77, NULL, 0, NULL, 0,
+               &fake_retirement_ops, &queries) ==
+           MS_PAGEFLIP_RETIREMENT_IN_USE);
+    assert(queries.crtc_queries == 0);
+}
+
+static void
+test_retirement_waits_for_crtc_query_failure(void)
+{
+    const uint32_t crtcs[] = { 10, 11 };
+    struct fake_drm_queries queries = fake_queries_init();
+
+    queries.failed_crtc = 11;
+    assert(ms_pageflip_fb_retirement_check(
+               true, false, false, 77, crtcs, 2, NULL, 0,
+               &fake_retirement_ops, &queries) ==
+           MS_PAGEFLIP_RETIREMENT_QUERY_FAILED);
+    assert(queries.crtc_queries == 2);
+    assert(queries.plane_queries == 0);
+}
+
+static void
+test_retirement_waits_for_active_crtc(void)
+{
+    const uint32_t crtcs[] = { 10, 11 };
+    struct fake_drm_queries queries = fake_queries_init();
+
+    queries.active_crtc = 11;
+    assert(ms_pageflip_fb_retirement_check(
+               true, false, false, 77, crtcs, 2, NULL, 0,
+               &fake_retirement_ops, &queries) ==
+           MS_PAGEFLIP_RETIREMENT_IN_USE);
+    assert(queries.crtc_queries == 2);
+}
+
+static void
+test_retirement_waits_for_plane_query_failure(void)
+{
+    const uint32_t crtcs[] = { 10 };
+    const uint32_t planes[] = { 20, 21 };
+    struct fake_drm_queries queries = fake_queries_init();
+
+    queries.failed_plane = 21;
+    assert(ms_pageflip_fb_retirement_check(
+               true, false, false, 77, crtcs, 1, planes, 2,
+               &fake_retirement_ops, &queries) ==
+           MS_PAGEFLIP_RETIREMENT_QUERY_FAILED);
+    assert(queries.crtc_queries == 1);
+    assert(queries.plane_queries == 2);
+}
+
+static void
+test_retirement_waits_for_active_plane(void)
+{
+    const uint32_t crtcs[] = { 10 };
+    const uint32_t planes[] = { 20, 21 };
+    struct fake_drm_queries queries = fake_queries_init();
+
+    queries.active_plane = 21;
+    assert(ms_pageflip_fb_retirement_check(
+               true, false, false, 77, crtcs, 1, planes, 2,
+               &fake_retirement_ops, &queries) ==
+           MS_PAGEFLIP_RETIREMENT_IN_USE);
+    assert(queries.crtc_queries == 1);
+    assert(queries.plane_queries == 2);
+}
+
+static void
+test_retirement_allows_unreferenced_fb_after_all_queries(void)
+{
+    const uint32_t crtcs[] = { 10, 11 };
+    const uint32_t planes[] = { 20, 21 };
+    struct fake_drm_queries queries = fake_queries_init();
+
+    assert(ms_pageflip_fb_retirement_check(
+               true, false, false, 77, crtcs, 2, planes, 2,
+               &fake_retirement_ops, &queries) ==
+           MS_PAGEFLIP_RETIREMENT_READY);
+    assert(queries.crtc_queries == 2);
+    assert(queries.plane_queries == 2);
+}
+
+static void
+test_retirement_rejects_zero_fb(void)
+{
+    struct fake_drm_queries queries = fake_queries_init();
+
+    assert(ms_pageflip_fb_retirement_check(
+               true, false, false, 0, NULL, 0, NULL, 0,
+               &fake_retirement_ops, &queries) ==
+           MS_PAGEFLIP_RETIREMENT_NO_FB);
+}
+
 const testfunc_t *
 modesetting_pageflip_state_test(void)
 {
@@ -217,6 +402,15 @@ modesetting_pageflip_state_test(void)
         test_late_event_uses_observed_scanout_after_newer_modeset,
         test_event_query_failure_does_not_guess_scanout,
         test_current_scanout_blocks_fb_retirement,
+        test_retirement_rejects_stale_stream_without_querying,
+        test_retirement_waits_for_current_scanout,
+        test_retirement_waits_for_pending_pageflip_target,
+        test_retirement_waits_for_crtc_query_failure,
+        test_retirement_waits_for_active_crtc,
+        test_retirement_waits_for_plane_query_failure,
+        test_retirement_waits_for_active_plane,
+        test_retirement_allows_unreferenced_fb_after_all_queries,
+        test_retirement_rejects_zero_fb,
         NULL,
     };
 
