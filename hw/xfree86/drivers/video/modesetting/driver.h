@@ -218,6 +218,8 @@ modesettingEntPtr ms_ent_priv(ScrnInfoPtr scrn);
 void ms_drm_entity_register(modesettingEntPtr entity);
 void ms_drm_entity_fd_open(modesettingEntPtr entity, int fd);
 void ms_drm_entity_fd_closed(modesettingEntPtr entity);
+/* Drop entity-owned FB retirement records after the final DRM fd closes. */
+void ms_drm_forget_retired_fbs(modesettingEntPtr entity);
 /**
  * ms_drm_entity_fd_detached - detach the entity's duplicate DRM descriptor
  * @entity: modesetting entity whose duplicate descriptor was closed
