@@ -197,7 +197,6 @@ void
 ms_drm_entity_refresh_scanout(modesettingEntPtr entity)
 {
     drmModeResPtr resources;
-    struct ms_drm_current_scanout *scanout;
     int i;
 
     if (entity->fd_ref <= 0) {
