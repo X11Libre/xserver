@@ -1140,6 +1140,7 @@ drmmode_crtc_flip(xf86CrtcPtr crtc, uint32_t fb_id, int x, int y,
             return ret;
         }
 
+        ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
         drmmode_crtc->src_x = x;
         drmmode_crtc->src_y = y;
     }
@@ -1489,12 +1490,18 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
     if (ms->atomic_modeset) {
         if (mode != DPMSModeOn && !ms->pending_modeset &&
             drmmode_crtc_disable(crtc) == 0) {
-            ms_drm_retire_fbs(ms_ent_priv(crtc->scrn));
+            modesettingEntPtr entity = ms_ent_priv(crtc->scrn);
+
+            ms_drm_entity_refresh_scanout(entity);
+            ms_drm_retire_fbs(entity);
         }
     } else if (crtc->enabled == FALSE &&
                drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
                               0, 0, 0, NULL, 0, NULL) == 0) {
-        ms_drm_retire_fbs(ms_ent_priv(crtc->scrn));
+        modesettingEntPtr entity = ms_ent_priv(crtc->scrn);
+
+        ms_drm_entity_refresh_scanout(entity);
+        ms_drm_retire_fbs(entity);
     }
 }
 
@@ -4453,10 +4460,10 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
 
         /* Skip disabled CRTCs */
         if (!crtc->enabled) {
-            if (set_hw) {
+            if (set_hw &&
                 drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
-                               0, 0, 0, NULL, 0, NULL);
-            }
+                               0, 0, 0, NULL, 0, NULL) == 0)
+                ms_drm_entity_refresh_scanout(ms_ent_priv(pScrn));
             continue;
         }
 
