@@ -3946,9 +3946,7 @@ XkbAssembleNames(ClientPtr client, XkbDescPtr xkb, xkbGetNamesReply rep, char *b
             }
         }
         if ((which & XkbRGNamesMask) && (rep.nRadioGroups > 0)) {
-            register CARD32 *atm = (CARD32 *) desc;
-
-            for (i = 0; i < rep.nRadioGroups; i++, atm++) {
+            for (i = 0; i < rep.nRadioGroups; i++) {
                 _ADD_CARD32(xkb->names->radio_groups[i]);
             }
         }
