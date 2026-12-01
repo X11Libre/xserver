@@ -249,6 +249,11 @@ queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc,
     /* take a reference on flipdata for use in flip */
     flipdata->flip_count++;
 
+    if (!ms_drm_queue_prepare_pageflip(crtc, seq, ms->drmmode.fb_id)) {
+        ms_drm_abort_seq(scrn, seq);
+        return QUEUE_FLIP_QUEUE_ALLOC_FAILED;
+    }
+
     if (do_queue_flip_on_crtc(screen, crtc, flags, seq, ms->drmmode.fb_id,
                               crtc->x, crtc->y))
         return QUEUE_FLIP_DRM_FLUSH_FAILED;

@@ -92,7 +92,10 @@ typedef struct
     uint64_t event_epoch; /* advanced when the last Screen detaches */
     unsigned int assigned_crtcs;
     drmEventContext event_context;
+    struct xorg_list pending_flips;
 } modesettingEntRec, *modesettingEntPtr;
+
+struct ms_drm_pending_flip;
 
 typedef void (*ms_drm_handler_proc)(uint64_t frame,
                                     uint64_t usec,
@@ -113,6 +116,7 @@ struct ms_drm_queue {
     ScrnInfoPtr scrn;
     modesettingEntPtr entity;
     uint64_t event_epoch; /* epoch captured when this event was queued */
+    struct ms_drm_pending_flip *physical;
     ms_drm_handler_proc handler;
     ms_drm_abort_proc abort;
     Bool kernel_queued;
@@ -214,6 +218,9 @@ uint32_t ms_drm_queue_alloc(xf86CrtcPtr crtc,
                             ms_drm_handler_proc handler,
                             ms_drm_abort_proc abort);
 void ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq);
+Bool ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
+                                   uint32_t fb_id);
+Bool ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id);
 
 typedef enum ms_queue_flag {
     MS_QUEUE_ABSOLUTE = 0,
