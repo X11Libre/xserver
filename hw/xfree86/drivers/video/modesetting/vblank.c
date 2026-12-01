@@ -46,6 +46,15 @@
  * regen time, even though we don't close the drm fd and have no way
  * to actually drain the kernel events.
  */
+struct ms_drm_pending_flip {
+    struct xorg_list list;
+    uint32_t seq;
+    uint32_t crtc_id;
+    uint32_t fb_id;
+    uint64_t event_epoch;
+    bool accepted;
+};
+
 static struct xorg_list ms_drm_queue;
 static Bool ms_drm_queue_initialized;
 static x_server_generation_t ms_drm_queue_generation;
@@ -68,6 +77,11 @@ ms_drm_queue_init(void)
             if (q->kernel_queued)
                 continue;
 
+            if (q->physical) {
+                xorg_list_del(&q->physical->list);
+                free(q->physical);
+                q->physical = NULL;
+            }
             xorg_list_del(&q->list);
             free(q);
         }
@@ -326,6 +340,48 @@ ms_drm_set_seq_queued(modesettingEntPtr entity, uint32_t seq, uint64_t msc)
 }
 
 /*
+ * Prepare the entity-owned physical record before asking KMS to accept a
+ * pageflip. This makes allocation failure synchronous and leaves no accepted
+ * submission without a stable completion identity.
+ */
+Bool
+ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq, uint32_t fb_id)
+{
+    modesettingEntPtr entity = ms_ent_priv(crtc->scrn);
+    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+    struct ms_drm_pending_flip *physical;
+    struct ms_drm_queue *q;
+
+    if (!drmmode_crtc->mode_crtc) {
+        return FALSE;
+    }
+
+    xorg_list_for_each_entry(q, &ms_drm_queue, list) {
+        if (q->seq == seq && q->entity == entity &&
+            q->event_epoch == entity->event_epoch) {
+            if (q->physical) {
+                return FALSE;
+            }
+
+            physical = calloc(1, sizeof(*physical));
+            if (!physical) {
+                return FALSE;
+            }
+
+            physical->seq = seq;
+            physical->crtc_id = drmmode_crtc->mode_crtc->crtc_id;
+            physical->fb_id = fb_id;
+            physical->event_epoch = entity->event_epoch;
+            q->physical = physical;
+            xorg_list_append(&physical->list, &entity->pending_flips);
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+/*
  * Mark a successfully submitted KMS pageflip as kernel-owned. Unlike vblank
  * requests, pageflip submissions do not pass through ms_drm_set_seq_queued().
  */
@@ -339,9 +395,41 @@ ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq)
         if (q->seq == seq && q->entity == entity &&
             q->event_epoch == entity->event_epoch) {
             q->kernel_queued = TRUE;
+            if (q->physical) {
+                q->physical->accepted = TRUE;
+            }
             return;
         }
     }
+}
+
+/**
+ * Check whether an accepted KMS submission still targets an FB.
+ */
+Bool
+ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id)
+{
+    struct ms_drm_pending_flip *physical;
+
+    xorg_list_for_each_entry(physical, &entity->pending_flips, list) {
+        if (physical->accepted && physical->fb_id == fb_id) {
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+static void
+ms_drm_queue_complete_physical_flip(struct ms_drm_queue *q)
+{
+    if (!q->physical) {
+        return;
+    }
+
+    xorg_list_del(&q->physical->list);
+    free(q->physical);
+    q->physical = NULL;
 }
 
 static Bool
@@ -582,6 +670,11 @@ ms_drm_abort_one(struct ms_drm_queue *q)
         q->aborted = TRUE;
     } else {
         xorg_list_del(&q->list);
+        if (q->physical) {
+            xorg_list_del(&q->physical->list);
+            free(q->physical);
+            q->physical = NULL;
+        }
         q->abort(q->data);
         free(q);
     }
@@ -659,6 +752,7 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
     /* Handle the seq for this event first in order to get the CRTC */
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
         if (q->seq == seq && q->entity->fd == fd) {
+            ms_drm_queue_complete_physical_flip(q);
             if (q->event_epoch != q->entity->event_epoch) {
                 xorg_list_del(&q->list);
                 free(q);
