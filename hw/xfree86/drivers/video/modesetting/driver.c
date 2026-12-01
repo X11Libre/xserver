@@ -1126,8 +1126,9 @@ FreeScreen(ScrnInfoPtr pScrn)
     if (ms->fd > 0) {
         modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
 
-        if (ms_ent->fd_ref > 0)
+        if (ms_ent->fd_ref > 0) {
             ms_ent->fd_ref--;
+        }
         if (!ms_ent->fd_ref) {
             switch (ms_ent->fd_owner) {
             case MS_DRM_FD_CLOSE_HW:
@@ -1291,7 +1292,6 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
         return TRUE;
     }
 
-    ms->fd = -1;
     ms->fd = get_passed_fd();
     if (ms->fd >= 0) {
         ms_ent->fd = ms->fd;
@@ -2068,6 +2068,7 @@ static Bool
 SetMaster(ScrnInfoPtr pScrn)
 {
     modesettingPtr ms = modesettingPTR(pScrn);
+    modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
     int ret;
 
 #ifdef XF86_PDEV_SERVER_FD
@@ -2076,8 +2077,9 @@ SetMaster(ScrnInfoPtr pScrn)
         return TRUE;
 #endif
 
-    if (ms_ent_priv(pScrn)->fd_owner == MS_DRM_FD_PASSED)
+    if (ms_ent->fd_owner == MS_DRM_FD_PASSED) {
         return TRUE;
+    }
 
     ret = drmSetMaster(ms->fd);
     if (ret)
@@ -2389,6 +2391,7 @@ static void
 LeaveVT(ScrnInfoPtr pScrn)
 {
     modesettingPtr ms = modesettingPTR(pScrn);
+    modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
 
     xf86_hide_cursors(pScrn);
 
@@ -2400,8 +2403,9 @@ LeaveVT(ScrnInfoPtr pScrn)
         return;
 #endif
 
-    if (ms_ent_priv(pScrn)->fd_owner != MS_DRM_FD_PASSED)
+    if (ms_ent->fd_owner != MS_DRM_FD_PASSED) {
         drmDropMaster(ms->fd);
+    }
 }
 
 /*
