@@ -2163,9 +2163,18 @@ drmmode_hide_cursor(xf86CrtcPtr crtc)
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmmode_ptr drmmode = drmmode_crtc->drmmode;
 
+    if (!drmmode_crtc->cursor_up)
+        return;
+
+    if (drmModeSetCursor(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id, 0,
+                         drmmode_crtc->cursor_width,
+                         drmmode_crtc->cursor_height) != 0) {
+        xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
+                   "Failed to disable hardware cursor: %s\n", strerror(errno));
+        return;
+    }
+
     drmmode_crtc->cursor_up = FALSE;
-    drmModeSetCursor(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id, 0,
-                     drmmode_crtc->cursor_width, drmmode_crtc->cursor_height);
 }
 
 static Bool
@@ -5043,6 +5052,14 @@ drmmode_free_bos(ScrnInfoPtr pScrn, drmmode_ptr drmmode)
     for (i = 0; i < xf86_config->num_crtc; i++) {
         xf86CrtcPtr crtc = xf86_config->crtc[i];
         drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+        if (drmmode_crtc->cursor_up) {
+            drmmode_hide_cursor(crtc);
+            if (drmmode_crtc->cursor_up) {
+                xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+                           "Hardware cursor could not be disabled before BO teardown\n");
+            }
+        }
 
         gbm_bo_destroy(drmmode_crtc->cursor.bo);
         drmmode_destroy_tearfree_shadow(crtc);
