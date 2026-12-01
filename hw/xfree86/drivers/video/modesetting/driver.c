@@ -472,6 +472,7 @@ ms_setup_entity(ScrnInfoPtr scrn, int entity_num)
         ms_ent = pPriv->ptr;
         ms_ent->event_epoch = 1;
         xorg_list_init(&ms_ent->pending_flips);
+        xorg_list_init(&ms_ent->retired_fbs);
     }
 }
 

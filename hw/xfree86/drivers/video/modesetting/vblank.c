@@ -404,6 +404,9 @@ ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq)
             q->kernel_queued = TRUE;
             if (q->physical) {
                 q->physical->accepted = TRUE;
+                if (q->physical->retire_old_fb) {
+                    ms_drm_retire_fb(entity, q->physical->old_fb_id);
+                }
             }
             return;
         }
@@ -434,9 +437,12 @@ ms_drm_queue_complete_physical_flip(struct ms_drm_queue *q)
         return;
     }
 
+    modesettingEntPtr entity = q->entity;
+
     xorg_list_del(&q->physical->list);
     free(q->physical);
     q->physical = NULL;
+    ms_drm_retire_fbs(entity);
 }
 
 static Bool
@@ -913,6 +919,7 @@ ms_vblank_screen_init(ScreenPtr screen)
     } else
         ms_ent->fd_wakeup_ref++;
 
+    ms_drm_retire_fbs(ms_ent);
     return TRUE;
 }
 
