@@ -96,12 +96,12 @@ static void ms_drm_entity_invalidate_scanout(modesettingEntPtr entity);
 void
 ms_drm_entity_fd_open(modesettingEntPtr entity, int fd)
 {
-    if (!entity->drm_stream_id) {
-        entity->drm_stream_id = 1;
-    } else if (entity->drm_stream_fd >= 0 &&
-               entity->drm_stream_fd != fd) {
-        entity->drm_stream_id =
-            ms_pageflip_next_stream_id(entity->drm_stream_id);
+    struct ms_pageflip_stream_open_result stream;
+
+    stream = ms_pageflip_stream_after_fd_open(entity->drm_stream_id,
+                                              entity->drm_stream_fd, fd);
+    entity->drm_stream_id = stream.stream_id;
+    if (stream.changed) {
         ms_drm_entity_invalidate_scanout(entity);
     }
 

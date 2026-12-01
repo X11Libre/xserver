@@ -478,6 +478,36 @@ test_real_stream_close_rejects_old_pending_event(void)
                                       reopened_stream_id, 42));
 }
 
+static void
+test_passed_fd_reddup_keeps_stream_id_on_reopen(void)
+{
+    struct ms_pageflip_stream_open_result stream;
+
+    stream = ms_pageflip_stream_after_fd_open(9, -1, 12);
+    assert(stream.stream_id == 9);
+    assert(!stream.changed);
+}
+
+static void
+test_replacing_live_fd_advances_stream_id(void)
+{
+    struct ms_pageflip_stream_open_result stream;
+
+    stream = ms_pageflip_stream_after_fd_open(9, 12, 13);
+    assert(stream.stream_id == 10);
+    assert(stream.changed);
+}
+
+static void
+test_first_fd_open_initializes_stream_id(void)
+{
+    struct ms_pageflip_stream_open_result stream;
+
+    stream = ms_pageflip_stream_after_fd_open(0, -1, 12);
+    assert(stream.stream_id == 1);
+    assert(!stream.changed);
+}
+
 const testfunc_t *
 modesetting_pageflip_state_test(void)
 {
@@ -510,6 +540,9 @@ modesetting_pageflip_state_test(void)
         test_old_stream_pending_fb_does_not_pin_reopened_stream,
         test_passed_fd_reddup_preserves_pending_event_identity,
         test_real_stream_close_rejects_old_pending_event,
+        test_passed_fd_reddup_keeps_stream_id_on_reopen,
+        test_replacing_live_fd_advances_stream_id,
+        test_first_fd_open_initializes_stream_id,
         NULL,
     };
 

@@ -28,6 +28,33 @@ ms_pageflip_stream_id_after_fd_close(uint64_t stream_id,
            ms_pageflip_next_stream_id(stream_id);
 }
 
+struct ms_pageflip_stream_open_result {
+    uint64_t stream_id;
+    bool changed;
+};
+
+static inline struct ms_pageflip_stream_open_result
+ms_pageflip_stream_after_fd_open(uint64_t stream_id, int old_fd, int new_fd)
+{
+    if (!stream_id) {
+        return (struct ms_pageflip_stream_open_result) {
+            .stream_id = 1,
+        };
+    }
+
+    if (old_fd >= 0 && old_fd != new_fd) {
+        return (struct ms_pageflip_stream_open_result) {
+            .stream_id = ms_pageflip_next_stream_id(stream_id),
+            .changed = true,
+        };
+    }
+
+    return (struct ms_pageflip_stream_open_result) {
+        .stream_id = stream_id,
+    };
+}
+
+
 static inline bool
 ms_pageflip_event_matches(uint64_t record_stream, uint32_t record_seq,
                           uint64_t stream, uint32_t seq)
