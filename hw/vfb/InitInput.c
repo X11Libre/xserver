@@ -27,9 +27,6 @@ from The Open Group.
 */
 
 #include <dix-config.h>
-#ifdef XSIXEL
-#include "hw/xsixel/xsixel.h"
-#endif
 
 #include <X11/X.h>
 #include <X11/Xproto.h>
@@ -147,20 +144,14 @@ InitInput(int argc, char *argv[])
     p = AddInputDevice(serverClient, vfbMouseProc, TRUE);
     k = AddInputDevice(serverClient, vfbKeybdProc, TRUE);
     xiclass = dixAddAtom(XI_MOUSE);
-    AssignTypeAndName(p, xiclass, VFB_SERVER_NAME " mouse");
+    AssignTypeAndName(p, xiclass, "Xvfb mouse");
     xiclass = dixAddAtom(XI_KEYBOARD);
-    AssignTypeAndName(k, xiclass, VFB_SERVER_NAME " keyboard");
+    AssignTypeAndName(k, xiclass, "Xvfb keyboard");
     (void) mieqInit();
-#ifdef XSIXEL
-    xsixelInput(k, p);
-#endif
 }
 
 void
 CloseInput(void)
 {
-#ifdef XSIXEL
-    xsixelClose();
-#endif
     mieqFini();
 }

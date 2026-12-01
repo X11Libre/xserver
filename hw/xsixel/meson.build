@@ -1,10 +1,25 @@
 xsixel_server = executable(
     'Xsixel',
-    vfb_sources, 'sixel.c', 'present.c',
+    [
+        'InitInput.c',
+        'InitOutput.c',
+        'sixel.c',
+        'present.c',
+        '../../mi/miinitext.c',
+        '../stubs/ddxBeforeReset.c',
+    ],
     include_directories: inc,
     dependencies: [common_dep, dependency('libsixel'), dependency('ncursesw')],
-    c_args: ['-DXSIXEL', '-DVFB_SERVER_NAME="Xsixel"'],
-    link_with: [libxserver_miext_shadow, vfb_libs],
+    link_with: [
+        libxserver_miext_shadow,
+        libxserver_main,
+        libxserver_fb,
+        libxserver,
+        libxserver_xkeyboard_stubs,
+        libxserver_xi_stubs,
+        libxserver_glx,
+        libglxvnd,
+    ],
     install: true,
 )
 

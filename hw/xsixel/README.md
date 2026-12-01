@@ -19,14 +19,16 @@ sudo apt install util-linux xauth x11-utils xterm wmaker
 sudo apt install python3-xlib xauth libsixel-bin ffmpeg
 ```
 
-If the installed Present headers are older than 1.4, Meson downloads and verifies xorgproto 2024.1 on first setup.
+The installed `presentproto` headers must be version 1.4 or newer. If your
+distribution ships older headers, install xorgproto 2024.1 or newer first and
+put its pkg-config directory on `PKG_CONFIG_PATH`.
 
 ## Build
 
 From the root of the XLibre checkout, configure and compile Xsixel:
 
 ```sh
-meson setup build-xsixel --buildtype=release \
+meson setup build-xsixel --buildtype=release --wrap-mode=nofallback \
   -Dxsixel=true -Dxorg=false -Dxvfb=false -Dxnest=false \
   -Dglamor=false -Dglx=false -Ddri1=false -Ddri2=false -Ddri3=false -Ddrm=false
 ninja -C build-xsixel hw/xsixel/Xsixel
