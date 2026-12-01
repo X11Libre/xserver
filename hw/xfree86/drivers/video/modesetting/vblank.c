@@ -58,15 +58,22 @@ ms_drm_queue_init(void)
 {
     struct ms_drm_queue *q, *tmp;
 
-    if (ms_drm_queue_initialized &&
-        ms_drm_queue_generation == serverGeneration)
-        return;
-
     if (ms_drm_queue_initialized) {
+        if (ms_drm_queue_generation == serverGeneration)
+            return;
+
+        /* Keep kernel-accepted events discoverable across server generations.
+         * Their logical callbacks have already been aborted by Screen close. */
         xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
+            if (q->kernel_queued)
+                continue;
+
             xorg_list_del(&q->list);
             free(q);
         }
+
+        ms_drm_queue_generation = serverGeneration;
+        return;
     }
 
     xorg_list_init(&ms_drm_queue);
@@ -569,6 +576,9 @@ ms_drm_abort_one(struct ms_drm_queue *q)
     /* Don't remove vblank events if they were queued in the kernel */
     if (q->kernel_queued) {
         q->abort(q->data);
+        q->data = NULL;
+        q->handler = NULL;
+        q->abort = NULL;
         q->aborted = TRUE;
     } else {
         xorg_list_del(&q->list);
