@@ -101,8 +101,6 @@ typedef struct
     struct xorg_list retired_fbs;
 } modesettingEntRec, *modesettingEntPtr;
 
-struct ms_drm_pending_flip;
-
 typedef void (*ms_drm_handler_proc)(uint64_t frame,
                                     uint64_t usec,
                                     void *data);
