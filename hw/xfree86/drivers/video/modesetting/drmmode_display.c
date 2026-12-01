@@ -158,6 +158,22 @@ ms_drm_retire_fbs(modesettingEntPtr entity)
     drmModeFreeResources(resources);
 }
 
+/*
+ * The final DRM fd close releases every framebuffer registration owned by
+ * that file. Forget the userspace retirement bookkeeping without issuing
+ * DRM ioctls against a descriptor that has already been closed.
+ */
+void
+ms_drm_forget_retired_fbs(modesettingEntPtr entity)
+{
+    struct ms_drm_retired_fb *retired, *tmp;
+
+    xorg_list_for_each_entry_safe(retired, tmp, &entity->retired_fbs, list) {
+        xorg_list_del(&retired->list);
+        free(retired);
+    }
+}
+
 void
 ms_drm_retire_fb(modesettingEntPtr entity, uint32_t fb_id)
 {
