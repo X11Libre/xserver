@@ -366,6 +366,25 @@ xwl_window_realloc_pixmap(struct xwl_window *xwl_window)
     screen->DestroyPixmap(window_pixmap);
 }
 
+void
+xwl_window_ensure_server_pixmap(struct xwl_window *xwl_window)
+{
+    ScreenPtr screen;
+    PixmapPtr pixmap;
+
+    if (!xwl_window)
+        return;
+
+    screen = xwl_window->xwl_screen->screen;
+    pixmap = (*screen->GetWindowPixmap) (xwl_window->surface_window);
+
+    if (!xwl_is_client_pixmap(pixmap))
+        return;
+
+    pixmap = xwl_window_swap_pixmap(xwl_window, FALSE);
+    (*screen->DestroyPixmap) (pixmap);
+}
+
 static Bool
 xwl_window_handle_pixmap_sync(struct xwl_window *xwl_window,
                               PixmapPtr pixmap,
