@@ -90,6 +90,7 @@ typedef struct
     x_server_generation_t fd_wakeup_registered; /* server generation for which fd has been registered for wakeup handling */
     int fd_wakeup_ref;
     unsigned int assigned_crtcs;
+    drmEventContext event_context;
 } modesettingEntRec, *modesettingEntPtr;
 
 typedef void (*ms_drm_handler_proc)(uint64_t frame,
@@ -109,6 +110,7 @@ struct ms_drm_queue {
     uint64_t msc;
     void *data;
     ScrnInfoPtr scrn;
+    modesettingEntPtr entity;
     ms_drm_handler_proc handler;
     ms_drm_abort_proc abort;
     Bool kernel_queued;
@@ -131,8 +133,6 @@ typedef struct _modesettingRec {
     void *driver;
 
     drmmode_rec drmmode;
-
-    drmEventContext event_context;
 
     /**
      * Page flipping stuff.
@@ -226,7 +226,7 @@ void ms_drm_abort(ScrnInfoPtr scrn,
                   void *match_data);
 void ms_drm_abort_seq(ScrnInfoPtr scrn, uint32_t seq);
 
-Bool ms_drm_queue_is_empty(void);
+Bool ms_drm_queue_is_empty(modesettingEntPtr entity);
 
 Bool xf86_crtc_on(xf86CrtcPtr crtc);
 
