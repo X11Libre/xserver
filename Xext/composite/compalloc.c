@@ -554,6 +554,37 @@ compNewPixmap(WindowPtr pWin, int x, int y, int w, int h)
     pPixmap->screen_y = y;
 
     /*
+     * Nothing below writes the area outside the parent's visible region
+     * (e.g. off screen); clear it so a compositor never shows stale contents.
+     */
+    BoxRec box = { x, y, x + w, y + h };
+    RegionRec unseen;
+    RegionPtr pVisible = NotClippedByChildren(pParent);
+
+    RegionInit(&unseen, &box, 1);
+    RegionSubtract(&unseen, &unseen, pVisible);
+    RegionDestroy(pVisible);
+    if (RegionNotEmpty(&unseen)) {
+        GCPtr pGC = GetScratchGC(pWin->drawable.depth, pScreen);
+
+        if (pGC) {
+            ChangeGCVal val = { .val = 0 };
+            BoxPtr pBox = RegionRects(&unseen);
+
+            ChangeGC(NULL, pGC, GCForeground, &val);
+            ValidateGC(&pPixmap->drawable, pGC);
+            for (int i = 0; i < RegionNumRects(&unseen); i++, pBox++) {
+                xRectangle rect = { pBox->x1 - x, pBox->y1 - y,
+                                    pBox->x2 - pBox->x1, pBox->y2 - pBox->y1 };
+
+                (*pGC->ops->PolyFillRect) (&pPixmap->drawable, pGC, 1, &rect);
+            }
+            FreeScratchGC(pGC);
+        }
+    }
+    RegionUninit(&unseen);
+
+    /*
      * Copy bits from the parent into the new pixmap so that it will
      * have "reasonable" contents in case for background None areas.
      *
