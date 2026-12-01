@@ -377,7 +377,7 @@ ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
             physical->crtc_id = drmmode_crtc->mode_crtc->crtc_id;
             physical->old_fb_id = old_fb_id;
             physical->fb_id = fb_id;
-            physical->event_epoch = entity->event_epoch;
+            physical->event_epoch = q->event_epoch;
             physical->retire_old_fb = retire_old_fb;
             q->physical = physical;
             xorg_list_append(&physical->list, &entity->pending_flips);
