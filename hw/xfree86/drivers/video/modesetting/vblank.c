@@ -263,26 +263,28 @@ ms_drm_entity_cancel_pageflip(modesettingEntPtr entity, uint32_t seq)
 }
 
 
-/* The queue spans all screens in one server generation.  Reset it only
- * after every screen from the previous generation has been closed. */
+/* The logical queue is scoped to one server generation. Physical
+ * submissions live in the entity ledger and do not need queue records kept. */
 static void
 ms_drm_queue_init(void)
 {
     struct ms_drm_queue *q, *tmp;
 
     if (ms_drm_queue_initialized) {
-        if (ms_drm_queue_generation == serverGeneration)
+        if (ms_drm_queue_generation == serverGeneration) {
             return;
+        }
 
-        /* Keep kernel-accepted events discoverable across server generations.
-         * Their logical callbacks have already been aborted by Screen close. */
         xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
-            if (q->kernel_queued)
-                continue;
-
-            ms_drm_entity_cancel_pageflip(q->entity, q->seq);
-            xorg_list_del(&q->list);
-            free(q);
+            if (q->kernel_queued) {
+                if (!q->aborted) {
+                    ms_drm_abort_one(q);
+                }
+                xorg_list_del(&q->list);
+                free(q);
+            } else {
+                ms_drm_abort_one(q);
+            }
         }
 
         ms_drm_queue_generation = serverGeneration;
