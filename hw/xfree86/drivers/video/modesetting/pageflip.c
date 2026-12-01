@@ -97,8 +97,15 @@ struct ms_flipdata {
     void *event;
     ms_pageflip_handler_proc event_handler;
     ms_pageflip_abort_proc abort_handler;
-    /* number of CRTC events referencing this */
-    int flip_count;
+    /* Object references: one local reference plus one per queued CRTC. */
+    int ref_count;
+    /* Outstanding logical CRTC callbacks, independent of object lifetime. */
+    int pending_flips;
+    bool submission_done;
+    bool any_submitted;
+    bool aborted;
+    bool reference_event_received;
+    bool callback_done;
     uint64_t fe_msc;
     uint64_t fe_usec;
     uint32_t old_fb_id;
@@ -117,10 +124,15 @@ struct ms_crtc_pageflip {
     uint32_t tearfree_seq;
 };
 
+static void
+ms_flipdata_put(struct ms_flipdata *flipdata)
+{
+    if (--flipdata->ref_count == 0)
+        free(flipdata);
+}
+
 /**
- * Free an ms_crtc_pageflip.
- *
- * Drops the reference count on the flipdata.
+ * Free an ms_crtc_pageflip and drop its flipdata reference.
  */
 static void
 ms_pageflip_free(struct ms_crtc_pageflip *flip)
@@ -128,55 +140,66 @@ ms_pageflip_free(struct ms_crtc_pageflip *flip)
     struct ms_flipdata *flipdata = flip->flipdata;
 
     free(flip);
-    if (--flipdata->flip_count > 0)
+    ms_flipdata_put(flipdata);
+}
+
+/*
+ * Complete the logical event only after submission has finished and every
+ * per-CRTC callback has either completed or been aborted.
+ */
+static void
+ms_pageflip_maybe_finish(struct ms_flipdata *flipdata)
+{
+    modesettingPtr ms;
+
+    if (!flipdata->submission_done || flipdata->pending_flips ||
+        !flipdata->any_submitted || flipdata->callback_done) {
         return;
-    free(flipdata);
+    }
+
+    flipdata->callback_done = TRUE;
+    ms = modesettingPTR(xf86ScreenToScrn(flipdata->screen));
+
+    if (flipdata->aborted || !flipdata->reference_event_received) {
+        flipdata->abort_handler(ms, flipdata->event);
+    } else {
+        flipdata->event_handler(ms, flipdata->fe_msc,
+                                flipdata->fe_usec, flipdata->event);
+    }
 }
 
 /**
- * Callback for the DRM event queue when a single flip has completed
- *
- * Once the flip has been completed on all pipes, notify the
- * extension code telling it when that happened
+ * Callback for the DRM event queue when a single flip has completed.
  */
 static void
 ms_pageflip_handler(uint64_t msc, uint64_t ust, void *data)
 {
     struct ms_crtc_pageflip *flip = data;
     struct ms_flipdata *flipdata = flip->flipdata;
-    ScreenPtr screen = flipdata->screen;
-    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
-    modesettingPtr ms = modesettingPTR(scrn);
 
     if (flip->on_reference_crtc) {
         flipdata->fe_msc = msc;
         flipdata->fe_usec = ust;
+        flipdata->reference_event_received = TRUE;
     }
 
-    if (flipdata->flip_count == 1) {
-        flipdata->event_handler(ms, flipdata->fe_msc,
-                                flipdata->fe_usec,
-                                flipdata->event);
-
-    }
+    flipdata->pending_flips--;
+    ms_pageflip_maybe_finish(flipdata);
     ms_pageflip_free(flip);
 }
 
 /*
- * Callback for the DRM queue abort code.  A flip has been aborted.
+ * Callback for the DRM queue abort code. A flip has been aborted.
  */
 static void
 ms_pageflip_abort(void *data)
 {
     struct ms_crtc_pageflip *flip = data;
     struct ms_flipdata *flipdata = flip->flipdata;
-    ScreenPtr screen = flipdata->screen;
-    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
-    modesettingPtr ms = modesettingPTR(scrn);
 
-    if (flipdata->flip_count == 1)
-        flipdata->abort_handler(ms, flipdata->event);
-
+    flipdata->aborted = TRUE;
+    flipdata->pending_flips--;
+    ms_pageflip_maybe_finish(flipdata);
     ms_pageflip_free(flip);
 }
 
@@ -251,15 +274,16 @@ queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc,
         return QUEUE_FLIP_QUEUE_ALLOC_FAILED;
     }
 
-    /* take a reference on flipdata for use in flip */
-    flipdata->flip_count++;
+    /* Keep flipdata alive until this CRTC's callback is resolved. */
+    flipdata->ref_count++;
+    flipdata->pending_flips++;
 
     if (do_queue_flip_on_crtc(screen, crtc, flags, seq,
                               flipdata->old_fb_id, ms->drmmode.fb_id, TRUE,
                               crtc->x, crtc->y))
         return QUEUE_FLIP_DRM_FLUSH_FAILED;
 
-    /* The page flip succeeded. */
+    flipdata->any_submitted = TRUE;
     return QUEUE_FLIP_SUCCESS;
 }
 
@@ -383,7 +407,10 @@ ms_tearfree_dri_flip(modesettingPtr ms, xf86CrtcPtr crtc, void *event,
     flip->tearfree_seq = trf->flip_seq;
     flipdata->screen = xf86ScrnToScreen(crtc->scrn);
     flipdata->event = event;
-    flipdata->flip_count = 1;
+    flipdata->ref_count = 1;
+    flipdata->pending_flips = 1;
+    flipdata->submission_done = TRUE;
+    flipdata->any_submitted = TRUE;
     flipdata->event_handler = pageflip_handler;
     flipdata->abort_handler = pageflip_abort;
 
@@ -456,7 +483,7 @@ ms_do_pageflip(ScreenPtr screen,
      * its reference which would cause this to be
      * freed when we still required it.
      */
-    flipdata->flip_count++;
+    flipdata->ref_count++;
 
     /* Create a new handle for the back buffer */
     flipdata->old_fb_id = ms->drmmode.fb_id;
@@ -533,42 +560,47 @@ ms_do_pageflip(ScreenPtr screen,
     }
 
     gbm_bo_destroy(new_front_bo);
+    new_front_bo = NULL;
+    flipdata->submission_done = TRUE;
 
-    /*
-     * Do we have more than our local reference,
-     * if so and no errors, then drop our local
-     * reference and return now.
-     */
-    if (flipdata->flip_count > 1) {
-        flipdata->flip_count--;
+    if (flipdata->any_submitted) {
+        ms_pageflip_maybe_finish(flipdata);
+        ms_flipdata_put(flipdata);
         return TRUE;
     }
 
 error_undo:
+    flipdata->submission_done = TRUE;
 
-    /*
-     * Have we just got the local reference?
-     * free the framebuffer if so since nobody successfully
-     * submitted anything
-     */
-    if (flipdata->flip_count == 1) {
-        drmModeRmFB(ms->fd, ms->drmmode.fb_id);
-        ms->drmmode.fb_id = flipdata->old_fb_id;
-    }
-
-error_out:
-    gbm_bo_destroy(new_front_bo);
-    /* if only the local reference - free the structure,
-     * else drop the local reference and return */
-    if (flipdata->flip_count == 1) {
-        free(flipdata);
-    } else {
-        flipdata->flip_count--;
+    if (flipdata->any_submitted) {
+        ms_pageflip_maybe_finish(flipdata);
+        ms_flipdata_put(flipdata);
+        gbm_bo_destroy(new_front_bo);
         return FALSE;
     }
 
+    /* No CRTC accepted the new FB, so restore the old front buffer. */
+    if (flipdata->pending_flips == 0) {
+        if (ms->drmmode.fb_id != flipdata->old_fb_id) {
+            ms_drm_retire_fb(ms_ent_priv(scrn), ms->drmmode.fb_id);
+            ms->drmmode.fb_id = flipdata->old_fb_id;
+        }
+        ms_flipdata_put(flipdata);
+        gbm_bo_destroy(new_front_bo);
+        goto error_free_event;
+    }
+
+    /* Keep resources if an unsubmitted queue entry unexpectedly remains. */
+    flipdata->aborted = TRUE;
+    ms_pageflip_maybe_finish(flipdata);
+    ms_flipdata_put(flipdata);
+    gbm_bo_destroy(new_front_bo);
+    return FALSE;
+
+error_out:
+    gbm_bo_destroy(new_front_bo);
+    ms_flipdata_put(flipdata);
 error_free_event:
-    /* Free the event since the caller has no way to know it's safe to free */
     free(event);
     return FALSE;
 }
