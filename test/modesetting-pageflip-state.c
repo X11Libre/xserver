@@ -200,24 +200,6 @@ test_current_scanout_blocks_fb_retirement(void)
     assert(!ms_pageflip_scanout_uses_fb(false, 99, 99));
 }
 
-static void
-test_retirement_rejects_stale_stream_without_querying(void)
-{
-    const uint32_t crtcs[] = { 10, 11 };
-    const uint32_t planes[] = { 20, 21 };
-    struct fake_drm_queries {
-        unsigned int crtc_queries;
-        unsigned int plane_queries;
-    } queries = { 0 };
-    const struct ms_pageflip_retirement_ops ops = { 0 };
-
-    assert(ms_pageflip_fb_retirement_check(
-               false, false, false, 77, crtcs, 2, planes, 2, &ops,
-               &queries) == MS_PAGEFLIP_RETIREMENT_STREAM_MISMATCH);
-    assert(queries.crtc_queries == 0);
-    assert(queries.plane_queries == 0);
-}
-
 struct fake_drm_queries {
     uint32_t fb_id;
     uint32_t active_crtc;
@@ -260,6 +242,21 @@ static const struct ms_pageflip_retirement_ops fake_retirement_ops = {
     .get_crtc_fb = fake_get_crtc_fb,
     .get_plane_fb = fake_get_plane_fb,
 };
+
+static void
+test_retirement_rejects_stale_stream_without_querying(void)
+{
+    const uint32_t crtcs[] = { 10, 11 };
+    const uint32_t planes[] = { 20, 21 };
+    struct fake_drm_queries queries = fake_queries_init();
+
+    assert(ms_pageflip_fb_retirement_check(
+               false, false, false, 77, crtcs, 2, planes, 2,
+               &fake_retirement_ops, &queries) ==
+           MS_PAGEFLIP_RETIREMENT_STREAM_MISMATCH);
+    assert(queries.crtc_queries == 0);
+    assert(queries.plane_queries == 0);
+}
 
 static struct fake_drm_queries
 fake_queries_init(void)
