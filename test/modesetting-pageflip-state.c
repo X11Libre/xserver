@@ -123,59 +123,104 @@ test_pending_target_is_protected_before_plane_latch(void)
                                           target_fb));
 }
 
+struct fake_physical_crtc_query {
+    bool succeeds;
+    uint32_t fb_id;
+    uint32_t crtc_id;
+    unsigned int calls;
+};
+
+static bool
+fake_get_physical_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
+{
+    struct fake_physical_crtc_query *query = data;
+
+    query->calls++;
+    query->crtc_id = crtc_id;
+    if (!query->succeeds) {
+        return false;
+    }
+
+    *fb_id = query->fb_id;
+    return true;
+}
+
 static void
 test_late_physical_event_completes_after_logical_abort(void)
 {
+    struct fake_physical_crtc_query query = {
+        .succeeds = true,
+        .fb_id = 99,
+    };
     uint32_t current_fb = 11;
 
     /* Logical queue state is deliberately absent; physical state is enough. */
-    assert(ms_pageflip_physical_complete(3, 42, true, 3, 42, true, 99,
+    assert(ms_pageflip_physical_complete(3, 42, true, 3, 42, 7,
+                                         fake_get_physical_crtc_fb, &query,
                                          &current_fb) ==
            MS_PAGEFLIP_PHYSICAL_COMPLETED);
     assert(current_fb == 99);
+    assert(query.calls == 1);
+    assert(query.crtc_id == 7);
 }
 
 static void
 test_old_stream_event_cannot_complete_new_submission(void)
 {
+    struct fake_physical_crtc_query query = {
+        .succeeds = true,
+        .fb_id = 99,
+    };
     uint32_t current_fb = 11;
 
-    assert(ms_pageflip_physical_complete(4, 42, true, 5, 42, true, 99,
+    assert(ms_pageflip_physical_complete(4, 42, true, 5, 42, 7,
+                                         fake_get_physical_crtc_fb, &query,
                                          &current_fb) ==
            MS_PAGEFLIP_PHYSICAL_MISMATCH);
     assert(current_fb == 11);
+    assert(query.calls == 0);
 }
 
 static void
 test_wrong_sequence_event_cannot_complete_submission(void)
 {
+    struct fake_physical_crtc_query query = { .succeeds = true, .fb_id = 99 };
     uint32_t current_fb = 11;
 
-    assert(ms_pageflip_physical_complete(4, 42, true, 4, 43, true, 99,
+    assert(ms_pageflip_physical_complete(4, 42, true, 4, 43, 7,
+                                         fake_get_physical_crtc_fb, &query,
                                          &current_fb) ==
            MS_PAGEFLIP_PHYSICAL_MISMATCH);
     assert(current_fb == 11);
+    assert(query.calls == 0);
 }
 
 static void
 test_unaccepted_event_cannot_advance_scanout(void)
 {
+    struct fake_physical_crtc_query query = { .succeeds = true, .fb_id = 99 };
     uint32_t current_fb = 11;
 
-    assert(ms_pageflip_physical_complete(4, 42, false, 4, 42, true, 99,
+    assert(ms_pageflip_physical_complete(4, 42, false, 4, 42, 7,
+                                         fake_get_physical_crtc_fb, &query,
                                          &current_fb) ==
            MS_PAGEFLIP_PHYSICAL_NOT_ACCEPTED);
     assert(current_fb == 11);
+    assert(query.calls == 0);
 }
-
 
 static void
 test_late_event_uses_observed_scanout_after_newer_modeset(void)
 {
-    uint32_t current_fb = 55;
+    struct fake_physical_crtc_query query = {
+        .succeeds = true,
+        .fb_id = 55,
+    };
+    uint32_t current_fb = 11;
 
     /* The event's target was 99, but a newer modeset now owns scanout 55. */
-    assert(ms_pageflip_physical_complete(7, 81, true, 7, 81, true, 55,
+    assert(ms_pageflip_physical_complete(7, 81, true, 7, 81, 8,
+                                         fake_get_physical_crtc_fb, &query,
                                          &current_fb) ==
            MS_PAGEFLIP_PHYSICAL_COMPLETED);
     assert(current_fb == 55);
@@ -184,12 +229,15 @@ test_late_event_uses_observed_scanout_after_newer_modeset(void)
 static void
 test_event_query_failure_does_not_guess_scanout(void)
 {
+    struct fake_physical_crtc_query query = { .succeeds = false };
     uint32_t current_fb = 55;
 
-    assert(ms_pageflip_physical_complete(7, 81, true, 7, 81, false, 99,
+    assert(ms_pageflip_physical_complete(7, 81, true, 7, 81, 8,
+                                         fake_get_physical_crtc_fb, &query,
                                          &current_fb) ==
            MS_PAGEFLIP_PHYSICAL_QUERY_FAILED);
     assert(current_fb == 55);
+    assert(query.calls == 1);
 }
 
 static void
