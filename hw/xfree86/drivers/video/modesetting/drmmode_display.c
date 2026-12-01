@@ -938,8 +938,9 @@ drmmode_crtc_disable(xf86CrtcPtr crtc)
         ret = drmModeAtomicCommit(ms->fd, req, flags, NULL);
 
     drmModeAtomicFree(req);
-    if (ret == 0)
+    if (ret == 0) {
         ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
+    }
     return ret;
 }
 
@@ -1061,8 +1062,9 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
         }
 
         drmModeAtomicFree(req);
-        if (ret == 0 && !test_only)
+        if (ret == 0 && !test_only) {
             ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
+        }
         return ret;
     }
 
@@ -1097,8 +1099,9 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
     drmmode_set_ctm(crtc, ctm);
 
     free(output_ids);
-    if (ret == 0)
+    if (ret == 0) {
         ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
+    }
     return ret;
 }
 
@@ -1490,10 +1493,7 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
     if (ms->atomic_modeset) {
         if (mode != DPMSModeOn && !ms->pending_modeset &&
             drmmode_crtc_disable(crtc) == 0) {
-            modesettingEntPtr entity = ms_ent_priv(crtc->scrn);
-
-            ms_drm_entity_refresh_scanout(entity);
-            ms_drm_retire_fbs(entity);
+            ms_drm_retire_fbs(ms_ent_priv(crtc->scrn));
         }
     } else if (crtc->enabled == FALSE &&
                drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
@@ -4462,8 +4462,9 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
         if (!crtc->enabled) {
             if (set_hw &&
                 drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
-                               0, 0, 0, NULL, 0, NULL) == 0)
+                               0, 0, 0, NULL, 0, NULL) == 0) {
                 ms_drm_entity_refresh_scanout(ms_ent_priv(pScrn));
+            }
             continue;
         }
 

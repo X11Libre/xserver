@@ -98,8 +98,9 @@ ms_drm_entity_fd_open(modesettingEntPtr entity, int fd)
     } else if (entity->drm_stream_fd >= 0 &&
                entity->drm_stream_fd != fd) {
         entity->drm_stream_id++;
-        if (!entity->drm_stream_id)
+        if (!entity->drm_stream_id) {
             entity->drm_stream_id++;
+        }
     }
 
     entity->drm_stream_fd = fd;
@@ -109,8 +110,9 @@ void
 ms_drm_entity_fd_closed(modesettingEntPtr entity)
 {
     entity->drm_stream_id++;
-    if (!entity->drm_stream_id)
+    if (!entity->drm_stream_id) {
         entity->drm_stream_id++;
+    }
     entity->drm_stream_fd = -1;
 }
 
@@ -120,8 +122,9 @@ ms_drm_entity_find_crtc(modesettingEntPtr entity, uint32_t crtc_id)
     struct ms_drm_current_scanout *scanout;
 
     xorg_list_for_each_entry(scanout, &entity->current_scanout, list) {
-        if (scanout->crtc_id == crtc_id)
+        if (scanout->crtc_id == crtc_id) {
             return scanout;
+        }
     }
 
     return NULL;
@@ -149,13 +152,15 @@ ms_drm_entity_crtc_uses_fb(modesettingEntPtr entity, uint32_t fb_id)
 {
     struct ms_drm_current_scanout *scanout;
 
-    if (!fb_id)
+    if (!fb_id) {
         return FALSE;
+    }
 
     xorg_list_for_each_entry(scanout, &entity->current_scanout, list) {
         if (ms_pageflip_scanout_uses_fb(scanout->valid, scanout->fb_id,
-                                        fb_id))
+                                        fb_id)) {
             return TRUE;
+        }
     }
 
     return FALSE;
@@ -166,27 +171,28 @@ void
 ms_drm_entity_refresh_scanout(modesettingEntPtr entity)
 {
     drmModeResPtr resources;
+    struct ms_drm_current_scanout *scanout;
     int i;
 
-    if (entity->fd_ref <= 0)
+    if (entity->fd_ref <= 0) {
         return;
+    }
 
     resources = drmModeGetResources(entity->fd);
-    if (!resources)
+    if (!resources) {
         return;
+    }
 
-    {
-        struct ms_drm_current_scanout *scanout;
-
-        xorg_list_for_each_entry(scanout, &entity->current_scanout, list)
-            scanout->valid = false;
+    xorg_list_for_each_entry(scanout, &entity->current_scanout, list) {
+        scanout->valid = false;
     }
 
     for (i = 0; i < resources->count_crtcs; i++) {
         drmModeCrtcPtr crtc = drmModeGetCrtc(entity->fd, resources->crtcs[i]);
 
-        if (!crtc)
+        if (!crtc) {
             continue;
+        }
 
         ms_drm_entity_set_current_fb(entity, resources->crtcs[i],
                                      crtc->mode_valid ? crtc->buffer_id : 0);
@@ -203,8 +209,9 @@ ms_drm_entity_find_pending_flip(modesettingEntPtr entity, uint32_t seq)
 
     xorg_list_for_each_entry(physical, &entity->pending_flips, list) {
         if (physical->seq == seq &&
-            physical->stream_id == entity->drm_stream_id)
+            physical->stream_id == entity->drm_stream_id) {
             return physical;
+        }
     }
 
     return NULL;
@@ -216,20 +223,24 @@ ms_drm_entity_for_event(int fd, uint32_t seq)
     modesettingEntPtr entity;
     struct ms_drm_queue *q;
 
-    if (!ms_drm_entities_initialized)
+    if (!ms_drm_entities_initialized) {
         return NULL;
+    }
 
     xorg_list_for_each_entry(entity, &ms_drm_entities, entity_list) {
-        if (entity->fd_ref <= 0 || entity->fd != fd)
+        if (entity->fd_ref <= 0 || entity->fd != fd) {
             continue;
+        }
 
-        if (ms_drm_entity_find_pending_flip(entity, seq))
+        if (ms_drm_entity_find_pending_flip(entity, seq)) {
             return entity;
+        }
 
         if (ms_drm_queue_initialized) {
             xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-                if (q->entity == entity && q->seq == seq)
+                if (q->entity == entity && q->seq == seq) {
                     return entity;
+                }
             }
         }
     }
@@ -243,8 +254,9 @@ ms_drm_entity_cancel_pageflip(modesettingEntPtr entity, uint32_t seq)
     struct ms_drm_pending_flip *physical;
 
     physical = ms_drm_entity_find_pending_flip(entity, seq);
-    if (!physical || physical->accepted)
+    if (!physical || physical->accepted) {
         return;
+    }
 
     xorg_list_del(&physical->list);
     free(physical);
@@ -609,9 +621,10 @@ ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id)
 
     xorg_list_for_each_entry(physical, &entity->pending_flips, list) {
         if (ms_pageflip_pending_targets_fb(physical->stream_id,
-                                            physical->fb_id,
-                                            entity->drm_stream_id, fb_id))
+                                           physical->fb_id,
+                                           entity->drm_stream_id, fb_id)) {
             return TRUE;
+        }
     }
 
     return FALSE;
@@ -622,27 +635,29 @@ static void
 ms_drm_entity_complete_physical_flip(modesettingEntPtr entity, uint32_t seq)
 {
     struct ms_drm_pending_flip *physical;
-
     uint32_t current_fb = 0;
     enum ms_pageflip_physical_result result;
 
     physical = ms_drm_entity_find_pending_flip(entity, seq);
-    if (!physical)
+    if (!physical) {
         return;
+    }
 
     result = ms_pageflip_physical_complete(physical->stream_id,
                                            physical->seq,
                                            physical->accepted,
                                            entity->drm_stream_id, seq,
                                            physical->fb_id, &current_fb);
-    if (result != MS_PAGEFLIP_PHYSICAL_COMPLETED)
+    if (result != MS_PAGEFLIP_PHYSICAL_COMPLETED) {
         return;
+    }
 
     ms_drm_entity_set_current_fb(entity, physical->crtc_id, current_fb);
     xorg_list_del(&physical->list);
     free(physical);
     ms_drm_retire_fbs(entity);
 }
+
 
 static Bool
 ms_queue_coalesce(xf86CrtcPtr crtc, uint32_t seq, uint64_t msc)
@@ -975,15 +990,17 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
     uint64_t msc, next_msc = UINT64_MAX;
 
     entity = ms_drm_entity_for_event(fd, seq);
-    if (!entity)
+    if (!entity) {
         return;
+    }
 
     /* Physical completion is independent of the generation-scoped queue. */
     ms_drm_entity_complete_physical_flip(entity, seq);
 
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (q->seq != seq || q->entity != entity)
+        if (q->seq != seq || q->entity != entity) {
             continue;
+        }
 
         if (q->event_epoch != entity->event_epoch) {
             xorg_list_del(&q->list);
@@ -1004,15 +1021,17 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
     }
 
     /* A late physical event can outlive its logical queue record. */
-    if (!crtc)
+    if (!crtc) {
         return;
+    }
 
     xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
         if (q->entity == entity && q->event_epoch == entity->event_epoch &&
             q->crtc == crtc && q->msc <= msc) {
             xorg_list_del(&q->list);
-            if (!q->aborted)
+            if (!q->aborted) {
                 q->handler(msc, ns / 1000, q->data);
+            }
             free(q);
         }
     }
@@ -1022,8 +1041,9 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
         if (q->entity == entity && q->event_epoch == entity->event_epoch &&
             q->crtc == crtc) {
             if (q->kernel_queued) {
-                if (q->msc < next_msc)
+                if (q->msc < next_msc) {
                     next_msc = q->msc;
+                }
             } else if (q->msc < msc) {
                 msc = q->msc;
                 seq = q->seq;
@@ -1034,8 +1054,9 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
     drmmode_crtc = crtc->driver_private;
     drmmode_crtc->next_msc = next_msc;
 
-    if (!crtc->randr_crtc)
+    if (!crtc->randr_crtc) {
         return;
+    }
 
     if (msc < next_msc &&
         !ms_queue_vblank_internal(crtc, MS_QUEUE_ABSOLUTE, msc, NULL, seq, FALSE)) {
@@ -1051,13 +1072,13 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
         }
         xorg_list_for_each_entry_safe(q, tmp, &expired, list) {
             xorg_list_del(&q->list);
-            if (!q->aborted)
+            if (!q->aborted) {
                 q->handler(msc, ns / 1000, q->data);
+            }
             free(q);
         }
     }
-}
-static void
+}static void
 ms_drm_sequence_handler_64bit(int fd, uint64_t frame, uint64_t ns, uint64_t user_data)
 {
     /* frame is true 64 bit wrapped into 64 bit */
