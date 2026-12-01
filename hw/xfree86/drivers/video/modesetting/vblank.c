@@ -281,6 +281,7 @@ ms_drm_entity_cancel_pageflip(modesettingEntPtr entity, uint32_t seq)
 static void
 ms_drm_queue_init(void)
 {
+    struct xorg_list old_queue;
     struct ms_drm_queue *q, *tmp;
 
     if (ms_drm_queue_initialized) {
@@ -288,7 +289,14 @@ ms_drm_queue_init(void)
             return;
         }
 
+        xorg_list_init(&old_queue);
         xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
+            xorg_list_del(&q->list);
+            xorg_list_append(&q->list, &old_queue);
+        }
+        ms_drm_queue_generation = serverGeneration;
+
+        xorg_list_for_each_entry_safe(q, tmp, &old_queue, list) {
             if (q->kernel_queued) {
                 if (!q->aborted) {
                     ms_drm_abort_one(q);
@@ -299,8 +307,6 @@ ms_drm_queue_init(void)
                 ms_drm_abort_one(q);
             }
         }
-
-        ms_drm_queue_generation = serverGeneration;
         return;
     }
 
