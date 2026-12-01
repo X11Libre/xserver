@@ -66,6 +66,124 @@ static PixmapPtr drmmode_create_pixmap_header(ScreenPtr pScreen, int width, int 
                                               int depth, int bitsPerPixel, int devKind,
                                               void *pPixData);
 
+struct ms_drm_retired_fb {
+    struct xorg_list list;
+    uint32_t fb_id;
+};
+
+/*
+ * The FB object pins its GEM objects in the kernel. Keep the FB registered
+ * until neither a current CRTC/plane nor an accepted pageflip can use it.
+ */
+void
+ms_drm_retire_fbs(modesettingEntPtr entity)
+{
+    drmModeResPtr resources;
+    drmModePlaneResPtr plane_resources;
+    struct ms_drm_retired_fb *retired, *tmp;
+
+    if (entity->fd_ref <= 0 || xorg_list_is_empty(&entity->retired_fbs)) {
+        return;
+    }
+
+    resources = drmModeGetResources(entity->fd);
+    if (!resources) {
+        return;
+    }
+
+    plane_resources = drmModeGetPlaneResources(entity->fd);
+    if (!plane_resources) {
+        drmModeFreeResources(resources);
+        return;
+    }
+
+    xorg_list_for_each_entry_safe(retired, tmp, &entity->retired_fbs, list) {
+        bool in_use = FALSE;
+        bool query_failed = FALSE;
+        int i;
+
+        if (ms_drm_entity_has_pending_fb(entity, retired->fb_id)) {
+            continue;
+        }
+
+        for (i = 0; i < resources->count_crtcs; i++) {
+            drmModeCrtcPtr crtc = drmModeGetCrtc(entity->fd,
+                                                 resources->crtcs[i]);
+
+            if (!crtc) {
+                query_failed = TRUE;
+                break;
+            }
+
+            if (crtc->buffer_id == retired->fb_id) {
+                in_use = TRUE;
+            }
+
+            drmModeFreeCrtc(crtc);
+            if (in_use) {
+                break;
+            }
+        }
+
+        if (in_use || query_failed) {
+            continue;
+        }
+
+        for (i = 0; i < plane_resources->count_planes; i++) {
+            drmModePlanePtr plane = drmModeGetPlane(entity->fd,
+                                                    plane_resources->planes[i]);
+
+            if (!plane) {
+                query_failed = TRUE;
+                break;
+            }
+
+            if (plane->fb_id == retired->fb_id) {
+                in_use = TRUE;
+            }
+
+            drmModeFreePlane(plane);
+            if (in_use) {
+                break;
+            }
+        }
+
+        if (in_use || query_failed) {
+            continue;
+        }
+
+        if (drmModeRmFB(entity->fd, retired->fb_id) == 0 || errno == ENOENT) {
+            xorg_list_del(&retired->list);
+            free(retired);
+        }
+    }
+
+    drmModeFreePlaneResources(plane_resources);
+    drmModeFreeResources(resources);
+}
+
+void
+ms_drm_retire_fb(modesettingEntPtr entity, uint32_t fb_id)
+{
+    struct ms_drm_retired_fb *retired;
+
+    if (!fb_id) {
+        return;
+    }
+
+    xorg_list_for_each_entry(retired, &entity->retired_fbs, list) {
+        if (retired->fb_id == fb_id) {
+            ms_drm_retire_fbs(entity);
+            return;
+        }
+    }
+
+    retired = XNFcallocarray(1, sizeof(*retired));
+    retired->fb_id = fb_id;
+    xorg_list_append(&retired->list, &entity->retired_fbs);
+    ms_drm_retire_fbs(entity);
+}
+
 static const struct drm_color_ctm ctm_identity = { {
     1ULL << 32, 0, 0,
     0, 1ULL << 32, 0,
@@ -1345,11 +1463,14 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
     drmmode_crtc->dpms_mode = mode;
 
     if (ms->atomic_modeset) {
-        if (mode != DPMSModeOn && !ms->pending_modeset)
-            drmmode_crtc_disable(crtc);
-    } else if (crtc->enabled == FALSE) {
-        drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
-                       0, 0, 0, NULL, 0, NULL);
+        if (mode != DPMSModeOn && !ms->pending_modeset &&
+            drmmode_crtc_disable(crtc) == 0) {
+            ms_drm_retire_fbs(ms_ent_priv(crtc->scrn));
+        }
+    } else if (crtc->enabled == FALSE &&
+               drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
+                              0, 0, 0, NULL, 0, NULL) == 0) {
+        ms_drm_retire_fbs(ms_ent_priv(crtc->scrn));
     }
 }
 
@@ -1658,6 +1779,8 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
     }
 
  done:
+    ms_drm_retire_fbs(ms_ent_priv(crtc->scrn));
+
     if (!ret) {
         crtc->x = saved_x;
         crtc->y = saved_y;
@@ -2117,7 +2240,7 @@ drmmode_set_target_scanout_pixmap_gpu(xf86CrtcPtr crtc, PixmapPtr ppix,
     if (*target) {
         PixmapStopDirtyTracking(&(*target)->drawable, screenpix);
         if (drmmode->fb_id) {
-            drmModeRmFB(drmmode->fd, drmmode->fb_id);
+            ms_drm_retire_fb(ms_ent_priv(crtc->scrn), drmmode->fb_id);
             drmmode->fb_id = 0;
         }
         drmmode_crtc->prime_pixmap_x = 0;
@@ -2171,7 +2294,7 @@ drmmode_set_target_scanout_pixmap_cpu(xf86CrtcPtr crtc, PixmapPtr ppix,
 
     if (*target) {
         ppriv = msGetPixmapPriv(drmmode, *target);
-        drmModeRmFB(drmmode->fd, ppriv->fb_id);
+        ms_drm_retire_fb(ms_ent_priv(crtc->scrn), ppriv->fb_id);
         ppriv->fb_id = 0;
         if (ppriv->secondary_damage) {
             DamageUnregister(ppriv->secondary_damage);
@@ -2376,7 +2499,7 @@ drmmode_shadow_fb_destroy(xf86CrtcPtr crtc, PixmapPtr pixmap,
     dixDestroyPixmap(pixmap, 0);
 
     if (data) {
-        drmModeRmFB(drmmode->fd, *fb_id);
+        ms_drm_retire_fb(ms_ent_priv(crtc->scrn), *fb_id);
         *fb_id = 0;
 
         drmmode_bo_destroy(drmmode, bo);
@@ -4023,7 +4146,7 @@ drmmode_xf86crtc_resize(ScrnInfoPtr scrn, int width, int height)
     }
 
     if (old_fb_id)
-        drmModeRmFB(drmmode->fd, old_fb_id);
+        ms_drm_retire_fb(ms_ent_priv(scrn), old_fb_id);
 
     drmmode_bo_destroy(drmmode, old_front);
 
@@ -4911,7 +5034,7 @@ drmmode_free_bos(ScrnInfoPtr pScrn, drmmode_ptr drmmode)
     int i;
 
     if (drmmode->fb_id) {
-        drmModeRmFB(drmmode->fd, drmmode->fb_id);
+        ms_drm_retire_fb(ms_ent_priv(pScrn), drmmode->fb_id);
         drmmode->fb_id = 0;
     }
 
