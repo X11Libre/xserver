@@ -895,21 +895,33 @@ ms_drm_queue_alloc(xf86CrtcPtr crtc,
 static void
 ms_drm_abort_one(struct ms_drm_queue *q)
 {
-    if (q->aborted)
-        return;
+    ms_drm_abort_proc abort;
+    void *data;
 
-    /* Don't remove vblank events if they were queued in the kernel */
+    if (q->aborted) {
+        return;
+    }
+
+    /* Don't remove vblank events if they were queued in the kernel. */
     if (q->kernel_queued) {
-        q->abort(q->data);
+        abort = q->abort;
+        data = q->data;
         q->data = NULL;
         q->handler = NULL;
         q->abort = NULL;
         q->aborted = TRUE;
+        if (abort) {
+            abort(data);
+        }
     } else {
+        abort = q->abort;
+        data = q->data;
         xorg_list_del(&q->list);
         ms_drm_entity_cancel_pageflip(q->entity, q->seq);
-        q->abort(q->data);
         free(q);
+        if (abort) {
+            abort(data);
+        }
     }
 }
 
