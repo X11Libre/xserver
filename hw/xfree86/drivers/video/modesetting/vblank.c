@@ -433,11 +433,13 @@ ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id)
 static void
 ms_drm_queue_complete_physical_flip(struct ms_drm_queue *q)
 {
-    if (!q->physical) {
+    modesettingEntPtr entity = q->entity;
+
+    if (!q->physical || !q->physical->accepted ||
+        q->physical->seq != q->seq ||
+        q->physical->event_epoch != q->event_epoch) {
         return;
     }
-
-    modesettingEntPtr entity = q->entity;
 
     xorg_list_del(&q->physical->list);
     free(q->physical);
