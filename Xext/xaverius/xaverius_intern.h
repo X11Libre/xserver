@@ -420,6 +420,14 @@ typedef struct {
 bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info);
 void XaveriusRegistryFini(void);
 
+/* Begin registry shutdown sequence. Must be called before permanent roles
+ * (module_lease == NULL) can be quiesced/finalized. */
+bool XaveriusRegistryBeginShutdown(void);
+
+/* Begin module role shutdown phase. Performs finalization of successfully
+ * quiesced roles. Returns true if any roles were finalized. */
+bool XaveriusRegistryBeginModuleRoleShutdown(void);
+
 /* ---- ModuleRole substrate (Stage 2) ---- */
 /* ModuleRole lifecycle states. */
 typedef enum {

@@ -74,6 +74,11 @@ uint32_t xaverius_discovery_source_count = 0;
 struct xorg_list xaverius_observations = { 0 };
 uint32_t xaverius_observation_count = 0;
 
+/* Registry shutdown state.
+ * When false, permanent roles (module_lease == NULL) cannot be quiesced/finalized.
+ * Set to true by XaveriusRegistryBeginShutdown() during server shutdown. */
+static bool xaverius_registry_shutdown = false;
+
 /* DIX resource type for published PhysicalDevices (server-private). */
 RESTYPE XaveriusPhysicalDeviceType = 0;
 
@@ -239,6 +244,83 @@ static void xaverius_binding_free(struct _XaveriusDeviceBackendBinding *binding)
         free(binding->ops);
     }
     free(binding);
+}
+
+/* Begin registry shutdown sequence.
+ * This must be called before any permanent role (module_lease == NULL)
+ * can be quiesced or finalized. It marks the registry as entering
+ * shutdown, allowing permanent roles to proceed with their shutdown
+ * sequence. Returns true if shutdown was initiated, false if already
+ * in progress. */
+bool XaveriusRegistryBeginShutdown(void)
+{
+    if (xaverius_registry_shutdown)
+        return false;
+
+    xaverius_registry_shutdown = true;
+    return true;
+}
+
+/* Begin module role shutdown phase.
+ * This is called after all devices/bindings have been released and
+ * roles have been quiesced. It performs the actual role finalization
+ * for roles that have successfully quiesced.
+ * Returns true if shutdown phase was initiated, false if already done. */
+bool XaveriusRegistryBeginModuleRoleShutdown(void)
+{
+    XaveriusModuleRole *role, *next_role;
+    XaveriusObservation *obs, *next_obs;
+    bool any_finalized = false;
+
+    xorg_list_for_each_entry_safe(role, next_role, &xaverius_module_roles, list) {
+        if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
+            role->quarantined = 0;
+            XaveriusRegistryResult finalize_result =
+                XaveriusRegistryFinalizeModuleRoleShutdown(role);
+            if (finalize_result != XAVERIUS_REGISTRY_SUCCESS) {
+                return false;
+            }
+            any_finalized = true;
+            continue;
+        }
+        XaveriusModuleRoleQuarantine(role);
+    }
+
+    xorg_list_for_each_entry_safe(obs, next_obs, &xaverius_observations, list) {
+        xorg_list_del(&obs->list);
+        free((void *)obs->source_key);
+        free(obs);
+    }
+    xaverius_observation_count = 0;
+
+    bool all_empty =
+        xorg_list_is_empty(&xaverius_physical_devices) &&
+        xorg_list_is_empty(&xaverius_tombstones) &&
+        xorg_list_is_empty(&xaverius_module_roles) &&
+        xorg_list_is_empty(&xaverius_discovery_sources) &&
+        xorg_list_is_empty(&xaverius_observations) &&
+        xaverius_physical_device_count == 0 &&
+        xaverius_tombstone_count == 0 &&
+        xaverius_module_role_count == 0 &&
+        xaverius_discovery_source_count == 0 &&
+        xaverius_observation_count == 0;
+
+    if (all_empty)
+    {
+        if (xaverius_binding_preference_owner_keys != NULL)
+        {
+            for (uint32_t i = 0; i < xaverius_binding_preference_count; i++)
+                free(xaverius_binding_preference_owner_keys[i]);
+            free(xaverius_binding_preference_owner_keys);
+            xaverius_binding_preference_owner_keys = NULL;
+            xaverius_binding_preference_count = 0;
+        }
+
+        xaverius_registry_initialized = false;
+        xaverius_registry_shutdown = false;
+    }
+
+    return any_finalized;
 }
 
 void XaveriusRegistryFini(void)
@@ -738,6 +820,13 @@ XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *rol
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
 
     if (r == NULL || r->quiesce_module_role == NULL)
+        return XAVERIUS_MODULE_QUIESCE_FAILURE;
+
+    /* Permanent roles (module_lease == NULL) can only quiesce after
+     * registry shutdown has been initiated via XaveriusRegistryBeginShutdown().
+     * This enforces the normative ordering: permanent roles remain active
+     * until registry shutdown sequence begins. */
+    if (r->module_lease == NULL && !xaverius_registry_shutdown)
         return XAVERIUS_MODULE_QUIESCE_FAILURE;
 
     /* Quiescence SUCCESS requires no active callback executions.
