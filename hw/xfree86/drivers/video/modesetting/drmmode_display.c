@@ -60,6 +60,7 @@
 #include <X11/extensions/dpmsconst.h>
 
 #include "driver.h"
+#include "pageflip_retirement.h"
 
 static Bool drmmode_xf86crtc_resize(ScrnInfoPtr scrn, int width, int height);
 static PixmapPtr drmmode_create_pixmap_header(ScreenPtr pScreen, int width, int height,
@@ -70,6 +71,41 @@ struct ms_drm_retired_fb {
     struct xorg_list list;
     uint32_t fb_id;
     uint64_t stream_id;
+};
+
+static bool
+ms_drm_query_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
+{
+    modesettingEntPtr entity = data;
+    drmModeCrtcPtr crtc = drmModeGetCrtc(entity->fd, crtc_id);
+
+    if (!crtc) {
+        return false;
+    }
+
+    *fb_id = crtc->mode_valid ? crtc->buffer_id : 0;
+    drmModeFreeCrtc(crtc);
+    return true;
+}
+
+static bool
+ms_drm_query_plane_fb(void *data, uint32_t plane_id, uint32_t *fb_id)
+{
+    modesettingEntPtr entity = data;
+    drmModePlanePtr plane = drmModeGetPlane(entity->fd, plane_id);
+
+    if (!plane) {
+        return false;
+    }
+
+    *fb_id = plane->fb_id;
+    drmModeFreePlane(plane);
+    return true;
+}
+
+static const struct ms_pageflip_retirement_ops ms_drm_retirement_ops = {
+    .get_crtc_fb = ms_drm_query_crtc_fb,
+    .get_plane_fb = ms_drm_query_plane_fb,
 };
 
 /*
@@ -99,60 +135,16 @@ ms_drm_retire_fbs(modesettingEntPtr entity)
     }
 
     xorg_list_for_each_entry_safe(retired, tmp, &entity->retired_fbs, list) {
-        bool in_use = FALSE;
-        bool query_failed = FALSE;
-        int i;
-        uint32_t j;
+        enum ms_pageflip_retirement_result result;
 
-        if (retired->stream_id != entity->drm_stream_id ||
-            ms_drm_entity_crtc_uses_fb(entity, retired->fb_id) ||
-            ms_drm_entity_has_pending_fb(entity, retired->fb_id)) {
-            continue;
-        }
-
-        for (i = 0; i < resources->count_crtcs; i++) {
-            drmModeCrtcPtr crtc = drmModeGetCrtc(entity->fd,
-                                                 resources->crtcs[i]);
-
-            if (!crtc) {
-                query_failed = TRUE;
-                break;
-            }
-
-            if (crtc->buffer_id == retired->fb_id) {
-                in_use = TRUE;
-            }
-
-            drmModeFreeCrtc(crtc);
-            if (in_use) {
-                break;
-            }
-        }
-
-        if (in_use || query_failed) {
-            continue;
-        }
-
-        for (j = 0; j < plane_resources->count_planes; j++) {
-            drmModePlanePtr plane = drmModeGetPlane(entity->fd,
-                                                    plane_resources->planes[j]);
-
-            if (!plane) {
-                query_failed = TRUE;
-                break;
-            }
-
-            if (plane->fb_id == retired->fb_id) {
-                in_use = TRUE;
-            }
-
-            drmModeFreePlane(plane);
-            if (in_use) {
-                break;
-            }
-        }
-
-        if (in_use || query_failed) {
+        result = ms_pageflip_fb_retirement_check(
+            retired->stream_id == entity->drm_stream_id,
+            ms_drm_entity_crtc_uses_fb(entity, retired->fb_id),
+            ms_drm_entity_has_pending_fb(entity, retired->fb_id),
+            retired->fb_id, resources->crtcs, resources->count_crtcs,
+            plane_resources->planes, plane_resources->count_planes,
+            &ms_drm_retirement_ops, entity);
+        if (result != MS_PAGEFLIP_RETIREMENT_READY) {
             continue;
         }
 
