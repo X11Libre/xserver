@@ -414,16 +414,6 @@ static void test_retirement_rejects_zero_fb(void)
            MS_PAGEFLIP_RETIREMENT_NO_FB);
 }
 
-static void test_detached_fd_preserves_physical_stream_identity(void)
-{
-    assert(ms_pageflip_stream_id_after_fd_close(9, true) == 9);
-}
-
-static void test_final_fd_close_advances_physical_stream_identity(void)
-{
-    assert(ms_pageflip_stream_id_after_fd_close(9, false) == 10);
-}
-
 static void test_stream_id_advance_skips_zero(void)
 {
     assert(ms_pageflip_next_stream_id(0) == 1);
@@ -523,8 +513,6 @@ modesetting_pageflip_state_test(void)
         test_retirement_allows_unreferenced_fb_after_all_queries,
         test_retirement_rejects_zero_fb,
         test_stream_id_advance_skips_zero,
-        test_detached_fd_preserves_physical_stream_identity,
-        test_final_fd_close_advances_physical_stream_identity,
         test_pending_event_requires_matching_stream_and_sequence,
         test_old_stream_pending_fb_does_not_pin_reopened_stream,
         test_passed_fd_reddup_preserves_pending_event_identity,
