@@ -91,6 +91,8 @@ ms_drm_entity_register(modesettingEntPtr entity)
     }
 }
 
+static void ms_drm_entity_invalidate_scanout(modesettingEntPtr entity);
+
 void
 ms_drm_entity_fd_open(modesettingEntPtr entity, int fd)
 {
