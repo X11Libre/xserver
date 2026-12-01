@@ -101,6 +101,7 @@ ms_drm_retire_fbs(modesettingEntPtr entity)
         bool in_use = FALSE;
         bool query_failed = FALSE;
         int i;
+        uint32_t j;
 
         if (ms_drm_entity_has_pending_fb(entity, retired->fb_id)) {
             continue;
@@ -129,9 +130,9 @@ ms_drm_retire_fbs(modesettingEntPtr entity)
             continue;
         }
 
-        for (i = 0; i < plane_resources->count_planes; i++) {
+        for (j = 0; j < plane_resources->count_planes; j++) {
             drmModePlanePtr plane = drmModeGetPlane(entity->fd,
-                                                    plane_resources->planes[i]);
+                                                    plane_resources->planes[j]);
 
             if (!plane) {
                 query_failed = TRUE;
