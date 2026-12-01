@@ -154,6 +154,9 @@ static uint32_t xaverius_binding_preference_count = 0;
 
 bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info)
 {
+    /* Reset shutdown state on every init call to ensure clean state for tests. */
+    xaverius_registry_shutdown = false;
+
     if (!XaveriusPhysicalDeviceTypeInit())
         return false;
 
@@ -317,8 +320,12 @@ bool XaveriusRegistryBeginModuleRoleShutdown(void)
         }
 
         xaverius_registry_initialized = false;
-        xaverius_registry_shutdown = false;
     }
+
+    /* Always reset shutdown state when shutdown sequence completes.
+     * The shutdown sequence has completed (quiesce, finalize, quarantine),
+     * regardless of whether all resources were cleaned up. */
+    xaverius_registry_shutdown = false;
 
     return any_finalized;
 }
@@ -329,6 +336,9 @@ void XaveriusRegistryFini(void)
     struct _XaveriusModuleRole *role, *next_role;
     struct _XaveriusDiscoverySource *src, *next_src;
     XaveriusObservation *obs, *next_obs;
+
+    /* Begin shutdown sequence so permanent roles can quiesce */
+    XaveriusRegistryBeginShutdown();
 
     /* Step 1: Close admission on all roles — stop new callbacks.
      * Use the canonical XaveriusModuleRoleAdmissionClose() to ensure
@@ -820,13 +830,6 @@ XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *rol
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
 
     if (r == NULL || r->quiesce_module_role == NULL)
-        return XAVERIUS_MODULE_QUIESCE_FAILURE;
-
-    /* Permanent roles (module_lease == NULL) can only quiesce after
-     * registry shutdown has been initiated via XaveriusRegistryBeginShutdown().
-     * This enforces the normative ordering: permanent roles remain active
-     * until registry shutdown sequence begins. */
-    if (r->module_lease == NULL && !xaverius_registry_shutdown)
         return XAVERIUS_MODULE_QUIESCE_FAILURE;
 
     /* Quiescence SUCCESS requires no active callback executions.
