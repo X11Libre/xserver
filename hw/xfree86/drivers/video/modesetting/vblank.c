@@ -47,7 +47,32 @@
  * to actually drain the kernel events.
  */
 static struct xorg_list ms_drm_queue;
+static Bool ms_drm_queue_initialized;
+static x_server_generation_t ms_drm_queue_generation;
 static uint32_t ms_drm_seq;
+
+/* The queue spans all screens in one server generation.  Reset it only
+ * after every screen from the previous generation has been closed. */
+static void
+ms_drm_queue_init(void)
+{
+    struct ms_drm_queue *q, *tmp;
+
+    if (ms_drm_queue_initialized &&
+        ms_drm_queue_generation == serverGeneration)
+        return;
+
+    if (ms_drm_queue_initialized) {
+        xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
+            xorg_list_del(&q->list);
+            free(q);
+        }
+    }
+
+    xorg_list_init(&ms_drm_queue);
+    ms_drm_queue_initialized = TRUE;
+    ms_drm_queue_generation = serverGeneration;
+}
 
 static void box_intersect(BoxPtr dest, BoxPtr a, BoxPtr b)
 {
@@ -449,14 +474,11 @@ ms_get_crtc_ust_msc(xf86CrtcPtr crtc, CARD64 *ust, CARD64 *msc)
 static void
 ms_drm_socket_handler(int fd, int ready, void *data)
 {
-    if (data == NULL)
-        return;
+    modesettingEntPtr ms_ent = data;
 
-    ScreenPtr screen = data;
-    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
-    modesettingPtr ms = modesettingPTR(scrn);
-
-    drmHandleEvent(fd, &ms->event_context);
+    (void) ready;
+    if (ms_ent)
+        drmHandleEvent(fd, &ms_ent->event_context);
 }
 
 /*
@@ -482,12 +504,14 @@ ms_drm_queue_alloc(xf86CrtcPtr crtc,
     q->seq = ms_drm_seq++;
     q->msc = UINT64_MAX;
     q->scrn = scrn;
+    q->entity = ms_ent_priv(scrn);
     q->crtc = crtc;
     q->data = data;
     q->handler = handler;
     q->abort = abort;
 
     /* Keep the list formatted in ascending order of sequence number */
+    ms_drm_queue_init();
     xorg_list_append(&q->list, &ms_drm_queue);
 
     return q->seq;
@@ -667,9 +691,15 @@ ms_drm_handler(int fd, uint32_t frame, uint32_t sec, uint32_t usec,
 }
 
 Bool
-ms_drm_queue_is_empty(void)
+ms_drm_queue_is_empty(modesettingEntPtr entity)
 {
-    return xorg_list_is_empty(&ms_drm_queue);
+    struct ms_drm_queue *q;
+
+    xorg_list_for_each_entry(q, &ms_drm_queue, list) {
+        if (q->entity == entity)
+            return FALSE;
+    }
+    return TRUE;
 }
 
 Bool
@@ -678,19 +708,19 @@ ms_vblank_screen_init(ScreenPtr screen)
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
     modesettingEntPtr ms_ent = ms_ent_priv(scrn);
-    xorg_list_init(&ms_drm_queue);
+    ms_drm_queue_init();
 
-    ms->event_context.version = 4;
-    ms->event_context.vblank_handler = ms_drm_handler;
-    ms->event_context.page_flip_handler = ms_drm_handler;
-    ms->event_context.sequence_handler = ms_drm_sequence_handler_64bit;
+    ms_ent->event_context.version = 4;
+    ms_ent->event_context.vblank_handler = ms_drm_handler;
+    ms_ent->event_context.page_flip_handler = ms_drm_handler;
+    ms_ent->event_context.sequence_handler = ms_drm_sequence_handler_64bit;
 
     /* We need to re-register the DRM fd for the synchronisation
      * feedback on every server generation, so perform the
      * registration within ScreenInit and not PreInit.
      */
     if (ms_ent->fd_wakeup_registered != serverGeneration) {
-        SetNotifyFd(ms->fd, ms_drm_socket_handler, X_NOTIFY_READ, screen);
+        SetNotifyFd(ms->fd, ms_drm_socket_handler, X_NOTIFY_READ, ms_ent);
         ms_ent->fd_wakeup_registered = serverGeneration;
         ms_ent->fd_wakeup_ref = 1;
     } else
@@ -711,5 +741,6 @@ ms_vblank_close_screen(ScreenPtr screen)
     if (ms_ent->fd_wakeup_registered == serverGeneration &&
         !--ms_ent->fd_wakeup_ref) {
         RemoveNotifyFd(ms->fd);
+        ms_ent->fd_wakeup_registered = 0;
     }
 }

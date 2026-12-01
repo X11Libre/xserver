@@ -43,6 +43,7 @@ ms_flush_drm_events_timeout(ScreenPtr screen, int timeout)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
+    modesettingEntPtr ms_ent = ms_ent_priv(scrn);
 
     struct pollfd p = { .fd = ms->fd, .events = POLLIN };
     int r;
@@ -58,7 +59,7 @@ ms_flush_drm_events_timeout(ScreenPtr screen, int timeout)
         return r;
 
     /* Try to handle the event.  If there was an error, return it. */
-    r = drmHandleEvent(ms->fd, &ms->event_context);
+    r = drmHandleEvent(ms->fd, &ms_ent->event_context);
     if (r < 0)
         return r;
 
@@ -75,7 +76,10 @@ ms_flush_drm_events(ScreenPtr screen)
 void
 ms_drain_drm_events(ScreenPtr screen)
 {
-    while (!ms_drm_queue_is_empty())
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingEntPtr ms_ent = ms_ent_priv(scrn);
+
+    while (!ms_drm_queue_is_empty(ms_ent))
         ms_flush_drm_events_timeout(screen, -1);
 }
 
