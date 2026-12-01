@@ -559,11 +559,10 @@ ms_do_pageflip(ScreenPtr screen,
         }
     }
 
-    gbm_bo_destroy(new_front_bo);
-    new_front_bo = NULL;
     flipdata->submission_done = TRUE;
 
     if (flipdata->any_submitted) {
+        gbm_bo_destroy(new_front_bo);
         ms_pageflip_maybe_finish(flipdata);
         ms_flipdata_put(flipdata);
         return TRUE;
@@ -573,9 +572,9 @@ error_undo:
     flipdata->submission_done = TRUE;
 
     if (flipdata->any_submitted) {
+        gbm_bo_destroy(new_front_bo);
         ms_pageflip_maybe_finish(flipdata);
         ms_flipdata_put(flipdata);
-        gbm_bo_destroy(new_front_bo);
         return FALSE;
     }
 
