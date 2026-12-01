@@ -50,6 +50,7 @@
 #include "xwayland-cursor.h"
 #include "xwayland-screen.h"
 #include "xwayland-window.h"
+#include "xwayland-window-buffers.h"
 #include "xwayland-input.h"
 #include "xwayland-output.h"
 #include "xwayland-pixmap.h"
@@ -236,6 +237,53 @@ xwl_root_window_finalized_callback(CallbackListPtr *pcbl,
     DeleteCallback(&RootWindowFinalizeCallback, xwl_root_window_finalized_callback, screen);
 }
 
+static void
+xwl_composite_rects(CARD8 op,
+                    PicturePtr pDst,
+                    xRenderColor *color,
+                    int nRect,
+                    xRectangle *rects)
+{
+    DrawablePtr drawable = pDst->pDrawable;
+    ScreenPtr screen = drawable->pScreen;
+    PictureScreenPtr ps = GetPictureScreen(screen);
+    struct xwl_screen *xwl_screen = xwl_screen_get(screen);
+
+    if (nRect > 0 && WindowDrawable(drawable->type)) {
+        struct xwl_window *xwl_window = xwl_window_from_window((WindowPtr) drawable);
+
+        xwl_window_ensure_server_pixmap(xwl_window);
+    }
+
+    ps->CompositeRects = xwl_screen->CompositeRects;
+    (*ps->CompositeRects) (op, pDst, color, nRect, rects);
+    ps->CompositeRects = xwl_composite_rects;
+}
+
+void
+xwl_picture_init(struct xwl_screen *xwl_screen)
+{
+    PictureScreenPtr ps = GetPictureScreenIfSet(xwl_screen->screen);
+
+    if (!ps)
+        return;
+
+    xwl_screen->CompositeRects = ps->CompositeRects;
+    ps->CompositeRects = xwl_composite_rects;
+}
+
+void
+xwl_picture_close(struct xwl_screen *xwl_screen)
+{
+    PictureScreenPtr ps = GetPictureScreenIfSet(xwl_screen->screen);
+
+    if (!ps || !xwl_screen->CompositeRects)
+        return;
+
+    ps->CompositeRects = xwl_screen->CompositeRects;
+    xwl_screen->CompositeRects = NULL;
+}
+
 Bool
 xwl_close_screen(ScreenPtr screen)
 {
@@ -285,6 +333,8 @@ xwl_close_screen(ScreenPtr screen)
         xwl_window_surface_do_destroy(xwl_wl_surface);
 
     RemoveNotifyFd(xwl_screen->wayland_fd);
+
+    xwl_picture_close(xwl_screen);
 
     screen->CloseScreen = close_screen;
     ret = close_screen(screen);
@@ -1217,6 +1267,9 @@ xwl_screen_init(ScreenPtr pScreen, int argc, char **argv)
        xwl_screen->glamor = XWL_GLAMOR_NONE;
     }
 #endif
+
+    /* After glamor so we wrap its CompositeRects hook when present. */
+    xwl_picture_init(xwl_screen);
 
     xwl_screen->present = xwl_present_init(pScreen);
 

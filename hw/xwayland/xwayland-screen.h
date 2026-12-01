@@ -32,6 +32,7 @@
 #include <unistd.h>
 #include <X11/X.h>
 #include <dix.h>
+#include <picturestr.h>
 
 #include "xwayland-types.h"
 #include "xwayland-window.h"
@@ -86,6 +87,7 @@ struct xwl_screen {
     MoveWindowProcPtr MoveWindow;
     SourceValidateProcPtr SourceValidate;
     SetShapeProcPtr SetShape;
+    CompositeRectsProcPtr CompositeRects;
 
     int (*GrabServer) (ClientPtr client);
     int (*UngrabServer) (ClientPtr client);
@@ -183,6 +185,8 @@ int xwl_screen_get_height(struct xwl_screen *xwl_screen);
 Bool xwl_close_screen(ScreenPtr screen);
 Bool xwl_screen_verify_command_line(int argc, char **argv);
 Bool xwl_screen_init(ScreenPtr pScreen, int argc, char **argv);
+void xwl_picture_init(struct xwl_screen *xwl_screen);
+void xwl_picture_close(struct xwl_screen *xwl_screen);
 void xwl_sync_events (struct xwl_screen *xwl_screen);
 void xwl_screen_roundtrip (struct xwl_screen *xwl_screen);
 void xwl_surface_damage(struct xwl_screen *xwl_screen,
