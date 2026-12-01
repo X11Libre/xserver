@@ -1152,7 +1152,7 @@ FreeScreen(ScrnInfoPtr pScrn)
                 break;
             case MS_DRM_FD_PASSED:
                 close(ms_ent->fd);
-                ms_drm_entity_fd_closed(ms_ent);
+                ms_drm_entity_fd_detached(ms_ent);
                 break;
             case MS_DRM_FD_BORROWED:
             case MS_DRM_FD_NONE:

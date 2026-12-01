@@ -20,6 +20,14 @@ ms_pageflip_next_stream_id(uint64_t stream_id)
     return stream_id;
 }
 
+static inline uint64_t
+ms_pageflip_stream_id_after_fd_close(uint64_t stream_id,
+                                     bool underlying_stream_alive)
+{
+    return underlying_stream_alive ? stream_id :
+           ms_pageflip_next_stream_id(stream_id);
+}
+
 static inline bool
 ms_pageflip_event_matches(uint64_t record_stream, uint32_t record_seq,
                           uint64_t stream, uint32_t seq)
