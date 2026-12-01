@@ -73,7 +73,7 @@ struct ms_drm_retired_fb {
 
 /*
  * The FB object pins its GEM objects in the kernel. Keep the FB registered
- * until neither a current CRTC/plane nor an accepted pageflip can use it.
+ * until neither a current CRTC/plane nor a queued pageflip can use it.
  */
 void
 ms_drm_retire_fbs(modesettingEntPtr entity)
