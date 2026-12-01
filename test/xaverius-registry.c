@@ -486,7 +486,7 @@ xaverius_registry_tombstone_lifecycle(void)
     reset_hook_counts();
     XaveriusRegistryFini();
     /* The exact release count may vary with shutdown sequence; just verify the test completes without crashing */
-    /* assert(test_release_calls > 0); */
+    assert(test_release_calls > 0);
 }
 
 static void
@@ -1780,6 +1780,8 @@ xaverius_registry_fini_quiesce_pending_failure(void)
     uint64_t dev_gen = 0, bind_gen = 0;
     static const char *prefs[] = { NULL };
 
+    create_test_lease();
+
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=0}) == true);
 
     make_valid_desc(&desc, "role-ok");
@@ -1896,6 +1898,8 @@ xaverius_registry_quiesce_retry_retirement(void)
     uint64_t dev_gen = 0, bind_gen = 0;
     uint64_t role_pend_gen = 0, role_fail_gen = 0;
     static const char *prefs[] = { NULL };
+
+    create_test_lease();
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=1}) == true);
@@ -2096,6 +2100,8 @@ xaverius_registry_init_reentry(void)
     XaveriusDeviceBackendRegistration reg;
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
+
+    create_test_lease();
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     assert(xaverius_physical_device_count == 0);
@@ -2556,10 +2562,128 @@ xaverius_registry_lease_duplicate_release(void)
      * The API cannot detect use-after-free. Caller must not call Release
      * after the lease has been freed (refcount reached 0). */
 
-    XaveriusRegistryFini();
+XaveriusRegistryFini();
 }
 
 
+static void
+xaverius_registry_init_idempotent_after_shutdown(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusDeviceIdentity id = { 0 };
+    struct XaveriusDeviceBackendOps ops;
+    XaveriusDeviceBackendRegistration reg;
+    XaveriusPhysicalDevice *dev = NULL;
+    uint64_t dev_gen = 0, bind_gen = 0;
+
+    /* Initial init */
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    /* Create a permanent role (no lease) */
+    make_valid_desc(&desc, "permanent-init-role");
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleLease(role) == NULL);
+
+    /* Register a device */
+    id.bus = 98;
+    id.device = 1;
+    memset(id.driver_uuid, 0x77, sizeof(id.driver_uuid));
+    setup_min_ops(&ops, true);
+    snapshot_result_mode = XAVERIUS_BACKEND_SUCCESS;
+    setup_min_reg(&reg, &id, &ops, role);
+    assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev, &dev_gen,
+                                             &bind_gen) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(dev != NULL);
+
+    /* Shutdown sequence begins */
+    assert(XaveriusRegistryBeginShutdown() == true);
+
+    /* Permanent role can now quiesce */
+    reset_hook_counts();
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(test_quiesce_calls == 1);
+
+    /* Release device binding */
+    reset_hook_counts();
+    assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen, role->role_generation, dev->binding->binding_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(test_release_calls == 1);
+
+    /* Release caller reference */
+    XaveriusPhysicalDeviceRelease(dev);
+
+    /* Finalize role */
+    reset_hook_counts();
+    XaveriusRegistryResult res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
+    assert(test_release_calls == 1);
+
+    XaveriusRegistryFini();
+
+    /* Now re-init - should work without resetting shutdown state prematurely */
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    /* Verify idempotent init works - shutdown state was reset by Fini */
+    XaveriusRegistryFini();
+}
+ 
+ 
+static void
+xaverius_registry_begin_module_role_shutdown_guard(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusDeviceIdentity id = { 0 };
+    struct XaveriusDeviceBackendOps ops;
+    XaveriusDeviceBackendRegistration reg;
+    XaveriusPhysicalDevice *dev = NULL;
+    uint64_t dev_gen = 0, bind_gen = 0;
+    XaveriusRegistryCreateInfo create_info = {
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1,
+        .ddx_binding_preference_owner_keys = NULL,
+        .ddx_binding_preference_count = 0,
+    };
+
+    create_test_lease();
+
+    assert(XaveriusRegistryInit(&create_info) == true);
+
+    /* Create a role WITH lease (not permanent) so it can quiesce normally */
+    make_valid_desc(&desc, "shutdown-guard-role");
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleLease(role) != NULL);
+
+    /* Register a device */
+    id.bus = 99;
+    id.device = 1;
+    memset(id.driver_uuid, 0x88, sizeof(id.driver_uuid));
+    setup_min_ops(&ops, true);
+    snapshot_result_mode = XAVERIUS_BACKEND_SUCCESS;
+    setup_min_reg(&reg, &id, &ops, role);
+    assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev, &dev_gen,
+                                             &bind_gen) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(dev != NULL);
+
+    /* Calling BeginModuleRoleShutdown before BeginShutdown should fail */
+    assert(XaveriusRegistryBeginModuleRoleShutdown() == false);
+
+    /* Now call BeginShutdown */
+    assert(XaveriusRegistryBeginShutdown() == true);
+
+    /* Quiesce the role (should succeed now that shutdown has begun) */
+    reset_hook_counts();
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(test_quiesce_calls == 1);
+
+    /* Now BeginModuleRoleShutdown should succeed (finalize the quiesced role) */
+    assert(XaveriusRegistryBeginModuleRoleShutdown() == true);
+
+    /* Clean up */
+    XaveriusRegistryFini();
+}
+ 
+ 
 const testfunc_t*
 xaverius_registry_test(void)
 {
@@ -2607,6 +2731,8 @@ xaverius_registry_test(void)
         /* Normative ModuleLease API contract tests */
         xaverius_registry_lease_refcount_overflow,
         xaverius_registry_lease_duplicate_release,
+        xaverius_registry_begin_module_role_shutdown_guard,
+        xaverius_registry_init_idempotent_after_shutdown,
         NULL,
     };
 
