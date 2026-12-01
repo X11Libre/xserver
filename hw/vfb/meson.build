@@ -1,17 +1,31 @@
+srcs = [
+    'InitInput.c',
+    'InitOutput.c',
+    '../../mi/miinitext.c',
+    '../../mi/miinitext.h',
+    '../stubs/ddxBeforeReset.c',
+]
+
 vfb_glamor = []
-vfb_args = ['-DVFB_SERVER_NAME="Xvfb"']
 if build_glamor
     vfb_glamor += glamor
-    vfb_args += '-DVFB_GLAMOR'
 endif
 
 xvfb_server = executable(
     'Xvfb',
-    vfb_sources,
+    srcs,
     include_directories: inc,
     dependencies: common_dep,
-    c_args: vfb_args,
-    link_with: [vfb_glamor, vfb_libs],
+    link_with: [
+        vfb_glamor,
+        libxserver_main,
+        libxserver_fb,
+        libxserver,
+        libxserver_xkeyboard_stubs,
+        libxserver_xi_stubs,
+        libxserver_glx,
+        libglxvnd,
+    ],
     install: true,
 )
 
