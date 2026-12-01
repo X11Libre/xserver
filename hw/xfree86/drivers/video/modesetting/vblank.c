@@ -753,7 +753,19 @@ ms_vblank_screen_init(ScreenPtr screen)
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
     modesettingEntPtr ms_ent = ms_ent_priv(scrn);
+    xf86CrtcConfigPtr xf86_config = XF86_CRTC_CONFIG_PTR(scrn);
+    int c;
+
     ms_drm_queue_init();
+
+    /* A new event epoch must not coalesce waits with MSCs from a detached
+     * Screen whose kernel events may still be pending. */
+    for (c = 0; c < xf86_config->num_crtc; c++) {
+        drmmode_crtc_private_ptr drmmode_crtc =
+            xf86_config->crtc[c]->driver_private;
+
+        drmmode_crtc->next_msc = UINT64_MAX;
+    }
 
     ms_ent->event_context.version = 4;
     ms_ent->event_context.vblank_handler = ms_drm_handler;
