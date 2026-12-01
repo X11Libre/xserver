@@ -649,6 +649,13 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
     /* Queue an event if the next queued MSC isn't soon enough */
     drmmode_crtc = crtc->driver_private;
     drmmode_crtc->next_msc = next_msc;
+
+    /* xf86CrtcCloseScreen() clears randr_crtc before late DRM events are
+     * necessarily delivered.  The queue records above are still retired,
+     * but no new wait may be armed against a detached RandR CRTC. */
+    if (!crtc->randr_crtc)
+        return;
+
     if (msc < next_msc &&
         !ms_queue_vblank_internal(crtc, MS_QUEUE_ABSOLUTE, msc, NULL, seq, FALSE)) {
         struct xorg_list expired;
