@@ -89,6 +89,7 @@ typedef struct
     ms_drm_fd_owner fd_owner;
     x_server_generation_t fd_wakeup_registered; /* server generation for which fd has been registered for wakeup handling */
     int fd_wakeup_ref;
+    uint64_t event_epoch; /* advanced when the last Screen detaches */
     unsigned int assigned_crtcs;
     drmEventContext event_context;
 } modesettingEntRec, *modesettingEntPtr;
@@ -111,6 +112,7 @@ struct ms_drm_queue {
     void *data;
     ScrnInfoPtr scrn;
     modesettingEntPtr entity;
+    uint64_t event_epoch; /* epoch captured when this event was queued */
     ms_drm_handler_proc handler;
     ms_drm_abort_proc abort;
     Bool kernel_queued;

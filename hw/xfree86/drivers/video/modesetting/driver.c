@@ -465,8 +465,13 @@ ms_setup_entity(ScrnInfoPtr scrn, int entity_num)
 
     xf86SetEntityInstanceForScreen(scrn, entity_num, xf86GetNumEntityInstances(entity_num) - 1);
 
-    if (!pPriv->ptr)
+    if (!pPriv->ptr) {
+        modesettingEntPtr ms_ent;
+
         pPriv->ptr = XNFcallocarray(1, sizeof(modesettingEntRec));
+        ms_ent = pPriv->ptr;
+        ms_ent->event_epoch = 1;
+    }
 }
 
 #ifdef XSERVER_LIBPCIACCESS
