@@ -73,8 +73,8 @@ struct ms_drm_retired_fb {
     uint64_t stream_id;
 };
 
-static bool
-ms_drm_query_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
+/* Query the framebuffer currently bound to a CRTC for retirement checks. */
+static bool ms_drm_query_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
 {
     modesettingEntPtr entity = data;
     drmModeCrtcPtr crtc = drmModeGetCrtc(entity->fd, crtc_id);
@@ -88,8 +88,8 @@ ms_drm_query_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
     return true;
 }
 
-static bool
-ms_drm_query_plane_fb(void *data, uint32_t plane_id, uint32_t *fb_id)
+/* Query the framebuffer currently bound to a plane for retirement checks. */
+static bool ms_drm_query_plane_fb(void *data, uint32_t plane_id, uint32_t *fb_id)
 {
     modesettingEntPtr entity = data;
     drmModePlanePtr plane = drmModeGetPlane(entity->fd, plane_id);
