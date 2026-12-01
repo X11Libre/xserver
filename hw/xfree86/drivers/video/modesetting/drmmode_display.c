@@ -859,8 +859,11 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
     }
 
     if (ret == 0)
-        drmModeAtomicCommit(ms->fd, req, mode_flags, NULL);
+        ret = drmModeAtomicCommit(ms->fd, req, mode_flags, NULL);
     drmModeAtomicFree(req);
+
+    if (ret == 0)
+        ms_drm_retire_fbs(ms_ent_priv(scrn));
 
     ms->pending_modeset = TRUE;
     xf86DPMSSet(scrn, dpms, flags);
@@ -890,8 +893,10 @@ drmmode_output_disable(xf86OutputPtr output)
     if (ret == 0)
         ret = drmModeAtomicCommit(ms->fd, req, flags, NULL);
 
-    if (ret == 0)
+    if (ret == 0) {
         drmmode_output->current_crtc = NULL;
+        ms_drm_retire_fbs(ms_ent_priv(output->scrn));
+    }
 
     drmModeAtomicFree(req);
     return ret;
