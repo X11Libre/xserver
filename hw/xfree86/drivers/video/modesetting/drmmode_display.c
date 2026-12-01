@@ -83,7 +83,7 @@ ms_drm_query_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
         return false;
     }
 
-    *fb_id = crtc->mode_valid ? crtc->buffer_id : 0;
+    *fb_id = crtc->buffer_id;
     drmModeFreeCrtc(crtc);
     return true;
 }
