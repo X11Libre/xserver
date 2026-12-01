@@ -49,6 +49,7 @@ ms_pageflip_state_finish(struct ms_pageflip_state *state)
 enum ms_pageflip_physical_result {
     MS_PAGEFLIP_PHYSICAL_MISMATCH,
     MS_PAGEFLIP_PHYSICAL_NOT_ACCEPTED,
+    MS_PAGEFLIP_PHYSICAL_QUERY_FAILED,
     MS_PAGEFLIP_PHYSICAL_COMPLETED,
 };
 
@@ -62,7 +63,8 @@ ms_pageflip_pending_targets_fb(uint64_t record_stream, uint32_t record_fb,
 static inline enum ms_pageflip_physical_result
 ms_pageflip_physical_complete(uint64_t record_stream, uint32_t record_seq,
                               bool accepted, uint64_t stream, uint32_t seq,
-                              uint32_t target_fb, uint32_t *current_fb)
+                              bool scanout_valid, uint32_t observed_fb,
+                              uint32_t *current_fb)
 {
     if (record_stream != stream || record_seq != seq) {
         return MS_PAGEFLIP_PHYSICAL_MISMATCH;
@@ -72,7 +74,11 @@ ms_pageflip_physical_complete(uint64_t record_stream, uint32_t record_seq,
         return MS_PAGEFLIP_PHYSICAL_NOT_ACCEPTED;
     }
 
-    *current_fb = target_fb;
+    if (!scanout_valid) {
+        return MS_PAGEFLIP_PHYSICAL_QUERY_FAILED;
+    }
+
+    *current_fb = observed_fb;
     return MS_PAGEFLIP_PHYSICAL_COMPLETED;
 }
 

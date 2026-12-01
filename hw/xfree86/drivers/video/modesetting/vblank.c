@@ -146,6 +146,17 @@ ms_drm_entity_find_crtc(modesettingEntPtr entity, uint32_t crtc_id)
 }
 
 static void
+ms_drm_entity_invalidate_crtc(modesettingEntPtr entity, uint32_t crtc_id)
+{
+    struct ms_drm_current_scanout *scanout;
+
+    scanout = ms_drm_entity_find_crtc(entity, crtc_id);
+    if (scanout) {
+        scanout->valid = false;
+    }
+}
+
+static void
 ms_drm_entity_set_current_fb(modesettingEntPtr entity, uint32_t crtc_id,
                              uint32_t fb_id)
 {
@@ -658,6 +669,7 @@ static void
 ms_drm_entity_complete_physical_flip(modesettingEntPtr entity, uint32_t seq)
 {
     struct ms_drm_pending_flip *physical;
+    drmModeCrtcPtr crtc;
     uint32_t current_fb = 0;
     enum ms_pageflip_physical_result result;
 
@@ -666,16 +678,33 @@ ms_drm_entity_complete_physical_flip(modesettingEntPtr entity, uint32_t seq)
         return;
     }
 
+    crtc = drmModeGetCrtc(entity->fd, physical->crtc_id);
     result = ms_pageflip_physical_complete(physical->stream_id,
                                            physical->seq,
                                            physical->accepted,
                                            entity->drm_stream_id, seq,
-                                           physical->fb_id, &current_fb);
-    if (result != MS_PAGEFLIP_PHYSICAL_COMPLETED) {
+                                           crtc != NULL,
+                                           crtc && crtc->mode_valid ?
+                                               crtc->buffer_id : 0,
+                                           &current_fb);
+    if (result == MS_PAGEFLIP_PHYSICAL_MISMATCH ||
+        result == MS_PAGEFLIP_PHYSICAL_NOT_ACCEPTED) {
+        if (crtc) {
+            drmModeFreeCrtc(crtc);
+        }
         return;
     }
 
-    ms_drm_entity_set_current_fb(entity, physical->crtc_id, current_fb);
+    if (result == MS_PAGEFLIP_PHYSICAL_COMPLETED) {
+        ms_drm_entity_set_current_fb(entity, physical->crtc_id, current_fb);
+    } else {
+        ms_drm_entity_invalidate_crtc(entity, physical->crtc_id);
+    }
+
+    if (crtc) {
+        drmModeFreeCrtc(crtc);
+    }
+
     xorg_list_del(&physical->list);
     free(physical);
     ms_drm_retire_fbs(entity);

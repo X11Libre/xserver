@@ -128,7 +128,7 @@ test_late_physical_event_completes_after_logical_abort(void)
     uint32_t current_fb = 11;
 
     /* Logical queue state is deliberately absent; physical state is enough. */
-    assert(ms_pageflip_physical_complete(3, 42, true, 3, 42, 99,
+    assert(ms_pageflip_physical_complete(3, 42, true, 3, 42, true, 99,
                                          &current_fb) ==
            MS_PAGEFLIP_PHYSICAL_COMPLETED);
     assert(current_fb == 99);
@@ -139,7 +139,7 @@ test_old_stream_event_cannot_complete_new_submission(void)
 {
     uint32_t current_fb = 11;
 
-    assert(ms_pageflip_physical_complete(4, 42, true, 5, 42, 99,
+    assert(ms_pageflip_physical_complete(4, 42, true, 5, 42, true, 99,
                                          &current_fb) ==
            MS_PAGEFLIP_PHYSICAL_MISMATCH);
     assert(current_fb == 11);
@@ -150,7 +150,7 @@ test_wrong_sequence_event_cannot_complete_submission(void)
 {
     uint32_t current_fb = 11;
 
-    assert(ms_pageflip_physical_complete(4, 42, true, 4, 43, 99,
+    assert(ms_pageflip_physical_complete(4, 42, true, 4, 43, true, 99,
                                          &current_fb) ==
            MS_PAGEFLIP_PHYSICAL_MISMATCH);
     assert(current_fb == 11);
@@ -161,10 +161,34 @@ test_unaccepted_event_cannot_advance_scanout(void)
 {
     uint32_t current_fb = 11;
 
-    assert(ms_pageflip_physical_complete(4, 42, false, 4, 42, 99,
+    assert(ms_pageflip_physical_complete(4, 42, false, 4, 42, true, 99,
                                          &current_fb) ==
            MS_PAGEFLIP_PHYSICAL_NOT_ACCEPTED);
     assert(current_fb == 11);
+}
+
+
+static void
+test_late_event_uses_observed_scanout_after_newer_modeset(void)
+{
+    uint32_t current_fb = 55;
+
+    /* The event's target was 99, but a newer modeset now owns scanout 55. */
+    assert(ms_pageflip_physical_complete(7, 81, true, 7, 81, true, 55,
+                                         &current_fb) ==
+           MS_PAGEFLIP_PHYSICAL_COMPLETED);
+    assert(current_fb == 55);
+}
+
+static void
+test_event_query_failure_does_not_guess_scanout(void)
+{
+    uint32_t current_fb = 55;
+
+    assert(ms_pageflip_physical_complete(7, 81, true, 7, 81, false, 99,
+                                         &current_fb) ==
+           MS_PAGEFLIP_PHYSICAL_QUERY_FAILED);
+    assert(current_fb == 55);
 }
 
 static void
@@ -190,6 +214,8 @@ modesetting_pageflip_state_test(void)
         test_old_stream_event_cannot_complete_new_submission,
         test_wrong_sequence_event_cannot_complete_submission,
         test_unaccepted_event_cannot_advance_scanout,
+        test_late_event_uses_observed_scanout_after_newer_modeset,
+        test_event_query_failure_does_not_guess_scanout,
         test_current_scanout_blocks_fb_retirement,
         NULL,
     };
