@@ -59,6 +59,7 @@ void XaveriusExtensionInit(void)
         .struct_size = sizeof(XaveriusRegistryCreateInfo),
         .abi_version = 1,
         .ddx_binding_preference_owner_keys = NULL,
+        .ddx_binding_preference_count = 0,
     };
     if (!XaveriusRegistryInit(&create_info)) {
         FatalError("failed to initialize Xaverius PhysicalDevice registry\n");

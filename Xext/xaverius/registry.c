@@ -66,10 +66,6 @@ uint32_t xaverius_tombstone_count = 0;
 struct xorg_list xaverius_module_roles = { 0 };
 uint32_t xaverius_module_role_count = 0;
 
-/* Test injection: when true, final lease unpin returns INTERNAL_ERROR
- * and preserves the final owner reference for retry. */
-bool final_unpin_fails = false;
-
 /* Registered discovery sources */
 struct xorg_list xaverius_discovery_sources = { 0 };
 uint32_t xaverius_discovery_source_count = 0;
@@ -151,10 +147,6 @@ static bool xaverius_registry_initialized = false;
 static char **xaverius_binding_preference_owner_keys = NULL;
 static uint32_t xaverius_binding_preference_count = 0;
 
-/* Test-only: pending preference list for next XaveriusRegistryInit call.
- * For backward compatibility with existing tests. Not part of production API. */
-static const char * const *xaverius_test_pending_preferences = NULL;
-
 bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info)
 {
     if (!XaveriusPhysicalDeviceTypeInit())
@@ -163,43 +155,55 @@ bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info)
     if (xaverius_registry_initialized)
         return true;
 
-    /* Determine preference source: create_info takes priority, then test-only pending */
+    /* Validate create_info pointer+count combination if provided */
     const char * const *src_keys = NULL;
-    if (create_info != NULL && create_info->ddx_binding_preference_owner_keys != NULL) {
-        src_keys = create_info->ddx_binding_preference_owner_keys;
-    } else if (xaverius_test_pending_preferences != NULL) {
-        src_keys = xaverius_test_pending_preferences;
-    }
-
-    /* Copy the preference list if provided */
-    if (src_keys != NULL) {
-        uint32_t count = 0;
-        /* Count the keys */
-        while (src_keys[count] != NULL)
-            count++;
-
-        if (count > 0) {
-            xaverius_binding_preference_owner_keys = calloc(count + 1, sizeof(char *));
-            if (xaverius_binding_preference_owner_keys == NULL)
+    uint32_t count = 0;
+    if (create_info != NULL) {
+        if (create_info->struct_size != sizeof(XaveriusRegistryCreateInfo))
+            return false;
+        if (create_info->abi_version != 1)
+            return false;
+        if (create_info->ddx_binding_preference_count != 0) {
+            if (create_info->ddx_binding_preference_owner_keys == NULL)
                 return false;
-
-            for (uint32_t i = 0; i < count; i++) {
-                xaverius_binding_preference_owner_keys[i] = strdup(src_keys[i]);
-                if (xaverius_binding_preference_owner_keys[i] == NULL) {
-                    /* Cleanup on failure */
-                    for (uint32_t j = 0; j < i; j++)
-                        free(xaverius_binding_preference_owner_keys[j]);
-                    free(xaverius_binding_preference_owner_keys);
-                    xaverius_binding_preference_owner_keys = NULL;
-                    return false;
-                }
-            }
-            xaverius_binding_preference_count = count;
+            src_keys = create_info->ddx_binding_preference_owner_keys;
+            count = create_info->ddx_binding_preference_count;
         }
     }
 
-    /* Clear test-only pending preferences after use */
-    xaverius_test_pending_preferences = NULL;
+    /* Copy the preference list if provided */
+    if (count > 0) {
+        /* Validate: all entries must be non-NULL and non-empty */
+        for (uint32_t i = 0; i < count; i++) {
+            if (src_keys[i] == NULL || src_keys[i][0] == '\0')
+                return false;
+        }
+
+        /* Check for duplicates */
+        for (uint32_t i = 0; i < count; i++) {
+            for (uint32_t j = i + 1; j < count; j++) {
+                if (strcmp(src_keys[i], src_keys[j]) == 0)
+                    return false;
+            }
+        }
+
+        xaverius_binding_preference_owner_keys = calloc(count + 1, sizeof(char *));
+        if (xaverius_binding_preference_owner_keys == NULL)
+            return false;
+
+        for (uint32_t i = 0; i < count; i++) {
+            xaverius_binding_preference_owner_keys[i] = strdup(src_keys[i]);
+            if (xaverius_binding_preference_owner_keys[i] == NULL) {
+                /* Cleanup on failure */
+                for (uint32_t j = 0; j < i; j++)
+                    free(xaverius_binding_preference_owner_keys[j]);
+                free(xaverius_binding_preference_owner_keys);
+                xaverius_binding_preference_owner_keys = NULL;
+                return false;
+            }
+        }
+        xaverius_binding_preference_count = count;
+    }
 
     xorg_list_init(&xaverius_physical_devices);
     xaverius_physical_device_count = 0;
@@ -213,13 +217,6 @@ bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info)
     xaverius_observation_count = 0;
     xaverius_registry_initialized = true;
     return true;
-}
-
-/* Test-only: set pending preference list for next XaveriusRegistryInit call.
- * For backward compatibility with existing tests. Not part of production API. */
-void xaverius_binding_preference_set_test(const char * const *preference_keys)
-{
-    xaverius_test_pending_preferences = preference_keys;
 }
 
 /* Helper to free a binding and all its nested operation tables.
@@ -675,15 +672,10 @@ XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
 
     l->refcount--;
 
-    /* Final release: refcount reached 0. Mark as released but do NOT free.
-     * The lease object is retained until server shutdown (RegistryFini)
+    /* Final release: refcount reached 0. The lease is not freed at refcount 0.
      * per Xorg's module lifetime semantics — DDX modules remain loaded
      * for server lifetime. */
     if (l->refcount == 0) {
-        if (final_unpin_fails) {
-            l->refcount = 1;  /* restore for retry */
-            return XAVERIUS_REGISTRY_INTERNAL_ERROR;
-        }
         l->released = true;
     }
 

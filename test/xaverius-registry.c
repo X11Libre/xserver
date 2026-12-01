@@ -29,9 +29,6 @@ static int test_lease_release_calls;
 static int snapshot_calls;
 static int snapshot_result_mode;
 
-/* Test injection point for final unpin failure simulation. */
-extern bool final_unpin_fails;
-
 /* Test fixture lease: allocated via real API, managed by server refcount. */
 static XaveriusModuleLease *test_lease = NULL;
 static XaveriusRegistryResult test_lease_create_result;
@@ -135,7 +132,6 @@ reset_hook_counts(void)
     test_quiesce_calls = 0;
     test_lease_acquire_calls = 0;
     test_lease_release_calls = 0;
-    final_unpin_fails = false;
 }
 
 /* Create a test lease using the real API.
@@ -385,7 +381,7 @@ xaverius_registry_registration_paths(void)
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     make_valid_desc(&desc, "reg-owner");
     reset_hook_counts();
@@ -439,7 +435,7 @@ xaverius_registry_tombstone_lifecycle(void)
     uint64_t obs_id = 0;
     const char source[] = "src-tomb";
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "tomb-owner");
     reset_hook_counts();
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
@@ -521,7 +517,7 @@ xaverius_registry_publish_dix(void)
     }
 
     XaveriusPhysicalDeviceType = 0;
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "pub-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -581,7 +577,7 @@ xaverius_registry_registration_contract(void)
     uint64_t dev_gen = 0, bind_gen = 0;
     uint64_t dev_gen2 = 0, bind_gen2 = 0;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "contract-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -676,7 +672,7 @@ xaverius_registry_observation_edge_cases(void)
     uint64_t obs_id = 0;
     const char source[] = "src-edge";
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "edge-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -791,7 +787,7 @@ xaverius_registry_role_validation_errors(void)
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     /* Test STALE_GENERATION: role quiesced SUCCESS (stale generation) */
     make_valid_desc(&desc, "stale-owner");
@@ -916,7 +912,7 @@ xaverius_registry_sequence_exhaustion(void)
     uint64_t obs_id = 0;
     const char source[] = "src-exhaust";
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "exhaust-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -976,7 +972,7 @@ xaverius_registry_multi_source_removal(void)
     const char source_a[] = "src-a";
     const char source_b[] = "src-b";
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "multi-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -1056,7 +1052,7 @@ xaverius_module_role_admission_gate(void)
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     /* NULL role => AdmissionOpen false. */
     assert(XaveriusModuleRoleAdmissionOpen(NULL) == false);
@@ -1105,7 +1101,7 @@ xaverius_registry_registration_null_identity(void)
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "null-id-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -1131,7 +1127,7 @@ xaverius_registry_registration_snapshot_failure(void)
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "snap-fail-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -1167,7 +1163,7 @@ xaverius_registry_registration_snapshot_bad_data(void)
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "snap-bad-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -1198,7 +1194,7 @@ xaverius_registry_binding_remove_wrong_generation(void)
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "bind-remove-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -1257,7 +1253,7 @@ xaverius_registry_observe_null_identity(void)
     uint64_t obs_id = 0;
     const char source[] = "src-null-id";
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "null-id-obs-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -1299,7 +1295,7 @@ xaverius_registry_confirm_removed_wrong_generation(void)
     uint64_t obs_id = 0;
     const char source[] = "src-wrong-gen";
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "wrong-gen-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -1362,7 +1358,7 @@ xaverius_registry_re_register_snapshot_failure(void)
     uint64_t dev_gen = 0, bind_gen = 0;
     uint64_t dev_gen2 = 0, bind_gen2 = 0;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "re-reg-fail-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -1425,7 +1421,7 @@ xaverius_registry_re_register_snapshot_bad_data(void)
     uint64_t dev_gen = 0, bind_gen = 0;
     uint64_t dev_gen2 = 0, bind_gen2 = 0;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "re-reg-bad-owner");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -1487,6 +1483,7 @@ xaverius_registry_preference_new_wins(void)
         .struct_size = sizeof(XaveriusRegistryCreateInfo),
         .abi_version = 1,
         .ddx_binding_preference_owner_keys = prefs,
+        .ddx_binding_preference_count = 1,
     };
 
     assert(XaveriusRegistryInit(&create_info) == true);
@@ -1546,6 +1543,7 @@ xaverius_registry_preference_existing_wins(void)
         .struct_size = sizeof(XaveriusRegistryCreateInfo),
         .abi_version = 1,
         .ddx_binding_preference_owner_keys = prefs,
+        .ddx_binding_preference_count = 1,
     };
 
     assert(XaveriusRegistryInit(&create_info) == true);
@@ -1602,6 +1600,7 @@ xaverius_registry_preference_ambiguous_no_pref(void)
         .struct_size = sizeof(XaveriusRegistryCreateInfo),
         .abi_version = 1,
         .ddx_binding_preference_owner_keys = NULL,
+        .ddx_binding_preference_count = 0,
     };
 
     assert(XaveriusRegistryInit(&create_info) == true);
@@ -1717,7 +1716,7 @@ xaverius_registry_dix_lifecycle(void)
     }
 
     XaveriusPhysicalDeviceType = 0;
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "dix-life");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
 
@@ -1780,8 +1779,7 @@ xaverius_registry_fini_quiesce_pending_failure(void)
     uint64_t dev_gen = 0, bind_gen = 0;
     static const char *prefs[] = { NULL };
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
-    xaverius_binding_preference_set_test(prefs);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=0}) == true);
 
     make_valid_desc(&desc, "role-ok");
     assert(XaveriusModuleRoleCreate(&desc, &role_ok) == XAVERIUS_REGISTRY_SUCCESS);
@@ -1880,7 +1878,7 @@ xaverius_registry_fini_quiesce_pending_failure(void)
     assert(test_retain_calls == 0);
     assert(test_release_calls == 0);
 
-    xaverius_binding_preference_set_test(NULL);
+    
 }
 
 static void
@@ -1898,8 +1896,8 @@ xaverius_registry_quiesce_retry_retirement(void)
     uint64_t role_pend_gen = 0, role_fail_gen = 0;
     static const char *prefs[] = { NULL };
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
-    xaverius_binding_preference_set_test(prefs);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=1}) == true);
 
     /* Role that first quiesces PENDING, later retries SUCCESS. */
     make_valid_desc(&desc, "role-pend-retry");
@@ -2008,7 +2006,7 @@ xaverius_registry_quiesce_retry_retirement(void)
     XaveriusPhysicalDeviceRelease(dev_fail);
     /* XaveriusModuleRoleFinalize(role_fail) would be a no-op — role is
      * quarantined and stays retained until server shutdown. */
-    xaverius_binding_preference_set_test(NULL);
+    
 }
 
 static void
@@ -2042,8 +2040,8 @@ xaverius_registry_preference_cannot_replace_published(void)
         dix_inited = 1;
     }
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
-    xaverius_binding_preference_set_test(prefs);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=1}) == true);
 
     make_valid_desc(&desc, "other-role");
     assert(XaveriusModuleRoleCreate(&desc, &role1) == XAVERIUS_REGISTRY_SUCCESS);
@@ -2084,7 +2082,7 @@ xaverius_registry_preference_cannot_replace_published(void)
     XaveriusModuleRoleFinalize(role1);
     XaveriusModuleRoleFinalize(role2);
     XaveriusRegistryFini();
-    xaverius_binding_preference_set_test(NULL);
+    
 }
 
 static void
@@ -2098,7 +2096,7 @@ xaverius_registry_init_reentry(void)
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     assert(xaverius_physical_device_count == 0);
     assert(xaverius_module_role_count == 0);
 
@@ -2117,7 +2115,7 @@ xaverius_registry_init_reentry(void)
     assert(dev != NULL);
     assert(xaverius_physical_device_count == 1);
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     assert(xaverius_module_role_count == 1);
     assert(xaverius_physical_device_count == 1);
 
@@ -2152,8 +2150,8 @@ xaverius_registry_shared_owner_lease(void)
     XaveriusRegistryResult res;
     static const char *prefs[] = { NULL };
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
-    xaverius_binding_preference_set_test(prefs);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=1}) == true);
 
     /* Create test lease using real API */
     create_test_lease();
@@ -2214,7 +2212,7 @@ xaverius_registry_shared_owner_lease(void)
     assert(lease1 != NULL);
 
     XaveriusRegistryFini();
-    xaverius_binding_preference_set_test(NULL);
+    
 }
 
 
@@ -2235,8 +2233,8 @@ xaverius_registry_owner_release_after_all_roles(void)
     XaveriusRegistryResult res;
     static const char *prefs[] = { NULL };
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
-    xaverius_binding_preference_set_test(prefs);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=1}) == true);
 
     /* Create test lease using real API */
     create_test_lease();
@@ -2292,7 +2290,7 @@ xaverius_registry_owner_release_after_all_roles(void)
      * Do NOT dereference lease after this point. */
 
     XaveriusRegistryFini();
-    xaverius_binding_preference_set_test(NULL);
+    
 }
 
 
@@ -2304,8 +2302,8 @@ xaverius_registry_failed_role_creation_no_lease(void)
     XaveriusModuleLease *lease = NULL;
     static const char *prefs[] = { NULL };
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
-    xaverius_binding_preference_set_test(prefs);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=1}) == true);
 
     /* Create a lease using real API */
     create_test_lease();
@@ -2338,7 +2336,7 @@ xaverius_registry_failed_role_creation_no_lease(void)
     /* Clean up */
     XaveriusRegistryFinalizeModuleRoleShutdown(role);
     XaveriusRegistryFini();
-    xaverius_binding_preference_set_test(NULL);
+    
 }
 
 
@@ -2355,8 +2353,8 @@ xaverius_registry_permanent_role_no_loader_lease(void)
     XaveriusRegistryResult res;
     static const char *prefs[] = { NULL };
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
-    xaverius_binding_preference_set_test(prefs);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=1}) == true);
 
     /* Create role WITHOUT a module lease (permanent role) */
     memset(&desc, 0, sizeof(desc));
@@ -2401,7 +2399,7 @@ xaverius_registry_permanent_role_no_loader_lease(void)
     assert(test_release_calls == 1);  /* role-resource release hook called once */
 
     XaveriusRegistryFini();
-    xaverius_binding_preference_set_test(NULL);
+    
 }
 
 
@@ -2419,8 +2417,8 @@ xaverius_registry_ordered_exact_once_release(void)
     XaveriusRegistryResult res;
     static const char *prefs[] = { NULL };
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
-    xaverius_binding_preference_set_test(prefs);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=1}) == true);
 
     /* Create test lease using real API */
     create_test_lease();
@@ -2473,7 +2471,7 @@ xaverius_registry_ordered_exact_once_release(void)
     assert(lease->refcount == 1);
 
     XaveriusRegistryFini();
-    xaverius_binding_preference_set_test(NULL);
+    
 }
 
 
@@ -2489,7 +2487,7 @@ xaverius_registry_lease_refcount_overflow(void)
     XaveriusRegistryResult res;
     uint32_t i;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     /* Create a lease using real API */
     test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
@@ -2532,7 +2530,7 @@ xaverius_registry_lease_duplicate_release(void)
     XaveriusModuleLease *lease = NULL;
     XaveriusRegistryResult res;
 
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     /* Create a lease using real API */
     test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
@@ -2553,39 +2551,6 @@ xaverius_registry_lease_duplicate_release(void)
     /* Note: Cannot test duplicate release on freed lease due to use-after-free.
      * The API cannot detect use-after-free. Caller must not call Release
      * after the lease has been freed (refcount reached 0). */
-
-    XaveriusRegistryFini();
-}
-
-
-static void
-xaverius_registry_lease_final_unpin_failure(void)
-{
-    XaveriusModuleLease *lease = NULL;
-    XaveriusRegistryResult res;
-
-    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL}) == true);
-
-    /* Create a lease using real API */
-    test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
-    lease = XaveriusModuleLeaseCreate((void *)0x1, &test_lease_create_result);
-    assert(lease != NULL);
-    assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
-    assert(lease->refcount == 1);
-
-    /* Inject final unpin failure */
-    final_unpin_fails = true;
-
-    /* Release - should fail with INTERNAL_ERROR and preserve refcount */
-    res = XaveriusModuleLeaseRelease(lease);
-    assert(res == XAVERIUS_REGISTRY_INTERNAL_ERROR);
-    assert(lease->refcount == 1);  /* preserved for retry */
-
-    /* Clear injection, retry - should succeed now */
-    final_unpin_fails = false;
-    res = XaveriusModuleLeaseRelease(lease);
-    assert(res == XAVERIUS_REGISTRY_SUCCESS);
-    /* lease not freed at refcount 0 */
 
     XaveriusRegistryFini();
 }
@@ -2638,7 +2603,6 @@ xaverius_registry_test(void)
         /* Normative ModuleLease API contract tests */
         xaverius_registry_lease_refcount_overflow,
         xaverius_registry_lease_duplicate_release,
-        xaverius_registry_lease_final_unpin_failure,
         NULL,
     };
 

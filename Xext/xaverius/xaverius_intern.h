@@ -413,7 +413,8 @@ extern RESTYPE XaveriusPhysicalDeviceType;
 typedef struct {
     uint32_t struct_size;
     uint32_t abi_version;
-    const char * const *ddx_binding_preference_owner_keys;  /* NULL-terminated array; copied on init */
+    const char * const *ddx_binding_preference_owner_keys;  /* copied array; must have count entries */
+    uint32_t ddx_binding_preference_count;  /* number of entries in the array; 0 = empty/no preference */
 } XaveriusRegistryCreateInfo;
 
 bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info);
@@ -516,10 +517,6 @@ XaveriusRegistryResult xaverius_create_ordering_key(
     const XaveriusDeviceIdentity *identity,
     const char *owner_key);
 int xaverius_compare_ordering_key(const char *a, const char *b);
-
-/* Test-only: set pending preference list for next XaveriusRegistryInit call.
- * For backward compatibility with existing tests. Not part of production API. */
-void xaverius_binding_preference_set_test(const char * const *preference_keys);
 
 /* ---- Observation / removal (Stage 3) ---- */
 /* Discovery source and observation bookkeeping (minimal, server-side only).
