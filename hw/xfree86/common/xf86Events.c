@@ -233,10 +233,10 @@ xf86ProcessActionEvent(ActionEvent action, void *arg)
 void
 xf86Wakeup(void *blockData, int err)
 {
+    /* Only libseat needs a VT leave on termination to release its devices */
     if (xf86VTSwitchPending() ||
-        (dispatchException & DE_TERMINATE)){
-            xf86VTSwitch();
-    }
+        ((dispatchException & DE_TERMINATE) && seatd_libseat_controls_session()))
+        xf86VTSwitch();
 }
 
 /*
