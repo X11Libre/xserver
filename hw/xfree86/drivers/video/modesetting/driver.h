@@ -213,6 +213,7 @@ uint32_t ms_drm_queue_alloc(xf86CrtcPtr crtc,
                             void *data,
                             ms_drm_handler_proc handler,
                             ms_drm_abort_proc abort);
+void ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq);
 
 typedef enum ms_queue_flag {
     MS_QUEUE_ABSOLUTE = 0,

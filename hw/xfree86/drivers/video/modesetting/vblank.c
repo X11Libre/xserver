@@ -318,6 +318,25 @@ ms_drm_set_seq_queued(modesettingEntPtr entity, uint32_t seq, uint64_t msc)
     }
 }
 
+/*
+ * Mark a successfully submitted KMS pageflip as kernel-owned. Unlike vblank
+ * requests, pageflip submissions do not pass through ms_drm_set_seq_queued().
+ */
+void
+ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq)
+{
+    modesettingEntPtr entity = ms_ent_priv(scrn);
+    struct ms_drm_queue *q;
+
+    xorg_list_for_each_entry(q, &ms_drm_queue, list) {
+        if (q->seq == seq && q->entity == entity &&
+            q->event_epoch == entity->event_epoch) {
+            q->kernel_queued = TRUE;
+            return;
+        }
+    }
+}
+
 static Bool
 ms_queue_coalesce(xf86CrtcPtr crtc, uint32_t seq, uint64_t msc)
 {
