@@ -2,7 +2,7 @@
 
 | Item | Value |
 |------|-------|
-| **HEAD** | (to be set after commit) |
+| **HEAD** | `40a5b2933f6f8204689bf96f03a5b616ec9c98de` (32 commits ahead of `wip/xaverius` at `9cc27e103`) |
 | **Branch** | `wip/xaverius-nautilus` |
 | **Build Status** | ✅ Clean (`ninja -C build-xaverius -Dwerror=true`, all targets link, exit 0) |
 | **Unit Tests** | ✅ All 35 registry tests + 7 QV tests pass; pre-existing `signal_logging_test` FAIL unrelated to xaverius |
