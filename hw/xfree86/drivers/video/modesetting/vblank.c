@@ -93,6 +93,32 @@ ms_drm_entity_register(modesettingEntPtr entity)
 
 static void ms_drm_entity_invalidate_scanout(modesettingEntPtr entity);
 
+/*
+ * A final DRM fd close destroys the kernel event stream and its FB
+ * registrations. Unlike a passed-fd detach, no physical completion can
+ * arrive later, so discard all entity-owned records for that stream.
+ */
+static void
+ms_drm_entity_clear_physical_state(modesettingEntPtr entity)
+{
+    struct ms_drm_pending_flip *physical, *physical_tmp;
+    struct ms_drm_current_scanout *scanout, *scanout_tmp;
+
+    xorg_list_for_each_entry_safe(physical, physical_tmp,
+                                  &entity->pending_flips, list) {
+        xorg_list_del(&physical->list);
+        free(physical);
+    }
+
+    xorg_list_for_each_entry_safe(scanout, scanout_tmp,
+                                  &entity->current_scanout, list) {
+        xorg_list_del(&scanout->list);
+        free(scanout);
+    }
+
+    ms_drm_forget_retired_fbs(entity);
+}
+
 void
 ms_drm_entity_fd_open(modesettingEntPtr entity, int fd)
 {
@@ -114,7 +140,7 @@ ms_drm_entity_fd_closed(modesettingEntPtr entity)
     entity->drm_stream_id =
         ms_pageflip_stream_id_after_fd_close(entity->drm_stream_id, false);
     entity->drm_stream_fd = -1;
-    ms_drm_entity_invalidate_scanout(entity);
+    ms_drm_entity_clear_physical_state(entity);
 }
 
 /* The inherited -masterfd keeps the underlying DRM file and event queue alive. */
