@@ -1150,10 +1150,33 @@ drmmode_SharedPixmapFlip(PixmapPtr frontTarget, xf86CrtcPtr crtc,
     event_args->drmmode = drmmode;
     event_args->flip = TRUE;
 
+    if (!drmmode_crtc->prime_pixmap) {
+        free(event_args);
+        return FALSE;
+    }
+
+    msPixmapPrivPtr ppriv_back = msGetPixmapPriv(drmmode,
+                                                  drmmode_crtc->prime_pixmap);
+    if (!ppriv_back) {
+        free(event_args);
+        return FALSE;
+    }
+
     ppriv_front->flip_seq =
         ms_drm_queue_alloc(crtc, event_args,
                            drmmode_SharedPixmapVBlankEventHandler,
                            drmmode_SharedPixmapVBlankEventAbort);
+    if (!ppriv_front->flip_seq) {
+        free(event_args);
+        return FALSE;
+    }
+
+    if (!ms_drm_queue_prepare_pageflip(crtc, ppriv_front->flip_seq,
+                                       ppriv_back->fb_id, ppriv_front->fb_id,
+                                       FALSE)) {
+        ms_drm_abort_seq(crtc->scrn, ppriv_front->flip_seq);
+        return FALSE;
+    }
 
     if (drmModePageFlip(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
                         ppriv_front->fb_id, DRM_MODE_PAGE_FLIP_EVENT,
@@ -1162,6 +1185,7 @@ drmmode_SharedPixmapFlip(PixmapPtr frontTarget, xf86CrtcPtr crtc,
         return FALSE;
     }
 
+    ms_drm_queue_mark_kernel_queued(crtc->scrn, ppriv_front->flip_seq);
     return TRUE;
 }
 
