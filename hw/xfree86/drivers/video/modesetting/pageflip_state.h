@@ -86,11 +86,15 @@ ms_pageflip_pending_targets_fb(uint64_t record_stream, uint32_t record_fb,
     return record_stream == stream && record_fb == fb_id;
 }
 
+typedef bool (*ms_pageflip_get_crtc_fb_proc)(void *data, uint32_t crtc_id,
+                                             uint32_t *fb_id);
+
 static inline enum ms_pageflip_physical_result
 ms_pageflip_physical_complete(uint64_t record_stream, uint32_t record_seq,
                               bool accepted, uint64_t stream, uint32_t seq,
-                              bool scanout_valid, uint32_t observed_fb,
-                              uint32_t *current_fb)
+                              uint32_t crtc_id,
+                              ms_pageflip_get_crtc_fb_proc get_crtc_fb,
+                              void *data, uint32_t *current_fb)
 {
     if (record_stream != stream || record_seq != seq) {
         return MS_PAGEFLIP_PHYSICAL_MISMATCH;
@@ -100,11 +104,10 @@ ms_pageflip_physical_complete(uint64_t record_stream, uint32_t record_seq,
         return MS_PAGEFLIP_PHYSICAL_NOT_ACCEPTED;
     }
 
-    if (!scanout_valid) {
+    if (!get_crtc_fb(data, crtc_id, current_fb)) {
         return MS_PAGEFLIP_PHYSICAL_QUERY_FAILED;
     }
 
-    *current_fb = observed_fb;
     return MS_PAGEFLIP_PHYSICAL_COMPLETED;
 }
 
