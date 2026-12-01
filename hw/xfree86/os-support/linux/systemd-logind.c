@@ -210,7 +210,9 @@ systemd_logind_release_fd(int _major, int _minor, int fd)
 
     reply = dbus_connection_send_with_reply_and_block(info->conn, msg,
                                                       DBUS_TIMEOUT_USE_DEFAULT, &error);
-    if (!reply)
+    /* logind drops a removed device itself, which can beat this call */
+    if (!reply &&
+        !dbus_error_has_name(&error, "org.freedesktop.login1.DeviceNotTaken"))
         LogMessage(X_ERROR, "systemd-logind: failed to release device: %s\n",
                    error.message);
 
