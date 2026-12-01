@@ -30,6 +30,7 @@
 #include <xf86drm.h>
 
 #include "driver.h"
+#include "pageflip_state.h"
 #include "drmmode_bo.h"
 
 /*
@@ -101,11 +102,7 @@ struct ms_flipdata {
     int ref_count;
     /* Outstanding logical CRTC callbacks, independent of object lifetime. */
     int pending_flips;
-    bool submission_done;
-    bool any_submitted;
-    bool aborted;
-    bool reference_event_received;
-    bool callback_done;
+    struct ms_pageflip_state state;
     uint64_t fe_msc;
     uint64_t fe_usec;
     uint32_t old_fb_id;
@@ -150,17 +147,17 @@ ms_pageflip_free(struct ms_crtc_pageflip *flip)
 static void
 ms_pageflip_maybe_finish(struct ms_flipdata *flipdata)
 {
+    enum ms_pageflip_state_result result;
     modesettingPtr ms;
 
-    if (!flipdata->submission_done || flipdata->pending_flips ||
-        !flipdata->any_submitted || flipdata->callback_done) {
+    result = ms_pageflip_state_finish(&flipdata->state);
+    if (result == MS_PAGEFLIP_STATE_WAIT ||
+        result == MS_PAGEFLIP_STATE_NO_SUBMISSION) {
         return;
     }
 
-    flipdata->callback_done = TRUE;
     ms = modesettingPTR(xf86ScreenToScrn(flipdata->screen));
-
-    if (flipdata->aborted || !flipdata->reference_event_received) {
+    if (result == MS_PAGEFLIP_STATE_ABORT) {
         flipdata->abort_handler(ms, flipdata->event);
     } else {
         flipdata->event_handler(ms, flipdata->fe_msc,
@@ -180,10 +177,10 @@ ms_pageflip_handler(uint64_t msc, uint64_t ust, void *data)
     if (flip->on_reference_crtc) {
         flipdata->fe_msc = msc;
         flipdata->fe_usec = ust;
-        flipdata->reference_event_received = TRUE;
+        flipdata->state.reference_event_received = TRUE;
     }
 
-    flipdata->pending_flips--;
+    flipdata->state.pending_flips--;
     ms_pageflip_maybe_finish(flipdata);
     ms_pageflip_free(flip);
 }
@@ -197,8 +194,8 @@ ms_pageflip_abort(void *data)
     struct ms_crtc_pageflip *flip = data;
     struct ms_flipdata *flipdata = flip->flipdata;
 
-    flipdata->aborted = TRUE;
-    flipdata->pending_flips--;
+    flipdata->state.aborted = TRUE;
+    flipdata->state.pending_flips--;
     ms_pageflip_maybe_finish(flipdata);
     ms_pageflip_free(flip);
 }
@@ -276,14 +273,14 @@ queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc,
 
     /* Keep flipdata alive until this CRTC's callback is resolved. */
     flipdata->ref_count++;
-    flipdata->pending_flips++;
+    flipdata->state.pending_flips++;
 
     if (do_queue_flip_on_crtc(screen, crtc, flags, seq,
                               flipdata->old_fb_id, ms->drmmode.fb_id, TRUE,
                               crtc->x, crtc->y))
         return QUEUE_FLIP_DRM_FLUSH_FAILED;
 
-    flipdata->any_submitted = TRUE;
+    flipdata->state.any_submitted = TRUE;
     return QUEUE_FLIP_SUCCESS;
 }
 
@@ -408,9 +405,9 @@ ms_tearfree_dri_flip(modesettingPtr ms, xf86CrtcPtr crtc, void *event,
     flipdata->screen = xf86ScrnToScreen(crtc->scrn);
     flipdata->event = event;
     flipdata->ref_count = 1;
-    flipdata->pending_flips = 1;
-    flipdata->submission_done = TRUE;
-    flipdata->any_submitted = TRUE;
+    flipdata->state.pending_flips = 1;
+    flipdata->state.submission_done = TRUE;
+    flipdata->state.any_submitted = TRUE;
     flipdata->event_handler = pageflip_handler;
     flipdata->abort_handler = pageflip_abort;
 
@@ -541,7 +538,7 @@ ms_do_pageflip(ScreenPtr screen,
                                          ref_crtc, flags);
 
         if (flip_status != QUEUE_FLIP_SUCCESS)
-            flipdata->aborted = TRUE;
+            flipdata->state.aborted = TRUE;
 
         switch (flip_status) {
             case QUEUE_FLIP_ALLOC_FAILED:
@@ -562,9 +559,9 @@ ms_do_pageflip(ScreenPtr screen,
         }
     }
 
-    flipdata->submission_done = TRUE;
+    flipdata->state.submission_done = TRUE;
 
-    if (flipdata->any_submitted) {
+    if (flipdata->state.any_submitted) {
         gbm_bo_destroy(new_front_bo);
         ms_pageflip_maybe_finish(flipdata);
         ms_flipdata_put(flipdata);
@@ -572,9 +569,9 @@ ms_do_pageflip(ScreenPtr screen,
     }
 
 error_undo:
-    flipdata->submission_done = TRUE;
+    flipdata->state.submission_done = TRUE;
 
-    if (flipdata->any_submitted) {
+    if (flipdata->state.any_submitted) {
         gbm_bo_destroy(new_front_bo);
         ms_pageflip_maybe_finish(flipdata);
         ms_flipdata_put(flipdata);
@@ -582,7 +579,7 @@ error_undo:
     }
 
     /* No CRTC accepted the new FB, so restore the old front buffer. */
-    if (flipdata->pending_flips == 0) {
+    if (flipdata->state.pending_flips == 0) {
         if (ms->drmmode.fb_id != flipdata->old_fb_id) {
             ms_drm_retire_fb(ms_ent_priv(scrn), ms->drmmode.fb_id);
             ms->drmmode.fb_id = flipdata->old_fb_id;
@@ -593,7 +590,7 @@ error_undo:
     }
 
     /* Keep resources if an unsubmitted queue entry unexpectedly remains. */
-    flipdata->aborted = TRUE;
+    flipdata->state.aborted = TRUE;
     ms_pageflip_maybe_finish(flipdata);
     ms_flipdata_put(flipdata);
     gbm_bo_destroy(new_front_bo);

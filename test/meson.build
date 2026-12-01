@@ -218,6 +218,7 @@ if build_xorg
      'input.c',
      'list.c',
      'list_zeroinit.c',
+     'modesetting-pageflip-state.c',
      'misc.c',
      'sha1.c',
      'signal-logging.c',
