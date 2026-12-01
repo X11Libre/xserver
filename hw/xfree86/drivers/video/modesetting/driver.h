@@ -218,12 +218,17 @@ uint32_t ms_drm_queue_alloc(xf86CrtcPtr crtc,
                             void *data,
                             ms_drm_handler_proc handler,
                             ms_drm_abort_proc abort);
+/* Mark a sequence after KMS has accepted its pageflip submission. */
 void ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq);
+/* Prepare stable entity-owned metadata before issuing a KMS pageflip. */
 Bool ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
                                    uint32_t old_fb_id, uint32_t fb_id,
                                    Bool retire_old_fb);
+/* Check whether a prepared or accepted submission still targets an FB. */
 Bool ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id);
+/* Transfer an FB ID to the entity-owned retirement list. */
 void ms_drm_retire_fb(modesettingEntPtr entity, uint32_t fb_id);
+/* Release retired FB IDs only when no CRTC, plane or pending flip uses them. */
 void ms_drm_retire_fbs(modesettingEntPtr entity);
 
 typedef enum ms_queue_flag {
