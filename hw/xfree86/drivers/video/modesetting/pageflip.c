@@ -208,6 +208,7 @@ do_queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc, uint32_t flags,
         xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING, "flip queue retry\n");
     }
 
+    ms_drm_queue_mark_kernel_queued(crtc->scrn, seq);
     return FALSE;
 }
 
