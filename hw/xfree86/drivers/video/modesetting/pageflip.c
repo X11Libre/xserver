@@ -100,8 +100,7 @@ struct ms_flipdata {
     ms_pageflip_abort_proc abort_handler;
     /* Object references: one local reference plus one per queued CRTC. */
     int ref_count;
-    /* Outstanding logical CRTC callbacks, independent of object lifetime. */
-    int pending_flips;
+    /* Outstanding logical callbacks and their independent completion state. */
     struct ms_pageflip_state state;
     uint64_t fe_msc;
     uint64_t fe_usec;
