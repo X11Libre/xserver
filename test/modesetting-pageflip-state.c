@@ -381,6 +381,29 @@ test_retirement_rejects_zero_fb(void)
            MS_PAGEFLIP_RETIREMENT_NO_FB);
 }
 
+static void
+test_stream_id_advance_skips_zero(void)
+{
+    assert(ms_pageflip_next_stream_id(0) == 1);
+    assert(ms_pageflip_next_stream_id(1) == 2);
+    assert(ms_pageflip_next_stream_id(UINT64_MAX) == 1);
+}
+
+static void
+test_pending_event_requires_matching_stream_and_sequence(void)
+{
+    assert(ms_pageflip_event_matches(4, 42, 4, 42));
+    assert(!ms_pageflip_event_matches(4, 42, 5, 42));
+    assert(!ms_pageflip_event_matches(4, 42, 4, 43));
+}
+
+static void
+test_old_stream_pending_fb_does_not_pin_reopened_stream(void)
+{
+    assert(ms_pageflip_pending_targets_fb(4, 77, 4, 77));
+    assert(!ms_pageflip_pending_targets_fb(4, 77, 5, 77));
+}
+
 const testfunc_t *
 modesetting_pageflip_state_test(void)
 {
@@ -408,6 +431,9 @@ modesetting_pageflip_state_test(void)
         test_retirement_waits_for_active_plane,
         test_retirement_allows_unreferenced_fb_after_all_queries,
         test_retirement_rejects_zero_fb,
+        test_stream_id_advance_skips_zero,
+        test_pending_event_requires_matching_stream_and_sequence,
+        test_old_stream_pending_fb_does_not_pin_reopened_stream,
         NULL,
     };
 

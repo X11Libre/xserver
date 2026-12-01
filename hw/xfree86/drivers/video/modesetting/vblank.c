@@ -100,10 +100,8 @@ ms_drm_entity_fd_open(modesettingEntPtr entity, int fd)
         entity->drm_stream_id = 1;
     } else if (entity->drm_stream_fd >= 0 &&
                entity->drm_stream_fd != fd) {
-        entity->drm_stream_id++;
-        if (!entity->drm_stream_id) {
-            entity->drm_stream_id++;
-        }
+        entity->drm_stream_id =
+            ms_pageflip_next_stream_id(entity->drm_stream_id);
         ms_drm_entity_invalidate_scanout(entity);
     }
 
@@ -113,10 +111,8 @@ ms_drm_entity_fd_open(modesettingEntPtr entity, int fd)
 void
 ms_drm_entity_fd_closed(modesettingEntPtr entity)
 {
-    entity->drm_stream_id++;
-    if (!entity->drm_stream_id) {
-        entity->drm_stream_id++;
-    }
+    entity->drm_stream_id =
+        ms_pageflip_next_stream_id(entity->drm_stream_id);
     entity->drm_stream_fd = -1;
     ms_drm_entity_invalidate_scanout(entity);
 }
@@ -231,8 +227,9 @@ ms_drm_entity_find_pending_flip(modesettingEntPtr entity, uint32_t seq)
     struct ms_drm_pending_flip *physical;
 
     xorg_list_for_each_entry(physical, &entity->pending_flips, list) {
-        if (physical->seq == seq &&
-            physical->stream_id == entity->drm_stream_id) {
+        if (ms_pageflip_event_matches(physical->stream_id,
+                                      physical->seq,
+                                      entity->drm_stream_id, seq)) {
             return physical;
         }
     }

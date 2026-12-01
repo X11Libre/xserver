@@ -9,6 +9,24 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+static inline uint64_t
+ms_pageflip_next_stream_id(uint64_t stream_id)
+{
+    stream_id++;
+    if (!stream_id) {
+        stream_id++;
+    }
+
+    return stream_id;
+}
+
+static inline bool
+ms_pageflip_event_matches(uint64_t record_stream, uint32_t record_seq,
+                          uint64_t stream, uint32_t seq)
+{
+    return record_stream == stream && record_seq == seq;
+}
+
 struct ms_pageflip_state {
     int pending_flips;
     bool submission_done;
