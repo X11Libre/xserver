@@ -414,7 +414,7 @@ ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq)
 }
 
 /**
- * Check whether an accepted KMS submission still targets an FB.
+ * Check whether a queued or accepted KMS submission still targets an FB.
  */
 Bool
 ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id)
@@ -422,7 +422,7 @@ ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id)
     struct ms_drm_pending_flip *physical;
 
     xorg_list_for_each_entry(physical, &entity->pending_flips, list) {
-        if (physical->accepted && physical->fb_id == fb_id) {
+        if (physical->fb_id == fb_id) {
             return TRUE;
         }
     }
