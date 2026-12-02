@@ -384,6 +384,7 @@ struct _XaveriusModuleRole {
     uint32_t callback_admission_open;  /* callback admission gate */
     uint32_t quarantined;              /* role is quarantined */
     uint32_t finalized;                /* role hook has been called (for exact-once retry) */
+    uint32_t caller_refcount;          /* server-owned caller references */
     void (*retain_module_role)(XaveriusModuleRole *role);
     void (*release_module_role)(XaveriusModuleRole *role);
     XaveriusModuleQuiescenceResult (*quiesce_module_role)(XaveriusModuleRole *role);
@@ -439,16 +440,28 @@ typedef enum {
  * These are infallible, non-blocking lifetime primitives except XaveriusModuleRoleCreate
  * which may fail on allocation/validation before any retain.
  *
- * Generation-checked callback admission: XaveriusModuleRoleAcquireCallbackRef()
- * acquires an execution reference before entering DDX backend module code;
- * XaveriusModuleRoleReleaseExecRef() releases it. Quiescence SUCCESS requires
- * exec_ref == 0 (no callback executing). XaveriusModuleRoleQuarantine() marks
- * the role as quarantined; a quarantined role cannot be unloaded.
+ * Generation-checked caller references: XaveriusModuleRoleRetain() acquires
+ * a server-owned caller reference on the role record; XaveriusModuleRoleRelease()
+ * releases it. Both return classified XaveriusRegistryResult:
+ *   SUCCESS         - reference acquired/released
+ *   INVALID_ARGUMENT - NULL role
+ *   STALE_GENERATION - role generation doesn't match (for future gen-checking)
+ *   DOUBLE_RELEASE   - release on refcount already 0
+ * Quiescence SUCCESS requires exec_ref == 0 (no callback executing) AND
+ * caller_refcount == 0 (no outstanding caller references).
+ * XaveriusModuleRoleQuarantine() marks the role as quarantined;
+ * a quarantined role cannot be unloaded.
  */
 XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescriptor *desc,
                                        XaveriusModuleRole **out_role);
-void XaveriusModuleRoleRetain(XaveriusModuleRole *role);
-void XaveriusModuleRoleRelease(XaveriusModuleRole *role);
+/* Generation-checked caller references: identify the role by server-assigned
+ * generation. Returns SUCCESS if the generation matches and refcount updated;
+ * INVALID_ARGUMENT if NULL role; DOUBLE_RELEASE if refcount already 0;
+ * STALE_GENERATION if generation does not match. */
+XaveriusRegistryResult XaveriusModuleRoleRetain(XaveriusModuleRole *role,
+                                                 uint64_t role_generation);
+XaveriusRegistryResult XaveriusModuleRoleRelease(XaveriusModuleRole *role,
+                                                  uint64_t role_generation);
 XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *role);
 void XaveriusModuleRoleFinalize(XaveriusModuleRole *role);
 

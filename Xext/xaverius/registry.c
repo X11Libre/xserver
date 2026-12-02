@@ -235,7 +235,8 @@ static void xaverius_binding_free(struct _XaveriusDeviceBackendBinding *binding)
         return;
 
     if (binding->module_role != NULL) {
-        XaveriusModuleRoleRelease(binding->module_role);
+        XaveriusModuleRoleRelease(binding->module_role,
+                                   binding->module_role->role_generation);
         binding->module_role = NULL;
     }
 
@@ -452,17 +453,16 @@ void XaveriusRegistryFini(void)
      *   (does not re-call release_module_role on retry). */
     xorg_list_for_each_entry_safe(role, next_role, &xaverius_module_roles, list) {
         if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
-            /* Role reached proven-safe quiescence and all its dependent
-             * references (bindings/devices) have been released in Step 4.
-             * Clear quarantine so Finalize can safely free it. */
-            role->quarantined = 0;
+            /* Role reached proven-safe quiescence. Finalizer will clear
+             * quarantine only after its exec_ref and binding dependency
+             * checks have succeeded; on failure it re-quarantines itself. */
             XaveriusRegistryResult finalize_result =
                 XaveriusRegistryFinalizeModuleRoleShutdown(role);
             if (finalize_result != XAVERIUS_REGISTRY_SUCCESS) {
-                /* Lease release failed (e.g., final unpin failure).
-                 * Preserve role/lease record for retry; do not clear
-                 * quarantine or remove from list. Stop finalization
-                 * to allow retry at next RegistryFini(). */
+                /* Lease release failed (e.g., final unpin failure) or
+                 * dependent references remain. Finalizer has already
+                 * re-quarantined the role. Stop finalization to allow
+                 * retry at next RegistryFini(). */
                 return;
             }
             continue;
@@ -709,27 +709,39 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
     return XAVERIUS_REGISTRY_SUCCESS;
 }
 
-void XaveriusModuleRoleRetain(XaveriusModuleRole *role)
+XaveriusRegistryResult XaveriusModuleRoleRetain(XaveriusModuleRole *role,
+                                                 uint64_t role_generation)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
 
-    if (r == NULL || r->retain_module_role == NULL)
-        return;
+    if (r == NULL)
+        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
 
-    /* Infallible, non-blocking lifetime primitive. */
-    r->retain_module_role(r);
+    if (r->role_generation != role_generation)
+        return XAVERIUS_REGISTRY_STALE_GENERATION;
+
+    /* Server-owned caller reference. DDX hook is NOT called here —
+     * it was called exactly once at role creation. */
+    r->caller_refcount++;
+    return XAVERIUS_REGISTRY_SUCCESS;
 }
 
-void XaveriusModuleRoleRelease(XaveriusModuleRole *role)
+XaveriusRegistryResult XaveriusModuleRoleRelease(XaveriusModuleRole *role,
+                                                  uint64_t role_generation)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
 
-    if (r == NULL || r->release_module_role == NULL)
-        return;
+    if (r == NULL)
+        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
 
-    /* Infallible, non-blocking lifetime primitive; does NOT initiate
-     * quiescence. */
-    r->release_module_role(r);
+    if (r->role_generation != role_generation)
+        return XAVERIUS_REGISTRY_STALE_GENERATION;
+
+    if (r->caller_refcount == 0)
+        return XAVERIUS_REGISTRY_DOUBLE_RELEASE;
+
+    r->caller_refcount--;
+    return XAVERIUS_REGISTRY_SUCCESS;
 }
 
 /* ---- Module-lease ownership path (Stage 2) ---- */
@@ -850,7 +862,9 @@ XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *rol
         return XAVERIUS_MODULE_QUIESCE_FAILURE;
 
     /* Quiescence SUCCESS requires no active callback executions.
-     * If exec_ref > 0, the role is still in use and cannot quiesce successfully. */
+     * If exec_ref > 0, the role is still in use and cannot quiesce successfully.
+     * Caller references (binding lifetime) do not block quiescence;
+     * they only block finalization. */
     if (r->exec_ref > 0)
         return XAVERIUS_MODULE_QUIESCE_PENDING;
 
@@ -860,12 +874,12 @@ XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *rol
     if (qr == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
         r->quiesce_state = XAVERIUS_MODULE_QUIESCE_SUCCESS;
         /* After a fresh quiesce SUCCESS:
-         * - If there are NO dependent refs (no exec_ref and no devices/bindings
-         *   referencing this role), the role may leave quarantine and become
-         *   finalizable.
+         * - If there are NO dependent refs (no exec_ref, no caller refs,
+         *   and no devices/bindings referencing this role), the role may
+         *   leave quarantine and become finalizable.
          * - If there ARE dependent refs, the role must be quarantined to
          *   prevent premature finalization while bindings still reference it. */
-        if (r->exec_ref == 0) {
+        if (r->exec_ref == 0 && r->caller_refcount == 0) {
             bool has_dependent = false;
             XaveriusPhysicalDevice *dev;
             xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
@@ -966,19 +980,32 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
 
     /* A role with active callback-execution references cannot be finalized;
      * DDX backend code may still be executing. */
-    if (r->exec_ref > 0)
+    if (r->exec_ref > 0) {
+        r->quarantined = 1;
         return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
+
+    /* A role with outstanding caller references cannot be finalized;
+     * caller handles must be released first. */
+    if (r->caller_refcount > 0) {
+        r->quarantined = 1;
+        return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
 
     /* Check for dependent references: any device/tombstone with a binding
      * pointing to this role means the role cannot be finalized yet. */
     XaveriusPhysicalDevice *dev;
     xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
-        if (dev->binding != NULL && dev->binding->module_role == r)
+        if (dev->binding != NULL && dev->binding->module_role == r) {
+            r->quarantined = 1;
             return XAVERIUS_REGISTRY_UNAVAILABLE;
+        }
     }
     xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
-        if (dev->binding != NULL && dev->binding->module_role == r)
+        if (dev->binding != NULL && dev->binding->module_role == r) {
+            r->quarantined = 1;
             return XAVERIUS_REGISTRY_UNAVAILABLE;
+        }
     }
 
     /* No dependent references — if role was quarantined, it's now safe to clear
@@ -1067,14 +1094,14 @@ struct _XaveriusDeviceBackendBinding *xaverius_binding_alloc(
     binding->binding_generation = xaverius_next_generation_id();
     binding->availability = XAVERIUS_REGISTRY_SUCCESS;
     binding->module_role = role;
-    XaveriusModuleRoleRetain(role);
+    XaveriusModuleRoleRetain(role, role->role_generation);
 
     /* Deep-copy the ops tables into server-owned immutable storage.
      * The DDX may unload its module after registration; the binding must
      * not hold a pointer into DDX memory. */
     binding->ops = calloc(1, sizeof(*registration->ops));
     if (binding->ops == NULL) {
-        XaveriusModuleRoleRelease(role);
+        XaveriusModuleRoleRelease(role, role->role_generation);
         free(binding);
         return NULL;
     }
