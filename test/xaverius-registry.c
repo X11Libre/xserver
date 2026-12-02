@@ -2199,17 +2199,21 @@ xaverius_registry_shared_owner_lease(void)
     /* Verify both roles retained the lease (owner refcount already 3) */
     assert(lease1->refcount == 3);
 
-    /* Release devices first (releases caller refs), then remove bindings,
-     * THEN finalize roles */
-    XaveriusPhysicalDeviceRelease(dev1);
-    XaveriusPhysicalDeviceRelease(dev2);
+    /* Capture binding generations while caller references are still held.
+     * Remove bindings first (while caller refs are held), THEN release
+     * caller references, THEN finalize roles. */
+    bind_gen2 = dev2->binding->binding_generation;
+    /* bind_gen already holds the first binding's generation from registration */
 
     assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev1, dev_gen,
-         role1->role_generation, dev1->binding->binding_generation)
+         role1->role_generation, bind_gen)
          == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev2, dev_gen2,
-         role2->role_generation, dev2->binding->binding_generation)
+         role2->role_generation, bind_gen2)
          == XAVERIUS_REGISTRY_SUCCESS);
+
+    XaveriusPhysicalDeviceRelease(dev1);
+    XaveriusPhysicalDeviceRelease(dev2);
 
     /* Finalize role1 - lease refcount should drop to 2 (owner + role2) */
     reset_hook_counts();
@@ -2282,16 +2286,21 @@ xaverius_registry_owner_release_after_all_roles(void)
     assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev2, &dev_gen2,
                                              &bind_gen2) == XAVERIUS_REGISTRY_SUCCESS);
 
-    /* Release devices first (releases caller refs), then remove bindings */
-    XaveriusPhysicalDeviceRelease(dev1);
-    XaveriusPhysicalDeviceRelease(dev2);
+    /* Capture binding generations while caller references are still held.
+     * Remove bindings first (while caller refs are held), THEN release
+     * caller references, THEN finalize roles. */
+    bind_gen2 = dev2->binding->binding_generation;
+    /* bind_gen already holds the first binding's generation from registration */
 
     assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev1, dev_gen,
-         role1->role_generation, dev1->binding->binding_generation)
+         role1->role_generation, bind_gen)
          == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev2, dev_gen2,
-         role2->role_generation, dev2->binding->binding_generation)
+         role2->role_generation, bind_gen2)
          == XAVERIUS_REGISTRY_SUCCESS);
+
+    XaveriusPhysicalDeviceRelease(dev1);
+    XaveriusPhysicalDeviceRelease(dev2);
 
     /* Finalize both roles first (normative: owner releases only after all roles finalize) */
     reset_hook_counts();
@@ -2703,6 +2712,76 @@ xaverius_registry_begin_module_role_shutdown_guard(void)
     /* Clean up */
     XaveriusRegistryFini();
 }
+
+static void
+xaverius_registry_quarantine_preserved_on_dependent_ref(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusDeviceIdentity id = { 0 };
+    struct XaveriusDeviceBackendOps ops;
+    XaveriusDeviceBackendRegistration reg;
+    XaveriusPhysicalDevice *dev = NULL;
+    uint64_t dev_gen = 0, bind_gen = 0;
+    XaveriusRegistryCreateInfo create_info = {
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1,
+        .ddx_binding_preference_owner_keys = NULL,
+        .ddx_binding_preference_count = 0,
+    };
+
+    create_test_lease();
+
+    assert(XaveriusRegistryInit(&create_info) == true);
+
+    /* Create a role WITH lease (not permanent) so it can quiesce normally */
+    make_valid_desc(&desc, "quarantine-preserved-role");
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleLease(role) != NULL);
+
+    /* Register a device */
+    id.bus = 100;
+    id.device = 1;
+    memset(id.driver_uuid, 0x99, sizeof(id.driver_uuid));
+    setup_min_ops(&ops, true);
+    snapshot_result_mode = XAVERIUS_BACKEND_SUCCESS;
+    setup_min_reg(&reg, &id, &ops, role);
+    assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev, &dev_gen,
+                                             &bind_gen) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(dev != NULL);
+
+    /* Begin shutdown sequence */
+    assert(XaveriusRegistryBeginShutdown() == true);
+
+    /* Quiesce the role (should succeed) */
+    reset_hook_counts();
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(test_quiesce_calls == 1);
+
+    /* Do NOT remove the device binding - keep it as a dependent reference */
+
+    /* BeginModuleRoleShutdown should FAIL because binding still references role */
+    assert(XaveriusRegistryBeginModuleRoleShutdown() == false);
+
+    /* Role should remain quarantined */
+    assert(role->quarantined == 1);
+    assert(role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+
+    /* Now remove binding and release caller reference */
+    uint64_t saved_bind_gen = dev->binding->binding_generation;
+    assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen,
+         role->role_generation, saved_bind_gen)
+         == XAVERIUS_REGISTRY_SUCCESS);
+    XaveriusPhysicalDeviceRelease(dev);
+
+    /* Now BeginModuleRoleShutdown should succeed */
+    assert(XaveriusRegistryBeginModuleRoleShutdown() == true);
+
+    /* Role should be finalized and removed from list */
+    assert(xaverius_find_module_role_by_generation(role->role_generation) == NULL);
+
+    XaveriusRegistryFini();
+}
  
  
 const testfunc_t*
@@ -2753,6 +2832,7 @@ xaverius_registry_test(void)
         xaverius_registry_lease_refcount_overflow,
         xaverius_registry_lease_duplicate_release,
         xaverius_registry_begin_module_role_shutdown_guard,
+        xaverius_registry_quarantine_preserved_on_dependent_ref,
         xaverius_registry_init_idempotent_after_shutdown,
         NULL,
     };

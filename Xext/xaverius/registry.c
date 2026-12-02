@@ -283,10 +283,15 @@ bool XaveriusRegistryBeginModuleRoleShutdown(void)
 
     xorg_list_for_each_entry_safe(role, next_role, &xaverius_module_roles, list) {
         if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
-            role->quarantined = 0;
+            /* Only clear quarantine if finalization succeeds.
+             * If dependent references remain, finalization returns UNAVAILABLE
+             * and we must preserve quarantine to prevent Finalize from freeing
+             * the role while bindings still reference it. */
             XaveriusRegistryResult finalize_result =
                 XaveriusRegistryFinalizeModuleRoleShutdown(role);
             if (finalize_result != XAVERIUS_REGISTRY_SUCCESS) {
+                /* Preserve quarantine on failure. */
+                role->quarantined = 1;
                 return false;
             }
             any_finalized = true;
@@ -953,26 +958,33 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     if (r == NULL)
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
 
-    /* A quarantined role cannot be finalized; it is retained until server
-     * shutdown or a later proven-safe retirement. */
+    /* Clear quarantine flag before checking dependent references.
+     * We are attempting finalization; if it fails due to dependent
+     * references, we will re-quarantine below. */
     if (r->quarantined)
-        return XAVERIUS_REGISTRY_QUARANTINED;
+        r->quarantined = 0;
 
     /* A role with active callback-execution references cannot be finalized;
      * DDX backend code may still be executing. */
-    if (r->exec_ref > 0)
+    if (r->exec_ref > 0) {
+        r->quarantined = 1;
         return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
 
     /* Check for dependent references: any device/tombstone with a binding
      * pointing to this role means the role cannot be finalized yet. */
     XaveriusPhysicalDevice *dev;
     xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
-        if (dev->binding != NULL && dev->binding->module_role == r)
+        if (dev->binding != NULL && dev->binding->module_role == r) {
+            r->quarantined = 1;
             return XAVERIUS_REGISTRY_UNAVAILABLE;
+        }
     }
     xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
-        if (dev->binding != NULL && dev->binding->module_role == r)
+        if (dev->binding != NULL && dev->binding->module_role == r) {
+            r->quarantined = 1;
             return XAVERIUS_REGISTRY_UNAVAILABLE;
+        }
     }
 
     /* Call release_module_role exactly once while the lease is still held.
@@ -990,6 +1002,7 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
             /* Lease release failed (e.g., final unpin failure).
              * Preserve the closed role/lease record for retry.
              * Do NOT re-call release_module_role on retry. */
+            r->quarantined = 1;
             return lease_result;  /* INTERNAL_ERROR */
         }
     }
