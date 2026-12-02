@@ -19,4 +19,4 @@ export PKG_GOXPROTO_REF="${GOXPROTO_REF:-v0.0.8}"
 export PKG_RENDERCHECK_REF=rendercheck-1.6
 export PKG_LIBDRM_REF=libdrm-2.4.121
 export PKG_LIBXCVT_REF=libxcvt-0.1.0
-export PKG_XORGPROTO_REF=xorgproto-2024.1
+export PKG_XORGPROTO_REF=xorgproto-2026.1

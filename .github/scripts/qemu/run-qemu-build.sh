@@ -31,6 +31,9 @@
 set -e
 set -x  # Debug: print every command
 
+# Keep QEMU builds on the same xorgproto version as the other CI lanes.
+. .github/scripts/conf.sh
+
 ARCH="$1"
 QEMU="$2"
 SUITE="$3"
@@ -252,11 +255,12 @@ apt-get install -y --no-install-recommends \
 # hard dependency on git-man, which is currently unresolved in
 # debian-ports/unstable (git:alpha=1:2.53.0-1 vs git-man <1:2.53.0-.) — the
 # apt solver aborts on it and drags down every other build dep with it.
-echo "=== [$(date)] Building xorgproto from source ==="
+# conf.sh is sourced by the outer script, so use its shared version pin here.
+echo "=== [$(date)] Building xorgproto $PKG_XORGPROTO_REF from source ==="
 mkdir -p /opt/xorgproto
 cd /opt/xorgproto
 wget -qO xorgproto.tar.gz \
-    "https://github.com/X11Libre/mirror.fdo.xorgproto/archive/refs/tags/xorgproto-2024.1.tar.gz"
+    "https://github.com/X11Libre/mirror.fdo.xorgproto/archive/refs/tags/$PKG_XORGPROTO_REF.tar.gz"
 mkdir xorgproto-src
 tar -xzf xorgproto.tar.gz -C xorgproto-src --strip-components=1
 cd xorgproto-src
