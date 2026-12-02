@@ -7,9 +7,10 @@ import socket
 import struct
 import time
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import Enum, StrEnum
 from typing import Protocol, Self, runtime_checkable
 
+import proto.x11
 from proto import xkb
 from proto.bigrequests import BigRequestsEnableRequest
 from proto.x11 import (
@@ -78,32 +79,20 @@ class Extension(StrEnum):
     XVIDEO_MC = "XVideo-MotionCompensation"
 
 
-# X11 core protocol error codes -- canonical definitions are in proto/x11.py,
-# re-exported here for backward compatibility.
-from proto.x11 import (  # noqa: F401
-    BadAccess,
-    BadAlloc,
-    BadAtom,
-    BadColor,
-    BadCursor,
-    BadDrawable,
-    BadFont,
-    BadGC,
-    BadIDChoice,
-    BadImplementation,
-    BadLength,
-    BadMatch,
-    BadName,
-    BadPixmap,
-    BadRequest,
-    BadValue,
-    BadWindow,
-)
-
-
-@dataclass
+@dataclass(eq=False)
 class X11Error:
-    """An X11 error reply from the server."""
+    """An X11 error reply from the server.
+
+    Supports comparing directly against an response from the server
+    and against an integer value. Each X11 error code has an equivalent
+    constant in :class:`X11Errors`, e.g. ``X11Errors.BadAlloc``:
+
+    .. code-block::
+
+        assert resp == X11Errors.BadAlloc
+        assert resp == x11.BadAlloc
+        assert resp == 11
+    """
 
     response_type: int
     error_code: int
@@ -123,11 +112,87 @@ class X11Error:
             response_type, error_code, sequence, resource_id, minor_code, major_code
         )
 
+    @property
+    def error_name(self) -> str:
+        """Human-readable name for the error code ("extension-N" for unknown)."""
+        for member in X11Errors:
+            if member.value.error_code == self.error_code:
+                return member.name
+        return f"extension-{self.error_code}"
+
     def __repr__(self):
         return (
-            f"<X11Error code={self.error_code} seq={self.sequence} "
-            f"major={self.major_code} minor={self.minor_code}>"
+            f"<X11Error {self.error_name} ({self.error_code}) "
+            f"seq={self.sequence} major={self.major_code} "
+            f"minor={self.minor_code} "
+            f"resource_id=0x{self.resource_id:x}>"
         )
+
+    def __eq__(self, other):
+        # Note: check for an Enum with an X11Error value rather than
+        # naming X11Errors directly -- during X11Errors' own class
+        # creation (Python 3.15 checks values for duplicates via ==),
+        # the name is not bound yet.
+        if isinstance(other, Enum) and isinstance(other.value, X11Error):
+            # Comparing against an X11Errors member, e.g.
+            # resp == X11Errors.BadAlloc: only the code matters.
+            return self.error_code == other.value.error_code
+        if isinstance(other, X11Error):
+            return (
+                self.response_type,
+                self.error_code,
+                self.minor_code,
+                self.major_code,
+            ) == (
+                other.response_type,
+                other.error_code,
+                other.minor_code,
+                other.major_code,
+            )
+        if isinstance(other, int):
+            # Compare against a raw error code, e.g. resp == BadAlloc
+            return self.error_code == int(other)
+        return NotImplemented
+
+    def __hash__(self):
+        return hash(
+            (
+                self.response_type,
+                self.error_code,
+                self.minor_code,
+                self.major_code,
+            )
+        )
+
+
+class X11Errors(Enum):
+    """X11 core protocol error codes.
+
+    Each member's value is an ``X11Error`` constant, so tests can write
+    ``assert resp == X11Errors.BadAlloc`` (``X11Error.__eq__`` unwraps
+    the member and compares ``error_code`` only).
+    """
+
+    def __repr__(self):
+        return f"<X11Error {self.name} ({self.value.error_code})>"
+
+    BadRequest = X11Error(0, proto.x11.BadRequest, 0, 0, 0, 0)
+    BadValue = X11Error(0, proto.x11.BadValue, 0, 0, 0, 0)
+    BadWindow = X11Error(0, proto.x11.BadWindow, 0, 0, 0, 0)
+    BadPixmap = X11Error(0, proto.x11.BadPixmap, 0, 0, 0, 0)
+    BadAtom = X11Error(0, proto.x11.BadAtom, 0, 0, 0, 0)
+    BadCursor = X11Error(0, proto.x11.BadCursor, 0, 0, 0, 0)
+    BadFont = X11Error(0, proto.x11.BadFont, 0, 0, 0, 0)
+    BadMatch = X11Error(0, proto.x11.BadMatch, 0, 0, 0, 0)
+    BadDrawable = X11Error(0, proto.x11.BadDrawable, 0, 0, 0, 0)
+    BadAccess = X11Error(0, proto.x11.BadAccess, 0, 0, 0, 0)
+    BadAlloc = X11Error(0, proto.x11.BadAlloc, 0, 0, 0, 0)
+    BadColor = X11Error(0, proto.x11.BadColor, 0, 0, 0, 0)
+    BadGC = X11Error(0, proto.x11.BadGC, 0, 0, 0, 0)
+    BadIDChoice = X11Error(0, proto.x11.BadIDChoice, 0, 0, 0, 0)
+    BadName = X11Error(0, proto.x11.BadName, 0, 0, 0, 0)
+    BadLength = X11Error(0, proto.x11.BadLength, 0, 0, 0, 0)
+    BadImplementation = X11Error(0, proto.x11.BadImplementation, 0, 0, 0, 0)
 
 
 @dataclass
