@@ -60,6 +60,7 @@ typedef enum {
     XAVERIUS_MODULE_QUIESCE_SUCCESS  = 1,
     XAVERIUS_MODULE_QUIESCE_FAILURE  = 2,
     XAVERIUS_MODULE_QUIESCE_ACTIVE   = 3,  /* role is active, accepting registrations */
+    XAVERIUS_MODULE_QUIESCE_UNAVAILABLE = 4, /* admission still open, cannot quiesce */
 } XaveriusModuleQuiescenceResult;
 
 /* Forward declarations */

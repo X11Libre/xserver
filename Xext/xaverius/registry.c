@@ -705,6 +705,10 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
     if (role->retain_module_role != NULL)
         role->retain_module_role(role);
 
+    /* Returned role reference: caller owns one caller_refcount on Create.
+     * Must be released via XaveriusModuleRoleRelease() before finalization. */
+    role->caller_refcount = 1;
+
     *out_role = role;
     return XAVERIUS_REGISTRY_SUCCESS;
 }
@@ -719,6 +723,14 @@ XaveriusRegistryResult XaveriusModuleRoleRetain(XaveriusModuleRole *role,
 
     if (r->role_generation != role_generation)
         return XAVERIUS_REGISTRY_STALE_GENERATION;
+
+    /* Admission closed: reject new role references after shutdown/drain. */
+    if (r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED)
+        return XAVERIUS_REGISTRY_UNAVAILABLE;
+
+    /* Refcount overflow protection. */
+    if (r->caller_refcount == UINT32_MAX)
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
 
     /* Server-owned caller reference. DDX hook is NOT called here —
      * it was called exactly once at role creation. */
@@ -842,6 +854,8 @@ void XaveriusModuleRoleAdmissionClose(XaveriusModuleRole *role)
     if (r == NULL)
         return;
 
+    /* Atomically close both gates: public role references and callback admission. */
+    r->admission = XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED;
     r->callback_admission_open = 0;
 }
 
@@ -860,6 +874,11 @@ XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *rol
      * until registry shutdown sequence begins. */
     if (r->module_lease == NULL && !xaverius_registry_shutdown)
         return XAVERIUS_MODULE_QUIESCE_FAILURE;
+
+    /* Quiescence requires admission to be closed first (drain preconditions).
+     * If admission is still open, new refs could arrive; quiescence is not stable. */
+    if (r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN)
+        return XAVERIUS_MODULE_QUIESCE_UNAVAILABLE;
 
     /* Quiescence SUCCESS requires no active callback executions.
      * If exec_ref > 0, the role is still in use and cannot quiesce successfully.

@@ -302,7 +302,8 @@ xaverius_module_role_ownership(void)
     XaveriusRegistryResult res;
 
     /* Successful creation acquires exactly one role-owned shared-resource retain
-     * AND one role-owned lease retain after all fallible validation/allocation. */
+     * AND one role-owned lease retain after all fallible validation/allocation.
+     * Create also returns one caller-owned reference (caller_refcount == 1). */
     create_test_lease();
     make_valid_desc(&desc, "owner-a");
     reset_hook_counts();
@@ -315,11 +316,21 @@ xaverius_module_role_ownership(void)
     assert(test_lease_release_calls == 0);
     assert(test_release_calls == 0);
 
+    /* Create returns one caller-owned reference */
+    assert(role->caller_refcount == 1);
+
+    /* Retain adds a caller reference */
     XaveriusModuleRoleRetain(role, role->role_generation);
     assert(test_retain_calls == 1);  /* caller refcount only, no DDX hook */
-    assert(role->caller_refcount == 1);
+    assert(role->caller_refcount == 2);
+
+    /* Release one caller reference */
     XaveriusModuleRoleRelease(role, role->role_generation);
     assert(test_release_calls == 0);  /* caller refcount only, no DDX hook */
+    assert(role->caller_refcount == 1);
+
+    /* Release the Create reference */
+    XaveriusModuleRoleRelease(role, role->role_generation);
     assert(role->caller_refcount == 0);
 
     /* Finalize calls release_module_role exactly once (the role-owned
@@ -1684,7 +1695,7 @@ xaverius_registry_admission_closed_prevents_callback(void)
     reset_hook_counts();
     snapshot_calls = 0;
     assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev, &dev_gen,
-                                             &bind_gen) == XAVERIUS_REGISTRY_UNAVAILABLE);
+                                             &bind_gen) == XAVERIUS_REGISTRY_SHUTTING_DOWN);
     assert(dev == NULL);
     assert(test_retain_calls == 0);
     assert(test_release_calls == 0);
@@ -1692,6 +1703,7 @@ xaverius_registry_admission_closed_prevents_callback(void)
     assert(role->exec_ref == 0);
 
     XaveriusModuleRoleFinalize(role);
+    XaveriusModuleRoleRelease(role, role->role_generation);
     XaveriusRegistryFini();
 }
 
@@ -1826,12 +1838,20 @@ xaverius_registry_fini_quiesce_pending_failure(void)
                                              &bind_gen) == XAVERIUS_REGISTRY_SUCCESS);
     assert(dev_fail != NULL);
 
+    assert(XaveriusModuleRoleQuiesce(role_pend) == XAVERIUS_MODULE_QUIESCE_UNAVAILABLE);
+    /* Close admission first, then quiesce returns the hook result */
+    XaveriusModuleRoleAdmissionClose(role_ok);
+    XaveriusModuleRoleAdmissionClose(role_pend);
+    XaveriusModuleRoleAdmissionClose(role_fail);
     assert(XaveriusModuleRoleQuiesce(role_pend) == XAVERIUS_MODULE_QUIESCE_PENDING);
     assert(role_pend->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS);
     assert(XaveriusModuleRoleQuiesce(role_fail) == XAVERIUS_MODULE_QUIESCE_FAILURE);
     assert(role_fail->quiesce_state == XAVERIUS_MODULE_QUIESCE_FAILURE);
 
     reset_hook_counts();
+    XaveriusModuleRoleRelease(role_ok, role_ok->role_generation);
+    XaveriusModuleRoleRelease(role_pend, role_pend->role_generation);
+    XaveriusModuleRoleRelease(role_fail, role_fail->role_generation);
     XaveriusRegistryFini();
 
     /* SUCCESS device freed (count decremented). PENDING/FAILURE devices
@@ -1944,6 +1964,8 @@ xaverius_registry_quiesce_retry_retirement(void)
     assert(dev_fail != NULL);
 
     /* First quiesce: PENDING → PENDING state (not yet quarantined). FAILURE → FAILURE. */
+    XaveriusModuleRoleAdmissionClose(role_pend);
+    XaveriusModuleRoleAdmissionClose(role_fail);
     assert(XaveriusModuleRoleQuiesce(role_pend) == XAVERIUS_MODULE_QUIESCE_PENDING);
     assert(role_pend->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS);
     assert(role_pend->quarantined == 0); /* not quarantined until Fini */
@@ -1954,6 +1976,8 @@ xaverius_registry_quiesce_retry_retirement(void)
 
     /* RegistryFini: SUCCESS devices freed, PENDING/FAILURE retained + quarantined. */
     reset_hook_counts();
+    XaveriusModuleRoleRelease(role_pend, role_pend->role_generation);
+    XaveriusModuleRoleRelease(role_fail, role_fail->role_generation);
     XaveriusRegistryFini();
     assert(xaverius_physical_device_count == 2); /* both PENDING/FAILURE devices retained */
     assert(xaverius_module_role_count == 2);     /* both roles retained */
@@ -2137,10 +2161,12 @@ xaverius_registry_init_reentry(void)
     assert(role->owner_key != NULL);
     assert(dev->device_generation != 0);
 
+    XaveriusModuleRoleAdmissionClose(role);
     XaveriusModuleRoleQuiesce(role);
     assert(role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS);
     XaveriusPhysicalDeviceRelease(dev);
     XaveriusModuleRoleFinalize(role);
+    XaveriusModuleRoleRelease(role, role->role_generation);
     XaveriusRegistryFini();
     assert(xaverius_module_role_count == 0);
     assert(xaverius_physical_device_count == 0);
@@ -2214,11 +2240,12 @@ xaverius_registry_shared_owner_lease(void)
     uint64_t bg1 = dev1->binding->binding_generation;
     uint64_t bg2 = dev2->binding->binding_generation;
 
-    /* Acquire caller references for binding lifetime (binding already holds 1) */
+    /* Acquire caller references for binding lifetime (binding already holds 1)
+     * Caller's Retain adds one more (Create reference is already held). */
     assert(XaveriusModuleRoleRetain(role1, role1->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleRetain(role2, role2->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
-    assert(role1->caller_refcount == 2);  /* 1 from binding + 1 from caller */
-    assert(role2->caller_refcount == 2);
+    assert(role1->caller_refcount == 3);  /* 1 Create + 1 binding + 1 caller Retain */
+    assert(role2->caller_refcount == 3);
 
     assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev1, dev_gen,
          role1->role_generation, bg1)
@@ -2230,11 +2257,17 @@ xaverius_registry_shared_owner_lease(void)
     /* Release caller references after bindings removed */
     assert(XaveriusModuleRoleRelease(role1, role1->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleRelease(role2, role2->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
-    assert(role1->caller_refcount == 0);  /* binding's retain was released by binding free */
-    assert(role2->caller_refcount == 0);
+    assert(role1->caller_refcount == 1);  /* Create reference still held */
+    assert(role2->caller_refcount == 1);
 
     XaveriusPhysicalDeviceRelease(dev1);
     XaveriusPhysicalDeviceRelease(dev2);
+
+    /* Release Create references before finalization */
+    assert(XaveriusModuleRoleRelease(role1, role1->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleRelease(role2, role2->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role1->caller_refcount == 0);  /* all references released */
+    assert(role2->caller_refcount == 0);
 
     /* Finalize role1 - lease refcount should drop to 2 (owner + role2) */
     reset_hook_counts();
@@ -2313,11 +2346,12 @@ xaverius_registry_owner_release_after_all_roles(void)
     uint64_t bg1 = dev1->binding->binding_generation;
     uint64_t bg2 = dev2->binding->binding_generation;
 
-    /* Acquire caller references for binding lifetime (binding already holds 1) */
+    /* Acquire caller references for binding lifetime (binding already holds 1)
+     * Caller's Retain adds one more (Create reference is already held). */
     assert(XaveriusModuleRoleRetain(role1, role1->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleRetain(role2, role2->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
-    assert(role1->caller_refcount == 2);  /* 1 from binding + 1 from caller */
-    assert(role2->caller_refcount == 2);
+    assert(role1->caller_refcount == 3);  /* 1 Create + 1 binding + 1 caller Retain */
+    assert(role2->caller_refcount == 3);
 
     assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev1, dev_gen,
          role1->role_generation, bg1)
@@ -2329,11 +2363,17 @@ xaverius_registry_owner_release_after_all_roles(void)
     /* Release caller references after bindings removed */
     assert(XaveriusModuleRoleRelease(role1, role1->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleRelease(role2, role2->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
-    assert(role1->caller_refcount == 0);  /* binding's retain released, caller released */
-    assert(role2->caller_refcount == 0);
+    assert(role1->caller_refcount == 1);  /* 1 Create still held after binding+caller released */
+    assert(role2->caller_refcount == 1);
 
     XaveriusPhysicalDeviceRelease(dev1);
     XaveriusPhysicalDeviceRelease(dev2);
+
+    /* Release Create references before finalization */
+    assert(XaveriusModuleRoleRelease(role1, role1->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleRelease(role2, role2->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role1->caller_refcount == 0);  /* all references released */
+    assert(role2->caller_refcount == 0);
 
     /* Finalize both roles first (normative: owner releases only after all roles finalize) */
     reset_hook_counts();
@@ -2449,6 +2489,7 @@ xaverius_registry_permanent_role_no_loader_lease(void)
      */
     assert(XaveriusRegistryBeginShutdown() == true);
     reset_hook_counts();
+    XaveriusModuleRoleAdmissionClose(role);
     assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
     assert(test_quiesce_calls == 1);
 
@@ -2461,6 +2502,10 @@ xaverius_registry_permanent_role_no_loader_lease(void)
 
     /* Release caller reference */
     XaveriusPhysicalDeviceRelease(dev);
+
+    /* Release Create reference before finalization */
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == 0);
 
     reset_hook_counts();
     res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
@@ -2512,6 +2557,7 @@ xaverius_registry_ordered_exact_once_release(void)
 
     /* Quiesce SUCCESS */
     reset_hook_counts();
+    XaveriusModuleRoleAdmissionClose(role);
     assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
     assert(test_quiesce_calls == 1);
 
@@ -2524,6 +2570,10 @@ xaverius_registry_ordered_exact_once_release(void)
 
     /* Release caller reference */
     XaveriusPhysicalDeviceRelease(dev);
+
+    /* Release Create reference before finalization */
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == 0);
 
     /* Finalize role - should release role-resource THEN lease, exactly once each */
     reset_hook_counts();
@@ -2662,6 +2712,7 @@ xaverius_registry_init_idempotent_after_shutdown(void)
 
     /* Permanent role can now quiesce */
     reset_hook_counts();
+    XaveriusModuleRoleAdmissionClose(role);
     assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
     assert(test_quiesce_calls == 1);
 
@@ -2673,6 +2724,10 @@ xaverius_registry_init_idempotent_after_shutdown(void)
 
     /* Release caller reference */
     XaveriusPhysicalDeviceRelease(dev);
+
+    /* Release Create reference before finalization */
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == 0);
 
     /* Finalize role */
     reset_hook_counts();
@@ -2716,6 +2771,10 @@ xaverius_registry_begin_module_role_shutdown_guard(void)
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleLease(role) != NULL);
 
+    /* Acquire caller reference for binding lifetime BEFORE shutdown */
+    assert(XaveriusModuleRoleRetain(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == 2);  /* 1 Create + 1 caller Retain */
+
     /* Register a device */
     id.bus = 99;
     id.device = 1;
@@ -2735,12 +2794,9 @@ xaverius_registry_begin_module_role_shutdown_guard(void)
 
     /* Quiesce the role (should succeed now that shutdown has begun) */
     reset_hook_counts();
+    XaveriusModuleRoleAdmissionClose(role);
     assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
     assert(test_quiesce_calls == 1);
-
-    /* Acquire caller reference for binding lifetime (binding already holds 1) */
-    assert(XaveriusModuleRoleRetain(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
-    assert(role->caller_refcount == 2);  /* 1 from binding + 1 from caller */
 
     /* Remove device binding before finalizing role */
     assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen,
@@ -2749,7 +2805,11 @@ xaverius_registry_begin_module_role_shutdown_guard(void)
 
     /* Release caller reference after binding removed */
     assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
-    assert(role->caller_refcount == 0);  /* both binding and caller released */
+    assert(role->caller_refcount == 1);  /* Create reference still held */
+
+    /* Release Create reference before finalization */
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == 0);
 
     XaveriusPhysicalDeviceRelease(dev);
 
@@ -2804,12 +2864,12 @@ xaverius_registry_quarantine_preserved_on_dependent_ref(void)
 
     /* Quiesce the role (should succeed) */
     reset_hook_counts();
+    /* Retain before closing admission (Retain rejects after close) */
+    assert(XaveriusModuleRoleRetain(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == 3);  /* 1 Create + 1 binding + 1 caller Retain */
+    XaveriusModuleRoleAdmissionClose(role);
     assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
     assert(test_quiesce_calls == 1);
-
-    /* Acquire caller reference for binding lifetime (binding already holds 1) */
-    assert(XaveriusModuleRoleRetain(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
-    assert(role->caller_refcount == 2);  /* 1 from binding + 1 from caller */
     role_gen = role->role_generation;
 
     /* Do NOT remove the device binding - keep it as a dependent reference */
@@ -2836,6 +2896,10 @@ xaverius_registry_quarantine_preserved_on_dependent_ref(void)
          == XAVERIUS_REGISTRY_SUCCESS);
 
     /* Release caller reference after binding removed */
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == 1);  /* Create reference still held */
+
+    /* Release Create reference before finalization */
     assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
     assert(role->caller_refcount == 0);
 
