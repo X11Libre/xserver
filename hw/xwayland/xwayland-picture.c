@@ -31,22 +31,31 @@
 #include "xwayland-picture.h"
 
 static void
+xwl_picture_ensure_dst_server_pixmap(PicturePtr pDst, int *n_items)
+{
+    DrawablePtr drawable = pDst->pDrawable;
+
+    if (*n_items <= 0)
+        return;
+
+    if (!WindowDrawable(drawable->type))
+        return;
+
+    xwl_window_ensure_server_pixmap(xwl_window_from_window((WindowPtr) drawable));
+}
+
+static void
 xwl_composite_rects(CARD8 op,
                     PicturePtr pDst,
                     xRenderColor *color,
                     int nRect,
                     xRectangle *rects)
 {
-    DrawablePtr drawable = pDst->pDrawable;
-    ScreenPtr screen = drawable->pScreen;
+    ScreenPtr screen = pDst->pDrawable->pScreen;
     PictureScreenPtr ps = GetPictureScreen(screen);
     struct xwl_screen *xwl_screen = xwl_screen_get(screen);
 
-    if (nRect > 0 && WindowDrawable(drawable->type)) {
-        struct xwl_window *xwl_window = xwl_window_from_window((WindowPtr) drawable);
-
-        xwl_window_ensure_server_pixmap(xwl_window);
-    }
+    xwl_picture_ensure_dst_server_pixmap(pDst, &nRect);
 
     ps->CompositeRects = xwl_screen->CompositeRects;
     (*ps->CompositeRects) (op, pDst, color, nRect, rects);
