@@ -2202,14 +2202,14 @@ xaverius_registry_shared_owner_lease(void)
     /* Capture binding generations while caller references are still held.
      * Remove bindings first (while caller refs are held), THEN release
      * caller references, THEN finalize roles. */
-    bind_gen2 = dev2->binding->binding_generation;
-    /* bind_gen already holds the first binding's generation from registration */
+    uint64_t bg1 = dev1->binding->binding_generation;
+    uint64_t bg2 = dev2->binding->binding_generation;
 
     assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev1, dev_gen,
-         role1->role_generation, bind_gen)
+         role1->role_generation, bg1)
          == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev2, dev_gen2,
-         role2->role_generation, bind_gen2)
+         role2->role_generation, bg2)
          == XAVERIUS_REGISTRY_SUCCESS);
 
     XaveriusPhysicalDeviceRelease(dev1);
@@ -2289,14 +2289,14 @@ xaverius_registry_owner_release_after_all_roles(void)
     /* Capture binding generations while caller references are still held.
      * Remove bindings first (while caller refs are held), THEN release
      * caller references, THEN finalize roles. */
-    bind_gen2 = dev2->binding->binding_generation;
-    /* bind_gen already holds the first binding's generation from registration */
+    uint64_t bg1 = dev1->binding->binding_generation;
+    uint64_t bg2 = dev2->binding->binding_generation;
 
     assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev1, dev_gen,
-         role1->role_generation, bind_gen)
+         role1->role_generation, bg1)
          == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev2, dev_gen2,
-         role2->role_generation, bind_gen2)
+         role2->role_generation, bg2)
          == XAVERIUS_REGISTRY_SUCCESS);
 
     XaveriusPhysicalDeviceRelease(dev1);

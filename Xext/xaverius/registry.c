@@ -283,15 +283,13 @@ bool XaveriusRegistryBeginModuleRoleShutdown(void)
 
     xorg_list_for_each_entry_safe(role, next_role, &xaverius_module_roles, list) {
         if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
-            /* Only clear quarantine if finalization succeeds.
-             * If dependent references remain, finalization returns UNAVAILABLE
-             * and we must preserve quarantine to prevent Finalize from freeing
-             * the role while bindings still reference it. */
+            /* FinalizeModuleRoleShutdown will check quarantine and dependent
+             * references. It returns QUARANTINED if the role is quarantined,
+             * UNAVAILABLE if dependent refs exist, or SUCCESS if finalized.
+             * On UNAVAILABLE/INTERNAL_ERROR, it preserves/restores quarantine. */
             XaveriusRegistryResult finalize_result =
                 XaveriusRegistryFinalizeModuleRoleShutdown(role);
             if (finalize_result != XAVERIUS_REGISTRY_SUCCESS) {
-                /* Preserve quarantine on failure. */
-                role->quarantined = 1;
                 return false;
             }
             any_finalized = true;
@@ -861,9 +859,12 @@ XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *rol
 
     if (qr == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
         r->quiesce_state = XAVERIUS_MODULE_QUIESCE_SUCCESS;
-        /* After a fresh quiesce SUCCESS, if there are no dependent
-         * references (no exec_ref and no devices/bindings referencing this
-         * role), the role may leave quarantine and become finalizable. */
+        /* After a fresh quiesce SUCCESS:
+         * - If there are NO dependent refs (no exec_ref and no devices/bindings
+         *   referencing this role), the role may leave quarantine and become
+         *   finalizable.
+         * - If there ARE dependent refs, the role must be quarantined to
+         *   prevent premature finalization while bindings still reference it. */
         if (r->exec_ref == 0) {
             bool has_dependent = false;
             XaveriusPhysicalDevice *dev;
@@ -883,8 +884,13 @@ XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *rol
                     }
                 }
             }
-            if (!has_dependent)
+            if (has_dependent) {
+                /* Dependent refs exist: quarantine to prevent finalization
+                 * until they are released. */
+                r->quarantined = 1;
+            } else {
                 r->quarantined = 0;
+            }
         }
     } else if (qr == XAVERIUS_MODULE_QUIESCE_FAILURE) {
         r->quiesce_state = XAVERIUS_MODULE_QUIESCE_FAILURE;
@@ -958,34 +964,27 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     if (r == NULL)
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
 
-    /* Clear quarantine flag before checking dependent references.
-     * We are attempting finalization; if it fails due to dependent
-     * references, we will re-quarantine below. */
-    if (r->quarantined)
-        r->quarantined = 0;
-
     /* A role with active callback-execution references cannot be finalized;
      * DDX backend code may still be executing. */
-    if (r->exec_ref > 0) {
-        r->quarantined = 1;
+    if (r->exec_ref > 0)
         return XAVERIUS_REGISTRY_UNAVAILABLE;
-    }
 
     /* Check for dependent references: any device/tombstone with a binding
      * pointing to this role means the role cannot be finalized yet. */
     XaveriusPhysicalDevice *dev;
     xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
-        if (dev->binding != NULL && dev->binding->module_role == r) {
-            r->quarantined = 1;
+        if (dev->binding != NULL && dev->binding->module_role == r)
             return XAVERIUS_REGISTRY_UNAVAILABLE;
-        }
     }
     xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
-        if (dev->binding != NULL && dev->binding->module_role == r) {
-            r->quarantined = 1;
+        if (dev->binding != NULL && dev->binding->module_role == r)
             return XAVERIUS_REGISTRY_UNAVAILABLE;
-        }
     }
+
+    /* No dependent references — if role was quarantined, it's now safe to clear
+     * quarantine and proceed with finalization. */
+    if (r->quarantined)
+        r->quarantined = 0;
 
     /* Call release_module_role exactly once while the lease is still held.
      * On retry (after lease release failure), skip the role hook since
