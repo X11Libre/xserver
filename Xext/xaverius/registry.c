@@ -154,14 +154,14 @@ static uint32_t xaverius_binding_preference_count = 0;
 
 bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info)
 {
-    /* Reset shutdown state on every init call to ensure clean state for tests. */
-    xaverius_registry_shutdown = false;
-
     if (!XaveriusPhysicalDeviceTypeInit())
         return false;
 
     if (xaverius_registry_initialized)
         return true;
+
+    /* Reset shutdown state on first init call to ensure clean state for tests. */
+    xaverius_registry_shutdown = false;
 
     /* Validate create_info pointer+count combination if provided */
     const char * const *src_keys = NULL;
@@ -275,6 +275,12 @@ bool XaveriusRegistryBeginModuleRoleShutdown(void)
     XaveriusObservation *obs, *next_obs;
     bool any_finalized = false;
 
+    /* Must have called XaveriusRegistryBeginShutdown() first.
+     * This enforces the normative ordering: registry shutdown must begin
+     * before module roles can be finalized. */
+    if (!xaverius_registry_shutdown)
+        return false;
+
     xorg_list_for_each_entry_safe(role, next_role, &xaverius_module_roles, list) {
         if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
             role->quarantined = 0;
@@ -320,12 +326,8 @@ bool XaveriusRegistryBeginModuleRoleShutdown(void)
         }
 
         xaverius_registry_initialized = false;
+        xaverius_registry_shutdown = false;
     }
-
-    /* Always reset shutdown state when shutdown sequence completes.
-     * The shutdown sequence has completed (quiesce, finalize, quarantine),
-     * regardless of whether all resources were cleaned up. */
-    xaverius_registry_shutdown = false;
 
     return any_finalized;
 }
@@ -360,14 +362,20 @@ void XaveriusRegistryFini(void)
 
     /* Step 3: Quiesce all roles — drain accepted callbacks/operations.
      * Record result in quiesce_state for later use. PENDING/FAILURE roles
-     * are retained/quarantined — their code and references stay. */
+     * are retained/quarantined — their code and references stay.
+     * Explicitly quarantine PENDING/FAILURE roles so that
+     * XaveriusModuleRoleFinalize() will refuse to free them while
+     * retained bindings/devices still reference them. */
     xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
         XaveriusModuleQuiescenceResult qr = XaveriusModuleRoleQuiesce(role);
         if (qr == XAVERIUS_MODULE_QUIESCE_SUCCESS)
             role->quiesce_state = XAVERIUS_MODULE_QUIESCE_SUCCESS;
         else if (qr == XAVERIUS_MODULE_QUIESCE_FAILURE)
             role->quiesce_state = XAVERIUS_MODULE_QUIESCE_FAILURE;
-        /* PENDING/ACTIVE: leave state unchanged — role is retained. */
+        /* PENDING/ACTIVE: leave state unchanged — role is retained.
+         * Quarantine PENDING/FAILURE roles immediately. */
+        if (role->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS)
+            XaveriusModuleRoleQuarantine(role);
     }
 
     /* Step 4: Release devices/bindings only for successfully quiesced roles.
@@ -456,10 +464,9 @@ void XaveriusRegistryFini(void)
             }
             continue;
         }
-        /* PENDING/FAILURE/ACTIVE — retain role but mark it quarantined so
-         * XaveriusModuleRoleFinalize() will refuse to free it while retained
-         * bindings/devices still reference it via binding->module_role. */
-        XaveriusModuleRoleQuarantine(role);
+        /* PENDING/FAILURE/ACTIVE — retain role; already quarantined in Step 3.
+         * Keep quarantine so XaveriusModuleRoleFinalize() will refuse to
+         * free it while retained bindings/devices still reference it. */
     }
 
     xorg_list_for_each_entry_safe(obs, next_obs, &xaverius_observations, list) {
@@ -832,6 +839,13 @@ XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *rol
     if (r == NULL || r->quiesce_module_role == NULL)
         return XAVERIUS_MODULE_QUIESCE_FAILURE;
 
+    /* Permanent roles (module_lease == NULL) can only quiesce after
+     * registry shutdown has been initiated via XaveriusRegistryBeginShutdown().
+     * This enforces the normative ordering: permanent roles remain active
+     * until registry shutdown sequence begins. */
+    if (r->module_lease == NULL && !xaverius_registry_shutdown)
+        return XAVERIUS_MODULE_QUIESCE_FAILURE;
+
     /* Quiescence SUCCESS requires no active callback executions.
      * If exec_ref > 0, the role is still in use and cannot quiesce successfully. */
     if (r->exec_ref > 0)
@@ -840,14 +854,37 @@ XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *rol
     /* Returns PENDING/SUCCESS/FAILURE. */
     XaveriusModuleQuiescenceResult qr = r->quiesce_module_role(r);
 
-    if (qr == XAVERIUS_MODULE_QUIESCE_SUCCESS)
+    if (qr == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
         r->quiesce_state = XAVERIUS_MODULE_QUIESCE_SUCCESS;
-    else if (qr == XAVERIUS_MODULE_QUIESCE_FAILURE)
+        /* After a fresh quiesce SUCCESS, if there are no dependent
+         * references (no exec_ref and no devices/bindings referencing this
+         * role), the role may leave quarantine and become finalizable. */
+        if (r->exec_ref == 0) {
+            bool has_dependent = false;
+            XaveriusPhysicalDevice *dev;
+            xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
+                if (dev->binding != NULL &&
+                    dev->binding->module_role == r) {
+                    has_dependent = true;
+                    break;
+                }
+            }
+            if (!has_dependent) {
+                xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
+                    if (dev->binding != NULL &&
+                        dev->binding->module_role == r) {
+                        has_dependent = true;
+                        break;
+                    }
+                }
+            }
+            if (!has_dependent)
+                r->quarantined = 0;
+        }
+    } else if (qr == XAVERIUS_MODULE_QUIESCE_FAILURE) {
         r->quiesce_state = XAVERIUS_MODULE_QUIESCE_FAILURE;
-    /* PENDING/ACTIVE: leave state unchanged — role is retained.
-     * Quarantine is NOT cleared here — it is cleared only in RegistryFini()
-     * when the role is actually being finalized and all dependent
-     * references (bindings, devices, callbacks) have been released. */
+    }
+    /* PENDING/ACTIVE: leave state unchanged — role is retained. */
     return qr;
 }
 #pragma GCC diagnostic pop
@@ -905,7 +942,8 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
  * On lease-release failure, retains the closed role/lease record for retry;
  * retry does not re-call release_module_role.
  * Returns INVALID_ARGUMENT if role is NULL; INTERNAL_ERROR if lease release
- * fails (role/lease record preserved for retry). */
+ * fails (role/lease record preserved for retry); UNAVAILABLE if dependent
+ * references (devices/bindings) still exist. */
 XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     XaveriusModuleRole *role)
 {
@@ -924,6 +962,18 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
      * DDX backend code may still be executing. */
     if (r->exec_ref > 0)
         return XAVERIUS_REGISTRY_UNAVAILABLE;
+
+    /* Check for dependent references: any device/tombstone with a binding
+     * pointing to this role means the role cannot be finalized yet. */
+    XaveriusPhysicalDevice *dev;
+    xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
+        if (dev->binding != NULL && dev->binding->module_role == r)
+            return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
+    xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
+        if (dev->binding != NULL && dev->binding->module_role == r)
+            return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
 
     /* Call release_module_role exactly once while the lease is still held.
      * On retry (after lease release failure), skip the role hook since
