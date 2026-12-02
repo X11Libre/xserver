@@ -13,7 +13,7 @@ from proto.xi import (
     XI_GestureSwipeEnd,
     XI_GestureSwipeUpdate,
 )
-from xclient import Extension, X11Error, X11Reply
+from xclient import Extension, X11Errors, X11Reply
 
 
 def find_device(
@@ -140,10 +140,7 @@ class TestXIPassiveGrab:
             "Server crashed - OOB write in XIPassiveUngrabDevice (CVE-2022-46341)"
         )
         # The fix returns BadValue (error code 2)
-        assert isinstance(resp, X11Error), f"Expected an error reply, got {resp}"
-        assert resp.error_code == x11.BadValue, (
-            f"Expected BadValue ({x11.BadValue}), got error code {resp.error_code}"
-        )
+        assert resp == X11Errors.BadValue
 
     @pytest.mark.asan
     def test_passive_ungrab_modifier_oob_write(self, xserver, xi_xclient):
@@ -190,10 +187,7 @@ class TestXIPassiveGrab:
             "Server crashed - XIPassiveUngrabDevice modifier OOB write: "
             "BITCLEAR(mask, modifier) with modifier > 255"
         )
-        assert isinstance(resp, X11Error), f"Expected an error, got {resp}"
-        assert resp.error_code == x11.BadValue, (
-            f"Expected BadValue ({x11.BadValue}), got error code {resp.error_code}"
-        )
+        assert resp == X11Errors.BadValue
 
     @pytest.mark.asan
     def test_passive_grab_modifier_device_uaf(self, xserver, xi_xclient):
@@ -332,10 +326,8 @@ class TestXIChangeProperty:
         # the truncated totalSize (0) passes REQUEST_FIXED_SIZE and the
         # server tries to allocate 4 GB, failing with BadAlloc (11)
         # instead.
-        assert isinstance(resp, X11Error), f"Expected an error, got {resp}"
-        assert resp.error_code == x11.BadLength, (
-            f"Expected BadLength ({x11.BadLength}), got error code {resp.error_code} - "
-            f"integer truncation not caught by length check"
+        assert resp == X11Errors.BadLength, (
+            "integer truncation not caught by length check"
         )
 
     def test_prepend_property_size_and_offset(self, xserver, xi_xclient):
@@ -549,11 +541,9 @@ class TestXIChangeDeviceControl:
         # byte-reversed resolution 0xE8030000 exceeds max_resolution.
         # With the fix: either a reply (success) or BadMatch (device
         # doesn't support resolution control), but NOT BadValue.
-        if isinstance(resp, X11Error):
-            assert resp.error_code != x11.BadValue, (
-                "ChangeDeviceControl returned BadValue - "
-                "resolution values not byte-swapped"
-            )
+        assert resp != X11Errors.BadValue, (
+            "ChangeDeviceControl returned BadValue - resolution values not byte-swapped"
+        )
 
     @pytest.mark.swapped_client
     def test_change_device_control_resolution_unbounded_swap(
@@ -584,10 +574,7 @@ class TestXIChangeDeviceControl:
         resp_canary = conn.recv_response(timeout=2.0)
 
         assert xserver.is_alive, "Server crashed"
-        assert isinstance(resp_bad, X11Error), f"Expected error, got {resp_bad}"
-        assert resp_bad.error_code == x11.BadLength, (
-            f"Expected BadLength (16), got {resp_bad.error_code}"
-        )
+        assert resp_bad == X11Errors.BadLength
         assert isinstance(resp_canary, X11Reply), (
             f"InternAtom canary corrupted, got {resp_canary}"
         )
@@ -614,8 +601,7 @@ class TestXIChangeCursor:
 
         # Without the fix: SegFault on a NULL WindowPtr
         # With the fix: BadWindow
-        assert isinstance(resp, X11Error), f"Expected an error, got {resp}"
-        assert resp.error_code == x11.BadWindow, (
+        assert resp == X11Errors.BadWindow, (
             "ChangeCursor didn't return BadWindow for Window 0"
         )
 

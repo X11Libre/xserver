@@ -10,7 +10,7 @@ import threading
 
 import pytest
 from proto import x11
-from xclient import X11Error, X11Reply
+from xclient import X11Error, X11Errors, X11Reply
 
 
 class _FakeFontServer:
@@ -315,12 +315,11 @@ class TestFontServerConnections:
             # With +fontserverconnections we may get BadValue
             # if libXfont2 was built with --disable-fc. As
             # long as it's not BadAlloc we assume it worked.
-            if isinstance(resp, X11Error):
-                assert resp.error_code != x11.BadAlloc, (
-                    "SetFontPath returned BadAlloc -- "
-                    "_init_fs_handlers guard fired despite "
-                    "+fontserverconnections being set"
-                )
+            assert resp != X11Errors.BadAlloc, (
+                "SetFontPath returned BadAlloc -- "
+                "_init_fs_handlers guard fired despite "
+                "+fontserverconnections being set"
+            )
         else:
             assert isinstance(resp, X11Error), (
                 "Expected SetFontPath to fail with a font server "

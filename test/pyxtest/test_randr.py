@@ -5,8 +5,8 @@
 import struct
 
 import pytest
-from proto import randr, x11
-from xclient import Extension, X11Error, X11Reply
+from proto import randr
+from xclient import Extension, X11Errors, X11Reply
 
 
 def _get_first_output(xclient, opcode):
@@ -177,10 +177,8 @@ class TestRandROutputProperty:
         # the truncated totalSize (0) passes REQUEST_FIXED_SIZE and the
         # server tries to allocate 4 GB, failing with BadAlloc (11)
         # instead.
-        assert isinstance(resp, X11Error), f"Expected an error, got {resp}"
-        assert resp.error_code == x11.BadLength, (
-            f"Expected BadLength ({x11.BadLength}), got error code {resp.error_code} - "
-            f"integer truncation not caught by length check"
+        assert resp == X11Errors.BadLength, (
+            "integer truncation not caught by length check"
         )
 
 
@@ -303,7 +301,6 @@ class TestRandRCreateLease:
 
         # Without the fix: BadIDChoice (error code 14).
         # With the fix: either success or some other error.
-        if isinstance(resp, X11Error):
-            assert resp.error_code != x11.BadIDChoice, (
-                "CreateLease returned BadIDChoice - lid not byte-swapped"
-            )
+        assert resp != X11Errors.BadIDChoice, (
+            "CreateLease returned BadIDChoice - lid not byte-swapped"
+        )

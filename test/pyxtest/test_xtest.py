@@ -4,8 +4,7 @@
 
 import pytest
 from proto import xtest
-from proto.x11 import BadValue
-from xclient import Extension, X11Error, X11Reply
+from xclient import Extension, X11Errors, X11Reply
 
 # Stack array in ProcXTestFakeInput is MAX_VALUATORS (36) ints.
 # Each DeviceValuator event can carry at most 6 axes.
@@ -67,7 +66,4 @@ class TestXTestFakeInput:
         resp = conn.recv_response(timeout=5.0)
 
         assert xserver.is_alive, "Server crashed on XTestFakeInput valuator overflow"
-        assert isinstance(resp, X11Error), f"Expected BadValue, got {resp}"
-        assert resp.error_code == BadValue, (
-            f"Expected BadValue ({BadValue}), got {resp.error_code}"
-        )
+        assert resp == X11Errors.BadValue

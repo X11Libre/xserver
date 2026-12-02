@@ -6,8 +6,7 @@ import struct
 
 import pytest
 from proto import xres
-from proto.x11 import BadLength
-from xclient import Extension, X11Error, X11Reply
+from xclient import Extension, X11Errors, X11Reply
 
 # numSpecs just past UINT32_MAX / sizeof(xXResClientIdSpec|xXResResourceIdSpec)
 # (both specs are 8 bytes). On 32-bit this wraps the request-size multiply.
@@ -171,10 +170,7 @@ class TestXResQueryClientIds:
         resp = conn.recv_response(timeout=5.0)
 
         assert xserver.is_alive, "Server crashed on QueryClientIds numSpecs overflow"
-        assert isinstance(resp, X11Error), f"Expected BadLength, got {resp}"
-        assert resp.error_code == BadLength, (
-            f"Expected BadLength ({BadLength}), got {resp.error_code}"
-        )
+        assert resp == X11Errors.BadLength
 
 
 class TestXResQueryResourceBytes:
@@ -204,7 +200,4 @@ class TestXResQueryResourceBytes:
         assert xserver.is_alive, (
             "Server crashed on QueryResourceBytes numSpecs overflow"
         )
-        assert isinstance(resp, X11Error), f"Expected BadLength, got {resp}"
-        assert resp.error_code == BadLength, (
-            f"Expected BadLength ({BadLength}), got {resp.error_code}"
-        )
+        assert resp == X11Errors.BadLength

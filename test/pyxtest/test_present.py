@@ -6,7 +6,7 @@ import time
 
 import pytest
 from proto import present, sync, x11
-from xclient import Extension, X11Error
+from xclient import Extension, X11Error, X11Errors
 
 
 @pytest.fixture
@@ -139,11 +139,7 @@ class TestPresentNotify:
         # implementation). The key point is no BadWindow (error 3).
         # Without the fix: BadWindow because the notify's window ID
         # was not byte-swapped.
-        bad_window_errors = [
-            r
-            for r in responses
-            if isinstance(r, X11Error) and r.error_code == x11.BadWindow
-        ]
+        bad_window_errors = [r for r in responses if r == X11Errors.BadWindow]
         assert len(bad_window_errors) == 0, (
             f"PresentPixmap returned BadWindow error(s): "
             f"{bad_window_errors} - notify window IDs not "

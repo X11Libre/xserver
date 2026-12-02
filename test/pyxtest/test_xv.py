@@ -7,7 +7,7 @@ import struct
 
 import pytest
 from proto import shm, x11, xv
-from xclient import Extension, X11Error, X11Reply
+from xclient import Extension, X11Error, X11Errors, X11Reply
 
 # SysV IPC constants
 IPC_CREAT = 0o1000
@@ -117,10 +117,7 @@ class TestXvShmPutImage:
             resp = xclient.recv_response(timeout=5.0)
 
             assert xserver.is_alive, "Server crashed on XvShmPutImage overflow"
-            assert isinstance(resp, X11Error), f"Expected BadAccess, got {resp}"
-            assert resp.error_code == x11.BadAccess, (
-                f"Expected BadAccess ({x11.BadAccess}), got {resp.error_code}"
-            )
+            assert resp == X11Errors.BadAccess
         finally:
             libc.shmctl(shmid, IPC_RMID, None)
 
@@ -162,10 +159,7 @@ class TestXvPutImage:
         resp = xclient.recv_response(timeout=5.0)
 
         assert xserver.is_alive, "Server crashed on XvPutImage size overflow"
-        assert isinstance(resp, X11Error), f"Expected BadValue, got {resp}"
-        assert resp.error_code == x11.BadValue, (
-            f"Expected BadValue ({x11.BadValue}), got {resp.error_code}"
-        )
+        assert resp == X11Errors.BadValue
 
 
 class TestXvQueryImageAttributes:
@@ -193,10 +187,7 @@ class TestXvQueryImageAttributes:
         resp = xclient.recv_response(timeout=5.0)
 
         assert xserver.is_alive, "Server crashed on YV12 size overflow"
-        assert isinstance(resp, X11Error), f"Expected BadValue, got {resp}"
-        assert resp.error_code == x11.BadValue, (
-            f"Expected BadValue ({x11.BadValue}), got {resp.error_code}"
-        )
+        assert resp == X11Errors.BadValue
 
     def test_negative_size(self, xserver, xv_port):
         """
@@ -219,7 +210,4 @@ class TestXvQueryImageAttributes:
         resp = xclient.recv_response(timeout=5.0)
 
         assert xserver.is_alive, "Server crashed on NV12 QueryImageAttributes"
-        assert isinstance(resp, X11Error), f"Expected BadValue, got {resp}"
-        assert resp.error_code == x11.BadValue, (
-            f"Expected BadValue ({x11.BadValue}), got {resp.error_code}"
-        )
+        assert resp == X11Errors.BadValue
