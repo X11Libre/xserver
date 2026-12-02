@@ -963,6 +963,11 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
     if (r->exec_ref > 0)
         return;
 
+    /* A role with outstanding caller references cannot be finalized;
+     * caller handles must be released first. */
+    if (r->caller_refcount > 0)
+        return;
+
     /* Finalization releases the module owner's original role reference via
      * the role hook and frees server-owned role storage. The caller (module
      * owner/registry shutdown path) is responsible for invoking this exactly
@@ -1113,7 +1118,14 @@ struct _XaveriusDeviceBackendBinding *xaverius_binding_alloc(
     binding->binding_generation = xaverius_next_generation_id();
     binding->availability = XAVERIUS_REGISTRY_SUCCESS;
     binding->module_role = role;
-    XaveriusModuleRoleRetain(role, role->role_generation);
+
+    /* Retain the role for binding lifetime; check result to avoid
+     * acquiring a reference on failure or overflow. */
+    XaveriusRegistryResult retain_res = XaveriusModuleRoleRetain(role, role->role_generation);
+    if (retain_res != XAVERIUS_REGISTRY_SUCCESS) {
+        free(binding);
+        return NULL;
+    }
 
     /* Deep-copy the ops tables into server-owned immutable storage.
      * The DDX may unload its module after registration; the binding must

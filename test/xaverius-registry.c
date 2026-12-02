@@ -1702,8 +1702,11 @@ xaverius_registry_admission_closed_prevents_callback(void)
     assert(snapshot_calls == 0);
     assert(role->exec_ref == 0);
 
+    /* Release Create reference before finalization */
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == 0);
+
     XaveriusModuleRoleFinalize(role);
-    XaveriusModuleRoleRelease(role, role->role_generation);
     XaveriusRegistryFini();
 }
 
