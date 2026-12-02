@@ -62,6 +62,48 @@ xwl_composite_rects(CARD8 op,
     ps->CompositeRects = xwl_composite_rects;
 }
 
+static void
+xwl_trapezoids(CARD8 op,
+               PicturePtr pSrc,
+               PicturePtr pDst,
+               PictFormatPtr maskFormat,
+               INT16 xSrc,
+               INT16 ySrc,
+               int nTrap,
+               xTrapezoid *traps)
+{
+    ScreenPtr screen = pDst->pDrawable->pScreen;
+    PictureScreenPtr ps = GetPictureScreen(screen);
+    struct xwl_screen *xwl_screen = xwl_screen_get(screen);
+
+    xwl_picture_ensure_dst_server_pixmap(pDst, &nTrap);
+
+    ps->Trapezoids = xwl_screen->Trapezoids;
+    (*ps->Trapezoids) (op, pSrc, pDst, maskFormat, xSrc, ySrc, nTrap, traps);
+    ps->Trapezoids = xwl_trapezoids;
+}
+
+static void
+xwl_triangles(CARD8 op,
+              PicturePtr pSrc,
+              PicturePtr pDst,
+              PictFormatPtr maskFormat,
+              INT16 xSrc,
+              INT16 ySrc,
+              int nTri,
+              xTriangle *tris)
+{
+    ScreenPtr screen = pDst->pDrawable->pScreen;
+    PictureScreenPtr ps = GetPictureScreen(screen);
+    struct xwl_screen *xwl_screen = xwl_screen_get(screen);
+
+    xwl_picture_ensure_dst_server_pixmap(pDst, &nTri);
+
+    ps->Triangles = xwl_screen->Triangles;
+    (*ps->Triangles) (op, pSrc, pDst, maskFormat, xSrc, ySrc, nTri, tris);
+    ps->Triangles = xwl_triangles;
+}
+
 void
 xwl_picture_init(struct xwl_screen *xwl_screen)
 {
@@ -72,6 +114,12 @@ xwl_picture_init(struct xwl_screen *xwl_screen)
 
     xwl_screen->CompositeRects = ps->CompositeRects;
     ps->CompositeRects = xwl_composite_rects;
+
+    xwl_screen->Trapezoids = ps->Trapezoids;
+    ps->Trapezoids = xwl_trapezoids;
+
+    xwl_screen->Triangles = ps->Triangles;
+    ps->Triangles = xwl_triangles;
 }
 
 void
@@ -79,9 +127,19 @@ xwl_picture_close(struct xwl_screen *xwl_screen)
 {
     PictureScreenPtr ps = GetPictureScreenIfSet(xwl_screen->screen);
 
-    if (!ps || !xwl_screen->CompositeRects)
+    if (!ps)
         return;
 
-    ps->CompositeRects = xwl_screen->CompositeRects;
-    xwl_screen->CompositeRects = NULL;
+    if (xwl_screen->CompositeRects) {
+        ps->CompositeRects = xwl_screen->CompositeRects;
+        xwl_screen->CompositeRects = NULL;
+    }
+    if (xwl_screen->Trapezoids) {
+        ps->Trapezoids = xwl_screen->Trapezoids;
+        xwl_screen->Trapezoids = NULL;
+    }
+    if (xwl_screen->Triangles) {
+        ps->Triangles = xwl_screen->Triangles;
+        xwl_screen->Triangles = NULL;
+    }
 }

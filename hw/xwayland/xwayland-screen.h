@@ -88,6 +88,8 @@ struct xwl_screen {
     SourceValidateProcPtr SourceValidate;
     SetShapeProcPtr SetShape;
     CompositeRectsProcPtr CompositeRects;
+    TrapezoidsProcPtr Trapezoids;
+    TrianglesProcPtr Triangles;
 
     int (*GrabServer) (ClientPtr client);
     int (*UngrabServer) (ClientPtr client);

@@ -1222,7 +1222,7 @@ xwl_screen_init(ScreenPtr pScreen, int argc, char **argv)
     }
 #endif
 
-    /* After glamor so we wrap its CompositeRects hook when present. */
+    /* After glamor so we wrap its PictureScreen hooks when present. */
     xwl_picture_init(xwl_screen);
 
     xwl_screen->present = xwl_present_init(pScreen);
