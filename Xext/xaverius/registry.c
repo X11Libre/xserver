@@ -25,9 +25,10 @@ xaverius_find_discovery_source(const char *source_key);
 
 uint64_t xaverius_next_generation_id(void);
 bool XaveriusPhysicalDeviceTypeInit(void);
-struct _XaveriusDeviceBackendBinding *
+XaveriusRegistryResult
 xaverius_binding_alloc(const XaveriusDeviceBackendRegistration *registration,
-                       struct _XaveriusModuleRole *role);
+                       struct _XaveriusModuleRole *role,
+                       struct _XaveriusDeviceBackendBinding **out_binding);
 
 static XaveriusPhysicalDevice *
 xaverius_find_device_by_identity(const XaveriusDeviceIdentity *identity);
@@ -958,6 +959,13 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
     if (r->quarantined)
         return;
 
+    /* A role with a module lease cannot be finalized via the legacy void
+     * API; lease release must go through XaveriusRegistryFinalizeModuleRoleShutdown()
+     * which handles lease ownership and retry. This prevents leaking the
+     * role-owned lease reference. */
+    if (r->module_lease != NULL)
+        return;
+
     /* A role with active callback-execution references cannot be finalized;
      * DDX backend code may still be executing. */
     if (r->exec_ref > 0)
@@ -1001,6 +1009,18 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
 
     if (r == NULL)
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
+
+    /* Admission must be closed before finalization; new role references
+     * must not be accepted after this point. */
+    if (r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN)
+        return XAVERIUS_REGISTRY_UNAVAILABLE;
+
+    /* Quiescence must have succeeded; finalization is not allowed for
+     * PENDING/FAILURE/ACTIVE roles. */
+    if (r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS) {
+        r->quarantined = 1;
+        return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
 
     /* A role with active callback-execution references cannot be finalized;
      * DDX backend code may still be executing. */
@@ -1103,15 +1123,21 @@ struct _XaveriusModuleRole* xaverius_find_module_role_by_generation(uint64_t rol
  * Callers must release that reference via xaverius_binding_free() on failure
  * paths after a successful allocation.
  */
-struct _XaveriusDeviceBackendBinding *xaverius_binding_alloc(
+/* Allocate and initialize a direct DDX device backend binding.
+ * Returns XAVERIUS_REGISTRY_SUCCESS with the binding in *out_binding,
+ * or a classified result on failure (e.g. retain overflow,
+ * admission-closed rejection, allocation failure).
+ * The binding retains the ModuleRole for its lifetime on success. */
+XaveriusRegistryResult xaverius_binding_alloc(
     const XaveriusDeviceBackendRegistration *registration,
-    struct _XaveriusModuleRole *role)
+    struct _XaveriusModuleRole *role,
+    struct _XaveriusDeviceBackendBinding **out_binding)
 {
     struct _XaveriusDeviceBackendBinding *binding;
 
     binding = calloc(1, sizeof(*binding));
     if (binding == NULL)
-        return NULL;
+        return XAVERIUS_REGISTRY_OUT_OF_MEMORY;
 
     binding->native_handle = registration->native_physical_device;
     binding->context = registration->device_context;
@@ -1124,7 +1150,7 @@ struct _XaveriusDeviceBackendBinding *xaverius_binding_alloc(
     XaveriusRegistryResult retain_res = XaveriusModuleRoleRetain(role, role->role_generation);
     if (retain_res != XAVERIUS_REGISTRY_SUCCESS) {
         free(binding);
-        return NULL;
+        return retain_res;
     }
 
     /* Deep-copy the ops tables into server-owned immutable storage.
@@ -1134,7 +1160,7 @@ struct _XaveriusDeviceBackendBinding *xaverius_binding_alloc(
     if (binding->ops == NULL) {
         XaveriusModuleRoleRelease(role, role->role_generation);
         free(binding);
-        return NULL;
+        return XAVERIUS_REGISTRY_OUT_OF_MEMORY;
     }
     /* Copy top-level ops table contents into server-owned immutable storage. */
     memcpy((void *)binding->ops, registration->ops, sizeof(*registration->ops));
@@ -1145,8 +1171,9 @@ struct _XaveriusDeviceBackendBinding *xaverius_binding_alloc(
     if (registration->ops->buffer_memory != NULL) {
         binding->ops->buffer_memory = calloc(1, sizeof(*registration->ops->buffer_memory));
         if (binding->ops->buffer_memory == NULL) {
-            xaverius_binding_free(binding);
-            return NULL;
+            XaveriusModuleRoleRelease(role, role->role_generation);
+            free(binding);
+            return XAVERIUS_REGISTRY_OUT_OF_MEMORY;
         }
         memcpy((void *)binding->ops->buffer_memory, registration->ops->buffer_memory,
                sizeof(*registration->ops->buffer_memory));
@@ -1155,8 +1182,9 @@ struct _XaveriusDeviceBackendBinding *xaverius_binding_alloc(
     if (registration->ops->shader_pipeline != NULL) {
         binding->ops->shader_pipeline = calloc(1, sizeof(*registration->ops->shader_pipeline));
         if (binding->ops->shader_pipeline == NULL) {
-            xaverius_binding_free(binding);
-            return NULL;
+            XaveriusModuleRoleRelease(role, role->role_generation);
+            free(binding);
+            return XAVERIUS_REGISTRY_OUT_OF_MEMORY;
         }
         memcpy((void *)binding->ops->shader_pipeline, registration->ops->shader_pipeline,
                sizeof(*registration->ops->shader_pipeline));
@@ -1165,8 +1193,9 @@ struct _XaveriusDeviceBackendBinding *xaverius_binding_alloc(
     if (registration->ops->commands != NULL) {
         binding->ops->commands = calloc(1, sizeof(*registration->ops->commands));
         if (binding->ops->commands == NULL) {
-            xaverius_binding_free(binding);
-            return NULL;
+            XaveriusModuleRoleRelease(role, role->role_generation);
+            free(binding);
+            return XAVERIUS_REGISTRY_OUT_OF_MEMORY;
         }
         memcpy((void *)binding->ops->commands, registration->ops->commands,
                sizeof(*registration->ops->commands));
@@ -1175,8 +1204,9 @@ struct _XaveriusDeviceBackendBinding *xaverius_binding_alloc(
     if (registration->ops->synchronization != NULL) {
         binding->ops->synchronization = calloc(1, sizeof(*registration->ops->synchronization));
         if (binding->ops->synchronization == NULL) {
-            xaverius_binding_free(binding);
-            return NULL;
+            XaveriusModuleRoleRelease(role, role->role_generation);
+            free(binding);
+            return XAVERIUS_REGISTRY_OUT_OF_MEMORY;
         }
         memcpy((void *)binding->ops->synchronization, registration->ops->synchronization,
                sizeof(*registration->ops->synchronization));
@@ -1189,7 +1219,8 @@ struct _XaveriusDeviceBackendBinding *xaverius_binding_alloc(
 
     xorg_list_init(&binding->list);
 
-    return binding;
+    *out_binding = binding;
+    return XAVERIUS_REGISTRY_SUCCESS;
 }
 
 /* ---- Canonical ordering key (W0-016 §6) ---- */
@@ -1467,9 +1498,9 @@ XaveriusRegistryResult XaveriusRegistryRegisterDdxDevice(
     /* Allocate the direct DDX device backend binding. The binding retains
      * the ModuleRole for its lifetime. Built provisionally; installed only
      * after snapshot validation succeeds. */
-    binding = xaverius_binding_alloc(registration, role);
-    if (binding == NULL)
-        return XAVERIUS_REGISTRY_OUT_OF_MEMORY;
+    XaveriusRegistryResult alloc_res = xaverius_binding_alloc(registration, role, &binding);
+    if (alloc_res != XAVERIUS_REGISTRY_SUCCESS)
+        return alloc_res;
 
     if (existing == NULL) {
         /* New device: allocate and initialize. dev is explicitly assigned

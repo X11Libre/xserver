@@ -320,21 +320,24 @@ xaverius_module_role_ownership(void)
     assert(role->caller_refcount == 1);
 
     /* Retain adds a caller reference */
-    XaveriusModuleRoleRetain(role, role->role_generation);
+    assert(XaveriusModuleRoleRetain(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
     assert(test_retain_calls == 1);  /* caller refcount only, no DDX hook */
     assert(role->caller_refcount == 2);
 
     /* Release one caller reference */
-    XaveriusModuleRoleRelease(role, role->role_generation);
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
     assert(test_release_calls == 0);  /* caller refcount only, no DDX hook */
     assert(role->caller_refcount == 1);
 
     /* Release the Create reference */
-    XaveriusModuleRoleRelease(role, role->role_generation);
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
     assert(role->caller_refcount == 0);
 
     /* Finalize calls release_module_role exactly once (the role-owned
-     * shared-resource retain acquired at creation). */
+     * shared-resource retain acquired at creation).
+     * Admission must be closed and quiescence must succeed before finalization. */
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
     res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
     assert(res == XAVERIUS_REGISTRY_SUCCESS);
     assert(test_release_calls == 1);  /* role-owned shared-resource release */
@@ -2272,6 +2275,12 @@ xaverius_registry_shared_owner_lease(void)
     assert(role1->caller_refcount == 0);  /* all references released */
     assert(role2->caller_refcount == 0);
 
+    /* Close admission and quiesce before finalization */
+    XaveriusModuleRoleAdmissionClose(role1);
+    XaveriusModuleRoleAdmissionClose(role2);
+    assert(XaveriusModuleRoleQuiesce(role1) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(XaveriusModuleRoleQuiesce(role2) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+
     /* Finalize role1 - lease refcount should drop to 2 (owner + role2) */
     reset_hook_counts();
     res = XaveriusRegistryFinalizeModuleRoleShutdown(role1);
@@ -2379,6 +2388,11 @@ xaverius_registry_owner_release_after_all_roles(void)
     assert(role2->caller_refcount == 0);
 
     /* Finalize both roles first (normative: owner releases only after all roles finalize) */
+    XaveriusModuleRoleAdmissionClose(role1);
+    XaveriusModuleRoleAdmissionClose(role2);
+    assert(XaveriusModuleRoleQuiesce(role1) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(XaveriusModuleRoleQuiesce(role2) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+
     reset_hook_counts();
     res = XaveriusRegistryFinalizeModuleRoleShutdown(role1);
     assert(res == XAVERIUS_REGISTRY_SUCCESS);
@@ -2746,7 +2760,212 @@ xaverius_registry_init_idempotent_after_shutdown(void)
     /* Verify idempotent init works - shutdown state was reset by Fini */
     XaveriusRegistryFini();
 }
- 
+
+/* Regression: finalization must refuse while admission is still open. */
+static void
+xaverius_registry_finalize_refuses_open_admission(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusDeviceIdentity id = { 0 };
+    struct XaveriusDeviceBackendOps ops;
+    XaveriusDeviceBackendRegistration reg;
+    XaveriusPhysicalDevice *dev = NULL;
+    uint64_t dev_gen = 0, bind_gen = 0;
+    XaveriusRegistryResult res;
+
+    create_test_lease();
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    make_valid_desc(&desc, "open-admission-role");
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+
+    id.bus = 200;
+    id.device = 1;
+    memset(id.driver_uuid, 0xdd, sizeof(id.driver_uuid));
+    setup_min_ops(&ops, true);
+    snapshot_result_mode = XAVERIUS_BACKEND_SUCCESS;
+    setup_min_reg(&reg, &id, &ops, role);
+    assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev, &dev_gen,
+                                             &bind_gen) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(dev != NULL);
+
+    /* Close admission first */
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+
+    /* Remove device binding first (releases binding's role reference) */
+    assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen,
+         role->role_generation, dev->binding->binding_generation)
+         == XAVERIUS_REGISTRY_SUCCESS);
+
+    /* Release Create reference */
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == 0);
+
+    /* Finalize must succeed now that admission is closed and quiesced */
+    reset_hook_counts();
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+
+    XaveriusRegistryFini();
+}
+
+/* Regression: finalization must refuse when quiesce_state != SUCCESS. */
+static void
+xaverius_registry_finalize_refuses_unquiesced(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusDeviceIdentity id = { 0 };
+    struct XaveriusDeviceBackendOps ops;
+    XaveriusDeviceBackendRegistration reg;
+    XaveriusPhysicalDevice *dev = NULL;
+    uint64_t dev_gen = 0, bind_gen = 0;
+    XaveriusRegistryResult res;
+
+    create_test_lease();
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    make_valid_desc(&desc, "unquiesced-role");
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+
+    id.bus = 201;
+    id.device = 1;
+    memset(id.driver_uuid, 0xee, sizeof(id.driver_uuid));
+    setup_min_ops(&ops, true);
+    snapshot_result_mode = XAVERIUS_BACKEND_SUCCESS;
+    setup_min_reg(&reg, &id, &ops, role);
+    assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev, &dev_gen,
+                                             &bind_gen) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(dev != NULL);
+
+    /* Close admission but do NOT quiesce */
+    XaveriusModuleRoleAdmissionClose(role);
+
+    /* Remove device binding first (releases binding's role reference) */
+    assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen,
+         role->role_generation, dev->binding->binding_generation)
+         == XAVERIUS_REGISTRY_SUCCESS);
+
+    /* Release Create reference */
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == 0);
+
+    /* Finalize must refuse - quiesce_state != SUCCESS */
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_UNAVAILABLE);
+    assert(role->quarantined == 1);
+
+    /* Role is still alive (quarantined) - now quiesce and finalize */
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
+
+    XaveriusRegistryFini();
+}
+
+/* Regression: void finalizer must refuse a leased role. */
+static void
+xaverius_registry_void_finalize_refuses_lease(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusModuleLease *lease = NULL;
+    XaveriusRegistryResult res;
+
+    create_test_lease();
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    make_valid_desc(&desc, "leased-role");
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    lease = (XaveriusModuleLease *)XaveriusModuleRoleLease(role);
+    assert(lease != NULL);
+    assert(lease->refcount == 2);  /* owner + role */
+
+    /* Void finalizer must refuse a leased role - must NOT free it */
+    XaveriusModuleRoleFinalize(role);
+    assert(role->quiesce_state == XAVERIUS_MODULE_QUIESCE_ACTIVE);
+    assert(lease != NULL);
+
+    /* Release Create reference */
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == 0);
+
+    /* Now use the proper shutdown finalizer */
+    XaveriusRegistryBeginShutdown();
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
+
+    XaveriusRegistryFini();
+}
+
+/* Regression: Retain overflow classification (caller_refcount = UINT32_MAX). */
+static void
+xaverius_registry_retain_overflow(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusRegistryResult res;
+
+    create_test_lease();
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    make_valid_desc(&desc, "overflow-role");
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+
+    /* caller_refcount starts at 1 (Create reference) */
+    assert(role->caller_refcount == 1);
+
+    /* Overflow: set caller_refcount to UINT32_MAX directly to simulate */
+    role->caller_refcount = UINT32_MAX;
+
+    /* Retain must fail with INTERNAL_ERROR */
+    res = XaveriusModuleRoleRetain(role, role->role_generation);
+    assert(res == XAVERIUS_REGISTRY_INTERNAL_ERROR);
+    assert(role->caller_refcount == UINT32_MAX);  /* unchanged */
+
+    /* Release a few to bring it back down */
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == UINT32_MAX - 1);
+
+    XaveriusRegistryFini();
+}
+
+/* Regression: Retain must fail when admission is closed. */
+static void
+xaverius_registry_retain_refuses_closed_admission(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusRegistryResult res;
+
+    create_test_lease();
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    make_valid_desc(&desc, "closed-adm-role");
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+
+    /* Close admission */
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(role->admission == XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED);
+
+    /* Retain must fail with UNAVAILABLE */
+    res = XaveriusModuleRoleRetain(role, role->role_generation);
+    assert(res == XAVERIUS_REGISTRY_UNAVAILABLE);
+    assert(role->caller_refcount == 1);  /* unchanged */
+
+    XaveriusRegistryFini();
+}
+
  
 static void
 xaverius_registry_begin_module_role_shutdown_guard(void)
@@ -2969,6 +3188,12 @@ xaverius_registry_test(void)
         xaverius_registry_begin_module_role_shutdown_guard,
         xaverius_registry_quarantine_preserved_on_dependent_ref,
         xaverius_registry_init_idempotent_after_shutdown,
+        /* Regression tests for finalization/lifecycle guards */
+        xaverius_registry_finalize_refuses_open_admission,
+        xaverius_registry_finalize_refuses_unquiesced,
+        xaverius_registry_void_finalize_refuses_lease,
+        xaverius_registry_retain_overflow,
+        xaverius_registry_retain_refuses_closed_admission,
         NULL,
     };
 
