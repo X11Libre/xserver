@@ -44,6 +44,7 @@
 
 #include "config/hotplug_priv.h"
 #include "dix/dix_priv.h"
+#include "Xext/iris/iris_priv.h"
 #include "include/edid.h"
 #include "include/xorgVersion.h"
 #include "mi/mi_priv.h"
@@ -2243,13 +2244,6 @@ ScreenInit(ScreenPtr pScreen, int argc, char **argv)
         return FALSE;
     }
 
-#ifdef GLAMOR
-    if (ms->drmmode.glamor && ms->glamor.finish_if_initialized &&
-        !IrisScreenRegisterQueueDrain(pScreen, ms->glamor.finish_if_initialized))
-        xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
-                   "Failed to register IRIS GLAMOR queue drain support.\n");
-#endif
-
     if (ms->drmmode.shadow_enable && !ms->shadow.Setup(pScreen)) {
         xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "shadow fb init failed\n");
         return FALSE;
@@ -2403,6 +2397,13 @@ ScreenInit(ScreenPtr pScreen, int argc, char **argv)
 
     if (ms->vrr_support && !pScrn->is_gpu)
         pScreen->SetWindowVRRMode = msSetWindowVRRMode;
+
+#ifdef GLAMOR
+    if (ms->drmmode.glamor && ms->glamor.finish_if_initialized &&
+        !IrisScreenRegisterQueueDrain(pScreen, ms->glamor.finish_if_initialized))
+        xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+                   "Failed to register IRIS GLAMOR queue drain support.\n");
+#endif
 
     return TRUE;
 }
