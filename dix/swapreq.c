@@ -675,15 +675,6 @@ SProcChangePointerControl(ClientPtr client)
     return ((*ProcVector[X_ChangePointerControl]) (client));
 }
 
-int _X_COLD
-SProcChangeHosts(ClientPtr client)
-{
-    REQUEST(xChangeHostsReq);
-    REQUEST_AT_LEAST_SIZE(xChangeHostsReq);
-    swaps(&stuff->hostLength);
-    return ((*ProcVector[X_ChangeHosts]) (client));
-}
-
 void _X_COLD
 SwapConnClientPrefix(xConnClientPrefix * pCCP)
 {

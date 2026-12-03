@@ -3210,7 +3210,8 @@ ProcGetScreenSaver(ClientPtr client)
 int
 ProcChangeHosts(ClientPtr client)
 {
-    REQUEST(xChangeHostsReq);
+    X_REQUEST_HEAD_AT_LEAST(xChangeHostsReq);
+    X_REQUEST_FIELD_CARD16(hostLength);
 
     REQUEST_FIXED_SIZE(xChangeHostsReq, stuff->hostLength);
 
