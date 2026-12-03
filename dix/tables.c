@@ -408,8 +408,8 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     SProcGetImage,
     ProcPolyText,
     ProcPolyText,                       /* 75 */
-    SProcImageText,
-    SProcImageText,
+    ProcImageText8,
+    ProcImageText16,
     SProcCreateColormap,
     ProcFreeColormap,
     SProcCopyColormapAndFree,           /* 80 */
