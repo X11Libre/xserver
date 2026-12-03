@@ -41,7 +41,6 @@ jobs:
                     ${{ env.X11_BUILD_DIR }}/xts
                     ${{ env.X11_BUILD_DIR }}/piglit
                 key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/ubuntu/install-prereq.sh') }}
-                restore-keys: ${{ runner.name }}-x11-deps-
 
             - name: build and test
               run:  .github/scripts/ubuntu/run-xserver-build-and-test.sh
@@ -81,7 +80,6 @@ jobs:
                     ${{ env.X11_BUILD_DIR }}/xts
                     ${{ env.X11_BUILD_DIR }}/piglit
                 key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/ubuntu/install-prereq.sh') }}
-                restore-keys: ${{ runner.name }}-x11-deps-
 
             - name: build and test
               run:  .github/scripts/ubuntu/run-xserver-build-and-test.sh

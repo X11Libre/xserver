@@ -7,7 +7,8 @@ set -e
 mkdir -p $X11_BUILD_DIR
 (
     cd $X11_BUILD_DIR
-    build_meson   drm               $(fdo_mirror drm)                          $PKG_LIBDRM_REF   -Domap=enabled -Dfreedreno=enabled
+    # libdrm main with omap, for xf86-video-omap; the server jobs use Ubuntu's libdrm
+    build_meson   drm               $(fdo_mirror drm)                          $PKG_LIBDRM_REF   -Domap=enabled
     build_meson   xorgproto         $(fdo_mirror xorgproto)                    $PKG_XORGPROTO_REF
 )
 
