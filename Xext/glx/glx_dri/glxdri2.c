@@ -261,17 +261,18 @@ __glXDRIcontextMakeCurrent(__GLXcontext * baseContext)
         ret = IrisPixmapCanExposeWritable((PixmapPtr) draw->base.pDraw);
         if (ret != Success)
             return ret;
-    }
 
-    ret = (*screen->core->bindContext) (context->driContext,
-                                        draw->driDrawable, read->driDrawable);
-    if (ret == Success && pixmap_draw) {
+        /*
+         * bindContext() may hand the FrontLeft buffer to the renderer before
+         * it reports a later MakeCurrent failure. Record exposure first.
+         */
         ret = IrisPixmapMarkExposed((PixmapPtr) draw->base.pDraw);
         if (ret != Success)
-            (*screen->core->unbindContext) (context->driContext);
+            return ret;
     }
 
-    return ret;
+    return (*screen->core->bindContext) (context->driContext,
+                                         draw->driDrawable, read->driDrawable);
 }
 
 static int
