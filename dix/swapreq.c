@@ -188,17 +188,6 @@ SProcUngrabKey(ClientPtr client)
 }
 
 int _X_COLD
-SProcGetMotionEvents(ClientPtr client)
-{
-    REQUEST(xGetMotionEventsReq);
-    REQUEST_SIZE_MATCH(xGetMotionEventsReq);
-    swapl(&stuff->window);
-    swapl(&stuff->start);
-    swapl(&stuff->stop);
-    return ((*ProcVector[X_GetMotionEvents]) (client));
-}
-
-int _X_COLD
 SProcTranslateCoords(ClientPtr client)
 {
     REQUEST(xTranslateCoordsReq);
