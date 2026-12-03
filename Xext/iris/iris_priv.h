@@ -20,12 +20,35 @@ typedef struct _IrisPixelFormatRec *IrisPixelFormatPtr;
 typedef void (*IrisObjectDestroyProc)(void *data);
 typedef bool (*IrisPixelFormatMatchesPixmapProc)(PixmapPtr pixmap, void *data);
 
+enum IrisSurfaceCapability {
+    IRIS_SURFACE_CAP_QUEUE_DRAIN = 1u << 0,
+    IRIS_SURFACE_CAP_SOURCE_WRITE_COVERAGE = 1u << 1,
+    IRIS_SURFACE_CAP_SOURCE_REVISION_ORDERING = 1u << 2,
+    IRIS_SURFACE_CAP_DIRECT_WRITER_EXCLUSION = 1u << 3,
+    IRIS_SURFACE_CAP_FP16_TRANSFORM = 1u << 4,
+    IRIS_SURFACE_CAP_PRODUCER_COMPLETION = 1u << 5,
+    IRIS_SURFACE_CAP_CONSUMER_RELEASE = 1u << 6,
+    IRIS_SURFACE_CAP_PHYSICAL_LIFETIME = 1u << 7,
+};
+
+#define IRIS_SURFACE_CAP_REQUIRED \
+    (IRIS_SURFACE_CAP_QUEUE_DRAIN | IRIS_SURFACE_CAP_SOURCE_WRITE_COVERAGE | \
+     IRIS_SURFACE_CAP_SOURCE_REVISION_ORDERING | \
+     IRIS_SURFACE_CAP_DIRECT_WRITER_EXCLUSION | \
+     IRIS_SURFACE_CAP_FP16_TRANSFORM | \
+     IRIS_SURFACE_CAP_PRODUCER_COMPLETION | \
+     IRIS_SURFACE_CAP_CONSUMER_RELEASE | IRIS_SURFACE_CAP_PHYSICAL_LIFETIME)
+
 bool IrisInit(void);
 
 _X_EXPORT bool IrisScreenRegisterQueueDrain(ScreenPtr screen,
                                   Bool (*finish)(ScreenPtr));
 _X_EXPORT void IrisScreenUnregisterQueueDrain(ScreenPtr screen);
 _X_EXPORT bool IrisScreenFinishIfInitialized(ScreenPtr screen);
+_X_EXPORT bool IrisScreenSetSurfaceCapabilities(ScreenPtr screen,
+                                                uint32_t capabilities);
+_X_EXPORT uint32_t IrisScreenSurfaceCapabilities(ScreenPtr screen);
+_X_EXPORT bool IrisScreenHasSurfaceCapability(ScreenPtr screen);
 
 IrisImageDescriptionPtr IrisImageDescriptionCreate(void *data,
                                                     IrisObjectDestroyProc destroy);
