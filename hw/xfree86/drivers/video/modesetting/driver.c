@@ -1188,6 +1188,7 @@ load_glamor(ScrnInfoPtr pScrn)
     ms->glamor.egl_get_gbm_device = LoaderSymbolFromModule(mod, "glamor_egl_get_gbm_device");
     ms->glamor.egl_init2 = LoaderSymbolFromModule(mod, "glamor_egl_init2");
     ms->glamor.finish = LoaderSymbolFromModule(mod, "glamor_finish");
+    ms->glamor.finish_if_initialized = LoaderSymbolFromModule(mod, "glamor_finish_if_initialized");
     ms->glamor.gbm_bo_from_pixmap = LoaderSymbolFromModule(mod, "glamor_gbm_bo_from_pixmap");
     ms->glamor.init = LoaderSymbolFromModule(mod, "glamor_init");
     ms->glamor.name_from_pixmap = LoaderSymbolFromModule(mod, "glamor_name_from_pixmap");
