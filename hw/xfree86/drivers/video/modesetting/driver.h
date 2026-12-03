@@ -32,6 +32,8 @@
 #ifndef XSERVER_XFREE86_DRIVER_H
 #define XSERVER_XFREE86_DRIVER_H
 
+#include <stdbool.h>
+
 #include <errno.h>
 #include <drm.h>
 #include <xf86drm.h>
