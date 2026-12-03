@@ -17,8 +17,11 @@
 #include "dix/screen_hooks_priv.h"
 #include "dix/screenint_priv.h"
 #include "dix/resource_priv.h"
+#include "os.h"
 #include "include/privates.h"
 #include "include/damage.h"
+#include "include/gc.h"
+#include "include/gcstruct.h"
 #include "include/pixmap.h"
 #include "include/resource.h"
 #include "include/windowstr.h"
@@ -101,6 +104,16 @@ struct _IrisContextRec {
     uint64_t incarnation;
     IrisSurfacePtr surfaces;
     IrisContextPtr next;
+};
+
+struct _IrisSourceSnapshotRec {
+    unsigned int refcnt;
+    PixmapPtr pixmap;
+    PixmapStorageRec *storage;
+    IrisImageDescriptionPtr description;
+    IrisPixelFormatPtr format;
+    uint64_t source_revision;
+    uint64_t epoch_number;
 };
 
 static DevPrivateKeyRec iris_window_private_key;
@@ -1158,6 +1171,215 @@ bool IrisSurfaceEpochIsCurrent(IrisSurfacePtr surface, IrisSurfaceEpochPtr epoch
         !surface->revoked && !surface->suspended &&
         surface->current_epoch == epoch && !epoch->retired &&
         PixmapStorageGet(epoch->pixmap) == epoch->storage;
+}
+
+IrisSourceSnapshotPtr IrisSurfaceSnapshotCreate(IrisSurfacePtr surface)
+{
+    IrisSourceSnapshotPtr snapshot = NULL;
+    IrisSurfaceEpochPtr epoch = NULL;
+    IrisImageDescriptionPtr description = NULL;
+    IrisPixelFormatPtr format = NULL;
+    PixmapStorageRec *storage = NULL;
+    PixmapPtr source;
+    PixmapPtr pixmap = NULL;
+    ScreenPtr screen;
+    GCPtr gc = NULL;
+    RegionPtr clip = NULL;
+    BoxRec box;
+    ChangeGCVal values[2];
+    uint64_t source_revision;
+    bool read_started = false;
+
+    if (!surface || surface->revoked || surface->suspended ||
+        !surface->dirty || !surface->current_epoch) {
+        return NULL;
+    }
+
+    epoch = IrisSurfaceEpochRef(surface->current_epoch);
+    if (!epoch || !IrisSurfaceEpochIsCurrent(surface, epoch)) {
+        goto failure;
+    }
+
+    source = epoch->pixmap;
+    screen = source->drawable.pScreen;
+    if (!source->drawable.width || !source->drawable.height ||
+        source->drawable.bitsPerPixel > 32 ||
+        !IrisScreenHasSurfaceCapability(screen) ||
+        !IrisScreenFinishIfInitialized(screen)) {
+        goto failure;
+    }
+
+    source_revision = surface->dirty_serial;
+    description = IrisImageDescriptionRef(epoch->association->description);
+    format = IrisPixelFormatRef(epoch->association->format);
+    if (!description || !format) {
+        goto failure;
+    }
+
+    pixmap = screen->CreatePixmap(screen, epoch->width, epoch->height,
+                                  source->drawable.depth, 0);
+    if (!pixmap) {
+        goto failure;
+    }
+
+    if (pixmap->drawable.bitsPerPixel != source->drawable.bitsPerPixel ||
+        !IrisPixmapAssociate(pixmap, description, format)) {
+        goto failure;
+    }
+
+    storage = PixmapStorageRef(PixmapStorageGet(pixmap));
+    if (!storage) {
+        goto failure;
+    }
+
+    snapshot = calloc(1, sizeof(*snapshot));
+    if (!snapshot) {
+        goto failure;
+    }
+
+    snapshot->refcnt = 1;
+    snapshot->pixmap = pixmap;
+    snapshot->storage = storage;
+    snapshot->description = description;
+    snapshot->format = format;
+    snapshot->source_revision = source_revision;
+    snapshot->epoch_number = epoch->number;
+    pixmap = NULL;
+    storage = NULL;
+    description = NULL;
+    format = NULL;
+
+    gc = GetScratchGC(source->drawable.depth, screen);
+    if (!gc) {
+        goto failure;
+    }
+
+    values[0].val = GXcopy;
+    values[1].val = UINT32_MAX;
+    if (ChangeGC(NULL, gc, GCFunction | GCPlaneMask, values) != Success) {
+        goto failure;
+    }
+
+    box.x1 = 0;
+    box.y1 = 0;
+    box.x2 = epoch->width;
+    box.y2 = epoch->height;
+    clip = REGION_CREATE(screen, &box, 1);
+    if (!clip) {
+        goto failure;
+    }
+
+    (*gc->funcs->ChangeClip)(gc, CT_REGION, clip, 0);
+    clip = NULL;
+    ValidateGC(&snapshot->pixmap->drawable, gc);
+
+    if (!IrisSurfaceEpochBeginRead(epoch)) {
+        goto failure;
+    }
+    read_started = true;
+
+    (void) gc->ops->CopyArea(&source->drawable, &snapshot->pixmap->drawable,
+                             gc, 0, 0, epoch->width, epoch->height, 0, 0);
+    FreeScratchGC(gc);
+    gc = NULL;
+
+    /*
+     * The private snapshot is not immutable until its source copy completes.
+     * Failure here is fatal: releasing the read lease or pixmap could race
+     * commands that may still reference either backing.
+     */
+    if (!IrisScreenFinishIfInitialized(screen)) {
+        FatalError("IRIS source snapshot lost its GLAMOR queue drain");
+    }
+
+    IrisSurfaceEpochEndRead(epoch);
+    read_started = false;
+
+    if (surface->dirty_serial == source_revision) {
+        surface->dirty = false;
+    }
+
+    IrisSurfaceEpochUnref(epoch);
+    return snapshot;
+
+failure:
+    if (gc) {
+        FreeScratchGC(gc);
+    }
+    if (clip) {
+        REGION_DESTROY(screen, clip);
+    }
+    if (read_started) {
+        IrisSurfaceEpochEndRead(epoch);
+    }
+    IrisSurfaceEpochUnref(epoch);
+    if (snapshot) {
+        IrisSourceSnapshotUnref(snapshot);
+    } else {
+        dixDestroyPixmap(pixmap, 0);
+        PixmapStorageUnref(storage);
+        IrisImageDescriptionUnref(description);
+        IrisPixelFormatUnref(format);
+    }
+    return NULL;
+}
+
+IrisSourceSnapshotPtr IrisSourceSnapshotRef(IrisSourceSnapshotPtr snapshot)
+{
+    if (!snapshot) {
+        return NULL;
+    }
+
+    assert(snapshot->refcnt > 0);
+    if (snapshot->refcnt == UINT_MAX) {
+        return NULL;
+    }
+
+    snapshot->refcnt++;
+    return snapshot;
+}
+
+void IrisSourceSnapshotUnref(IrisSourceSnapshotPtr snapshot)
+{
+    if (!snapshot) {
+        return;
+    }
+
+    assert(snapshot->refcnt > 0);
+    if (--snapshot->refcnt != 0) {
+        return;
+    }
+
+    dixDestroyPixmap(snapshot->pixmap, 0);
+    PixmapStorageUnref(snapshot->storage);
+    IrisImageDescriptionUnref(snapshot->description);
+    IrisPixelFormatUnref(snapshot->format);
+    free(snapshot);
+}
+
+PixmapPtr IrisSourceSnapshotPixmap(IrisSourceSnapshotPtr snapshot)
+{
+    return snapshot ? snapshot->pixmap : NULL;
+}
+
+IrisImageDescriptionPtr IrisSourceSnapshotImageDescription(IrisSourceSnapshotPtr snapshot)
+{
+    return snapshot ? snapshot->description : NULL;
+}
+
+IrisPixelFormatPtr IrisSourceSnapshotPixelFormat(IrisSourceSnapshotPtr snapshot)
+{
+    return snapshot ? snapshot->format : NULL;
+}
+
+uint64_t IrisSourceSnapshotRevision(IrisSourceSnapshotPtr snapshot)
+{
+    return snapshot ? snapshot->source_revision : 0;
+}
+
+uint64_t IrisSourceSnapshotEpoch(IrisSourceSnapshotPtr snapshot)
+{
+    return snapshot ? snapshot->epoch_number : 0;
 }
 
 uint64_t IrisSurfaceEpochNumber(IrisSurfaceEpochPtr epoch) {
