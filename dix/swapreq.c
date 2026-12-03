@@ -112,17 +112,6 @@ SProcCreateWindow(ClientPtr client)
 }
 
 int _X_COLD
-SProcChangeWindowAttributes(ClientPtr client)
-{
-    REQUEST(xChangeWindowAttributesReq);
-    REQUEST_AT_LEAST_SIZE(xChangeWindowAttributesReq);
-    swapl(&stuff->window);
-    swapl(&stuff->valueMask);
-    SwapRestL(stuff);
-    return ((*ProcVector[X_ChangeWindowAttributes]) (client));
-}
-
-int _X_COLD
 SProcReparentWindow(ClientPtr client)
 {
     REQUEST(xReparentWindowReq);
