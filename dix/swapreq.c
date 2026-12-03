@@ -543,19 +543,6 @@ SProcAllocColorCells(ClientPtr client)
 }
 
 int _X_COLD
-SProcAllocColorPlanes(ClientPtr client)
-{
-    REQUEST(xAllocColorPlanesReq);
-    REQUEST_SIZE_MATCH(xAllocColorPlanesReq);
-    swapl(&stuff->cmap);
-    swaps(&stuff->colors);
-    swaps(&stuff->red);
-    swaps(&stuff->green);
-    swaps(&stuff->blue);
-    return ((*ProcVector[X_AllocColorPlanes]) (client));
-}
-
-int _X_COLD
 SProcFreeColors(ClientPtr client)
 {
     REQUEST(xFreeColorsReq);
