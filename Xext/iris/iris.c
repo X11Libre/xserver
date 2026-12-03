@@ -1014,6 +1014,15 @@ IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
         return true;
 
     epoch = surface->current_epoch;
+    /*
+     * The current synchronous DRI2 CopyArea fallback has a 32-bit GC
+     * plane-mask limit. Do not bind a wider format until a format-aware
+     * GLAMOR blit path replaces it.
+     */
+    if (pixmap->drawable.bitsPerPixel > 32 ||
+        epoch->pixmap->drawable.bitsPerPixel > 32)
+        return false;
+
     if (!IrisPixmapAssociate(pixmap, epoch->association->description,
                              epoch->association->format))
         return false;

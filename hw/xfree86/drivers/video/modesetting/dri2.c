@@ -347,6 +347,17 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
     if (!gc)
         return;
 
+    if (surface_copy) {
+        ChangeGCVal values[2];
+
+        values[0].val = GXcopy;
+        values[1].val = UINT32_MAX;
+        if (ChangeGC(NULL, gc, GCFunction | GCPlaneMask, values) != Success) {
+            FreeScratchGC(gc);
+            return;
+        }
+    }
+
     pCopyClip = REGION_CREATE(screen, NULL, 0);
     REGION_COPY(screen, pCopyClip, pRegion);
     if (translate)
