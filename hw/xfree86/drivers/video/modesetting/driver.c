@@ -2489,13 +2489,14 @@ CloseScreen(ScreenPtr pScreen)
     /* Clear mask of assigned crtc's in this generation */
     ms_ent->assigned_crtcs = 0;
 
+    IrisScreenUnregisterQueueDrain(pScreen);
+
 #ifdef GLAMOR
     if (ms->drmmode.dri2_enable) {
         ms_dri2_close_screen(pScreen);
     }
 #endif
 
-    IrisScreenUnregisterQueueDrain(pScreen);
     ms_vblank_close_screen(pScreen);
 
     if (ms->damage) {
