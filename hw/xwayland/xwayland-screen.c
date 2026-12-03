@@ -249,6 +249,7 @@ xwl_close_screen(ScreenPtr screen)
     Bool ret;
 #ifdef XWL_HAS_GLAMOR
     xwl_dmabuf_feedback_destroy(&xwl_screen->default_feedback);
+    xwl_screen_destroy_dmabuf(xwl_screen);
 #endif
     DeleteCallback(&PropertyStateCallback, xwl_property_callback, screen);
 #ifdef XACE

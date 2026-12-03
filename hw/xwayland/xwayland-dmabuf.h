@@ -93,6 +93,7 @@ struct xwl_dmabuf_feedback {
 void xwl_dmabuf_feedback_destroy(struct xwl_dmabuf_feedback *xwl_feedback);
 void xwl_dmabuf_feedback_clear_dev_formats(struct xwl_dmabuf_feedback *xwl_feedback);
 void xwl_device_formats_destroy(struct xwl_device_formats *dev_formats);
+void xwl_screen_destroy_dmabuf(struct xwl_screen *xwl_screen);
 
 Bool xwl_dmabuf_setup_feedback_for_window(struct xwl_window *xwl_window);
 Bool xwl_screen_set_dmabuf_interface(struct xwl_screen *xwl_screen,

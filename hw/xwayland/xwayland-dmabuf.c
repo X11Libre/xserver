@@ -77,6 +77,25 @@ xwl_dmabuf_feedback_destroy(struct xwl_dmabuf_feedback *xwl_feedback)
     drmFreeDevice(&xwl_feedback->main_dev);
 }
 
+void
+xwl_screen_destroy_dmabuf(struct xwl_screen *xwl_screen)
+{
+    uint32_t i;
+
+    if (xwl_screen->formats) {
+        for (i = 0; i < xwl_screen->num_formats; i++)
+            free(xwl_screen->formats[i].modifiers);
+        free(xwl_screen->formats);
+        xwl_screen->formats = NULL;
+        xwl_screen->num_formats = 0;
+    }
+
+    if (xwl_screen->dmabuf) {
+        zwp_linux_dmabuf_v1_destroy(xwl_screen->dmabuf);
+        xwl_screen->dmabuf = NULL;
+    }
+}
+
 static Bool
 xwl_glamor_is_modifier_supported_in_formats(struct xwl_format *formats, int num_formats,
                                             uint32_t format, uint64_t modifier)
