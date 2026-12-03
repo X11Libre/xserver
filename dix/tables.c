@@ -356,8 +356,8 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     ProcListProperties,
     ProcSetSelectionOwner,
     ProcGetSelectionOwner,
-    SProcConvertSelection,
-    ProcSendEvent,                     /* 25 */
+    ProcConvertSelection,
+    ProcSendEvent,                      /* 25 */
     ProcGrabPointer,
     ProcUngrabPointer,
     ProcGrabButton,
