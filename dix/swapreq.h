@@ -52,7 +52,6 @@ int SProcCreatePixmap(ClientPtr client);
 int SProcCreateWindow(ClientPtr client);
 int SProcFillPoly(ClientPtr client);
 int SProcFreeColors(ClientPtr client);
-int SProcGetImage(ClientPtr client);
 int SProcGetMotionEvents(ClientPtr client);
 int SProcListFonts(ClientPtr client);
 int SProcListFontsWithInfo(ClientPtr client);

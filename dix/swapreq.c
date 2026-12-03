@@ -416,20 +416,6 @@ SProcPutImage(ClientPtr client)
     return ((*ProcVector[X_PutImage]) (client));
 }
 
-int _X_COLD
-SProcGetImage(ClientPtr client)
-{
-    REQUEST(xGetImageReq);
-    REQUEST_SIZE_MATCH(xGetImageReq);
-    swapl(&stuff->drawable);
-    swaps(&stuff->x);
-    swaps(&stuff->y);
-    swaps(&stuff->width);
-    swaps(&stuff->height);
-    swapl(&stuff->planeMask);
-    return ((*ProcVector[X_GetImage]) (client));
-}
-
 /* ProcImageText used for both ImageText8 and ImageText16 */
 
 int _X_COLD
