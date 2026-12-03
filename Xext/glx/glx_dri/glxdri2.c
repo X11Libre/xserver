@@ -268,8 +268,9 @@ __glXDRIcontextMakeCurrent(__GLXcontext * baseContext)
          * it reports a later MakeCurrent failure. Record exposure first.
          */
         ret = IrisPixmapMarkExposed((PixmapPtr) draw->base.pDraw);
-        if (ret != Success)
+        if (ret != Success) {
             return ret;
+        }
     }
 
     return (*screen->core->bindContext) (context->driContext,

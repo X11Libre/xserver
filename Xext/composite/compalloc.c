@@ -274,9 +274,8 @@ compRestoreWindow(WindowPtr pWin, PixmapPtr pPixmap)
     }
 }
 
-/*
- * Free one of the per-client per-window resources, clearing
- * redirect and the per-window pointer as appropriate
+/**
+ * Return whether @p client owns the manual Composite redirection of @p window.
  */
 bool CompositeWindowManualRedirectOwner(ClientPtr client, WindowPtr window)
 {
@@ -296,6 +295,10 @@ bool CompositeWindowManualRedirectOwner(ClientPtr client, WindowPtr window)
     return false;
 }
 
+/*
+ * Free one of the per-client per-window resources, clearing
+ * redirect and the per-window pointer as appropriate
+ */
 void
 compFreeClientWindow(WindowPtr pWin, XID id)
 {

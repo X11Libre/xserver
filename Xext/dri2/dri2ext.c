@@ -208,8 +208,9 @@ send_buffers_reply(ClientPtr client, DrawablePtr pDrawable,
             }
 
             rc = IrisPixmapMarkExposed((PixmapPtr) pDrawable);
-            if (rc != Success)
+            if (rc != Success) {
                 return rc;
+            }
             break;
         }
     }
