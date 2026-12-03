@@ -13,7 +13,13 @@
 void compSetRedirectBorderClip(WindowPtr pWin, RegionPtr pRegion);
 RegionPtr compGetRedirectBorderClip(WindowPtr pWin);
 
-/** Return whether @p client owns manual redirection of @p window. */
+/**
+ * Check whether a client owns the manual Composite redirection of a Window.
+ *
+ * @param client Client to check.
+ * @param window Window whose redirect ownership is queried.
+ * @return true if @p client owns manual redirection of @p window.
+ */
 bool CompositeWindowManualRedirectOwner(ClientPtr client, WindowPtr window);
 
 void PanoramiXCompositeInit(void);

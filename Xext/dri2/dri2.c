@@ -834,8 +834,9 @@ void DRI2InvalidateDrawableBuffersAll(DrawablePtr pDraw)
         PixmapPtr pPixmap = pDraw->pScreen->GetWindowPixmap(pWin);
 
         while (pWin->parent &&
-               pDraw->pScreen->GetWindowPixmap(pWin->parent) == pPixmap)
+               pDraw->pScreen->GetWindowPixmap(pWin->parent) == pPixmap) {
             pWin = pWin->parent;
+        }
 
         TraverseTree(pWin, DRI2InvalidateBuffersWalk, pPixmap);
         DRI2InvalidateDrawableBuffers(&pPixmap->drawable);
