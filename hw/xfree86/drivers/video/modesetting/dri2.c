@@ -37,9 +37,11 @@
 #include <stdbool.h>
 #include <errno.h>
 #include <time.h>
+#include <string.h>
 
 #include "dix/dix_priv.h"
 #include "include/pixmap.h"
+#include "Xext/iris/iris_priv.h"
 
 #include "list.h"
 #include "xf86.h"
@@ -76,6 +78,8 @@ typedef struct {
     int refcnt;
     PixmapPtr pixmap;
     PixmapStorageRec *storage;
+    IrisSurfacePtr surface;
+    IrisSurfaceEpochPtr epoch;
 } ms_dri2_buffer_private_rec, *ms_dri2_buffer_private_ptr;
 
 static DevPrivateKeyRec ms_dri2_client_key;
@@ -120,6 +124,23 @@ get_drawable_pixmap(DrawablePtr drawable)
         return (PixmapPtr) drawable;
     else
         return screen->GetWindowPixmap((WindowPtr) drawable);
+}
+
+static bool
+ms_dri2_finish_if_initialized(ScreenPtr screen)
+{
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingPtr ms;
+
+    if (!scrn || !scrn->driverName ||
+        strcmp(scrn->driverName, "modesetting") != 0 || !scrn->driverPrivate)
+        return false;
+
+    ms = modesettingPTR(scrn);
+    if (!ms->glamor.finish_if_initialized)
+        return false;
+
+    return ms->glamor.finish_if_initialized(screen);
 }
 
 static DRI2Buffer2Ptr
@@ -224,6 +245,21 @@ ms_dri2_create_buffer2(ScreenPtr screen, DrawablePtr drawable,
         return NULL;
     }
 
+    if (IrisSurfaceForDrawable(drawable) && screen != drawable->pScreen &&
+        (!ms_dri2_finish_if_initialized(drawable->pScreen) ||
+         !ms_dri2_finish_if_initialized(screen))) {
+        IrisSurfaceSuspend(IrisSurfaceForDrawable(drawable));
+    }
+
+    if (!IrisSurfaceCaptureDri2Buffer(drawable, pixmap,
+                                      &private->surface, &private->epoch)) {
+        dixDestroyPixmap(pixmap, 0);
+        PixmapStorageUnref(private->storage);
+        free(private);
+        free(buffer);
+        return NULL;
+    }
+
     buffer->driverPrivate = private;
     private->refcnt = 1;
     private->pixmap = pixmap;
@@ -259,6 +295,8 @@ static void ms_dri2_destroy_buffer2(ScreenPtr unused, DrawablePtr unused2,
         if (--private->refcnt == 0) {
             dixDestroyPixmap(private->pixmap, 0);
             PixmapStorageUnref(private->storage);
+            IrisSurfaceEpochUnref(private->epoch);
+            IrisSurfaceUnref(private->surface);
             free(private);
             free(buffer);
         }
@@ -286,8 +324,25 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
         ? drawable : &dst_pixmap->drawable;
     int off_x = 0, off_y = 0;
     bool translate = FALSE;
+    bool surface_copy = src_priv->surface || dst_priv->surface;
+    bool surface_prime = false;
     RegionPtr pCopyClip;
     GCPtr gc;
+
+    if (surface_copy) {
+        if (!src_priv->surface || src_priv->surface != dst_priv->surface ||
+            !src_priv->epoch || src_priv->epoch != dst_priv->epoch ||
+            !IrisSurfaceEpochIsCurrent(src_priv->surface, src_priv->epoch))
+            return;
+
+        surface_prime = drawable->pScreen != screen;
+        if (surface_prime &&
+            (!ms_dri2_finish_if_initialized(drawable->pScreen) ||
+             !ms_dri2_finish_if_initialized(screen))) {
+            IrisSurfaceSuspend(src_priv->surface);
+            return;
+        }
+    }
 
     if (destBuffer->attachment == DRI2BufferFrontLeft &&
              drawable->pScreen != screen) {
@@ -332,6 +387,15 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
                       off_x, off_y);
 
     FreeScratchGC(gc);
+
+    /*
+     * Damage processing follows this callback in DRI2 core. Drain the
+     * secondary writer queue first so a primary snapshot queued by Damage
+     * cannot race this copy. The primary queue was drained above before
+     * admitting the writer.
+     */
+    if (surface_prime && !ms_dri2_finish_if_initialized(screen))
+        IrisSurfaceSuspend(src_priv->surface);
 }
 
 static void
@@ -604,6 +668,7 @@ can_flip(ScrnInfoPtr scrn, DrawablePtr draw,
     modesettingPtr ms = modesettingPTR(scrn);
 
     return draw->type == DRAWABLE_WINDOW &&
+        !IrisSurfaceForDrawable(draw) &&
         ms->drmmode.pageflip &&
         !ms->drmmode.sprites_visible &&
         !ms->drmmode.present_flipping &&
