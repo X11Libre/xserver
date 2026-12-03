@@ -49,12 +49,12 @@ from The Open Group.
 #include "servermd.h"
 #include "picturestr.h"
 
-typedef struct _PixmapStorageRec {
+struct _PixmapStorageRec {
     unsigned int refcnt;
     uint64_t generation;
     void *private_data;
     PixmapStoragePrivateDestroyProc destroy;
-} PixmapStorageRec;
+};
 
 static DevPrivateKeyRec pixmap_storage_key;
 static uint64_t pixmap_storage_next_generation = 1;
