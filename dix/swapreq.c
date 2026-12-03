@@ -219,16 +219,6 @@ SProcGrabKeyboard(ClientPtr client)
 }
 
 int _X_COLD
-SProcGrabKey(ClientPtr client)
-{
-    REQUEST(xGrabKeyReq);
-    REQUEST_SIZE_MATCH(xGrabKeyReq);
-    swapl(&stuff->grabWindow);
-    swaps(&stuff->modifiers);
-    return ((*ProcVector[X_GrabKey]) (client));
-}
-
-int _X_COLD
 SProcUngrabKey(ClientPtr client)
 {
     REQUEST(xUngrabKeyReq);
