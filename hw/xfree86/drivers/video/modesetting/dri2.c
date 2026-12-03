@@ -227,19 +227,23 @@ ms_dri2_create_buffer2(ScreenPtr screen, DrawablePtr drawable,
         return NULL;
     }
 
-    if (IrisSurfaceForDrawable(drawable) && screen != drawable->pScreen &&
-        (!IrisScreenFinishIfInitialized(drawable->pScreen) ||
-         !IrisScreenFinishIfInitialized(screen))) {
-        IrisSurfaceSuspend(IrisSurfaceForDrawable(drawable));
-    }
+    if (attachment == DRI2BufferBackLeft ||
+        attachment == DRI2BufferFrontLeft ||
+        attachment == DRI2BufferFakeFrontLeft) {
+        if (IrisSurfaceForDrawable(drawable) && screen != drawable->pScreen &&
+            (!IrisScreenFinishIfInitialized(drawable->pScreen) ||
+             !IrisScreenFinishIfInitialized(screen))) {
+            IrisSurfaceSuspend(IrisSurfaceForDrawable(drawable));
+        }
 
-    if (!IrisSurfaceCaptureDri2Buffer(drawable, pixmap,
-                                      &private->surface, &private->epoch)) {
-        dixDestroyPixmap(pixmap, 0);
-        PixmapStorageUnref(private->storage);
-        free(private);
-        free(buffer);
-        return NULL;
+        if (!IrisSurfaceCaptureDri2Buffer(drawable, pixmap,
+                                          &private->surface, &private->epoch)) {
+            dixDestroyPixmap(pixmap, 0);
+            PixmapStorageUnref(private->storage);
+            free(private);
+            free(buffer);
+            return NULL;
+        }
     }
 
     buffer->driverPrivate = private;
