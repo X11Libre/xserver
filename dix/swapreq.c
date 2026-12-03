@@ -384,18 +384,6 @@ SProcSetDashes(ClientPtr client)
 }
 
 int _X_COLD
-SProcSetClipRectangles(ClientPtr client)
-{
-    REQUEST(xSetClipRectanglesReq);
-    REQUEST_AT_LEAST_SIZE(xSetClipRectanglesReq);
-    swapl(&stuff->gc);
-    swaps(&stuff->xOrigin);
-    swaps(&stuff->yOrigin);
-    SwapRestS(stuff);
-    return ((*ProcVector[X_SetClipRectangles]) (client));
-}
-
-int _X_COLD
 SProcClearToBackground(ClientPtr client)
 {
     REQUEST(xClearAreaReq);
