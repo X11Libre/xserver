@@ -2757,9 +2757,11 @@ ProcFreeColors(ClientPtr client)
     ColormapPtr pcmp;
     int rc;
 
-    REQUEST(xFreeColorsReq);
+    X_REQUEST_HEAD_AT_LEAST(xFreeColorsReq);
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD32(planeMask);
+    X_REQUEST_REST_CARD32();
 
-    REQUEST_AT_LEAST_SIZE(xFreeColorsReq);
     rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
                                  client, DixRemoveAccess);
     if (rc == Success) {
