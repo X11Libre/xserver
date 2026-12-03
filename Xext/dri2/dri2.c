@@ -556,8 +556,9 @@ do_get_buffers(DrawablePtr pDraw, int *width, int *height,
      * end of this array.
      */
     DRI2BufferPtr *buffers = calloc(count + 1, sizeof(buffers[0]));
-    if (!buffers)
+    if (!buffers) {
         goto err_out;
+    }
 
     bool surface_drawable = IrisSurfaceForDrawable(pDraw) != NULL;
     bool precreated_front = false;
@@ -680,11 +681,13 @@ do_get_buffers(DrawablePtr pDraw, int *width, int *height,
         !(attachments_bitset & (1u << DRI2BufferFrontLeft))) {
         if (allocate_or_reuse_buffer(pDraw, ds, pPriv, DRI2BufferFrontLeft,
                                      front_format, dimensions_match,
-                                     &buffers[i]))
+                                     &buffers[i])) {
             buffers_changed = 1;
+        }
 
-        if (buffers[i] == NULL)
+        if (buffers[i] == NULL) {
             goto err_out;
+        }
         i++;
     }
 
@@ -692,11 +695,13 @@ do_get_buffers(DrawablePtr pDraw, int *width, int *height,
         !(attachments_bitset & (1u << DRI2BufferFakeFrontLeft))) {
         if (allocate_or_reuse_buffer(pDraw, ds, pPriv, DRI2BufferFakeFrontLeft,
                                      front_format, dimensions_match,
-                                     &buffers[i]))
+                                     &buffers[i])) {
             buffers_changed = 1;
+        }
 
-        if (buffers[i] == NULL)
+        if (buffers[i] == NULL) {
             goto err_out;
+        }
 
         i++;
         attachments_bitset |= 1u << DRI2BufferFakeFrontLeft;
@@ -737,12 +742,12 @@ do_get_buffers(DrawablePtr pDraw, int *width, int *height,
     if (buffers) {
         for (i = 0; i < count; i++) {
             if (buffers[i] != NULL) {
-                destroy_buffer(pDraw, buffers[i], 0);
+                destroy_buffer(pDraw, buffers[i], pPriv->prime_id);
             }
         }
 
         if (precreated_front && buffers[count] != NULL) {
-            destroy_buffer(pDraw, buffers[count], 0);
+            destroy_buffer(pDraw, buffers[count], pPriv->prime_id);
         }
 
         free(buffers);
