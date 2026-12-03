@@ -89,6 +89,7 @@ struct _IrisSurfaceRec {
     uint64_t dirty_serial;
     bool dirty;
     bool snapshot_inflight;
+    bool work_queued;
     IrisImageDescriptionPtr description;
     IrisPixelFormatPtr format;
     uint64_t next_epoch;
@@ -132,11 +133,15 @@ static uint64_t iris_next_context_incarnation = 1;
 typedef struct _IrisScreenOpsRec {
     ScreenPtr screen;
     bool (*finish_if_initialized)(ScreenPtr);
+    bool (*process_snapshot)(IrisSourceSnapshotPtr);
     uint32_t capabilities;
     struct _IrisScreenOpsRec *next;
 } IrisScreenOpsRec, *IrisScreenOpsPtr;
 
 static IrisScreenOpsPtr iris_screen_ops;
+
+static void iris_surface_schedule(IrisSurfacePtr surface);
+static Bool iris_surface_work_proc(ClientPtr client, void *closure);
 
 static void iris_suspend_screen_surfaces(ScreenPtr screen)
 {
@@ -354,6 +359,7 @@ static void iris_surface_damage_report(DamagePtr damage, RegionPtr region,
 
     surface->dirty_serial++;
     surface->dirty = true;
+    iris_surface_schedule(surface);
 }
 
 static void iris_surface_damage_destroy(DamagePtr damage, void *closure)
@@ -481,6 +487,7 @@ static bool iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap) {
         IrisSurfaceEpochUnref(old_epoch);
     }
 
+    iris_surface_schedule(surface);
     return true;
 }
 
@@ -566,6 +573,7 @@ bool IrisScreenRegisterQueueDrain(ScreenPtr screen, bool (*finish)(ScreenPtr)) {
         if (ops->screen == screen) {
             iris_suspend_screen_surfaces(screen);
             ops->finish_if_initialized = finish;
+            ops->process_snapshot = NULL;
             ops->capabilities = IRIS_SURFACE_CAP_QUEUE_DRAIN;
             return true;
         }
@@ -578,10 +586,40 @@ bool IrisScreenRegisterQueueDrain(ScreenPtr screen, bool (*finish)(ScreenPtr)) {
 
     ops->screen = screen;
     ops->finish_if_initialized = finish;
+    ops->process_snapshot = NULL;
     ops->capabilities = IRIS_SURFACE_CAP_QUEUE_DRAIN;
     ops->next = iris_screen_ops;
     iris_screen_ops = ops;
     return true;
+}
+
+/**
+ * Register the backend snapshot processor for a Screen.
+ *
+ * The callback receives ownership of a snapshot when it returns true. It must
+ * then call IrisSourceSnapshotComplete() exactly once, on the X server thread,
+ * after processing and publication have completed. On false it must neither
+ * retain the snapshot nor complete it.
+ */
+bool IrisScreenRegisterSnapshotProcessor(ScreenPtr screen,
+                                         bool (*process)(IrisSourceSnapshotPtr))
+{
+    IrisScreenOpsPtr ops;
+
+    if (!screen || !process) {
+        return false;
+    }
+
+    for (ops = iris_screen_ops; ops; ops = ops->next) {
+        if (ops->screen == screen) {
+            iris_suspend_screen_surfaces(screen);
+            ops->process_snapshot = process;
+            ops->capabilities = IRIS_SURFACE_CAP_QUEUE_DRAIN;
+            return true;
+        }
+    }
+
+    return false;
 }
 
 void IrisScreenUnregisterQueueDrain(ScreenPtr screen) {
@@ -620,8 +658,10 @@ bool IrisScreenSetSurfaceCapabilities(ScreenPtr screen, uint32_t capabilities) {
 
     for (ops = iris_screen_ops; ops; ops = ops->next) {
         if (ops->screen == screen) {
-            if ((capabilities & IRIS_SURFACE_CAP_QUEUE_DRAIN) &&
-                !ops->finish_if_initialized) {
+            if (((capabilities & IRIS_SURFACE_CAP_QUEUE_DRAIN) &&
+                 !ops->finish_if_initialized) ||
+                ((capabilities & IRIS_SURFACE_CAP_REQUIRED) ==
+                 IRIS_SURFACE_CAP_REQUIRED && !ops->process_snapshot)) {
                 return false;
             }
 
@@ -1033,6 +1073,7 @@ IrisSurfacePtr IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
     dixSetPrivate(&window->devPrivates, &iris_window_private_key, surface);
     surface->context_next = context->surfaces;
     context->surfaces = surface;
+    iris_surface_schedule(surface);
     return surface;
 }
 
@@ -1459,6 +1500,101 @@ bool IrisSourceSnapshotMarkComplete(IrisSourceSnapshotPtr snapshot)
 
     surface->dirty = false;
     return true;
+}
+
+/*
+ * Queue one coalesced snapshot-processing pass. The work item owns a Surface
+ * reference, so revocation can detach the Window without freeing its state.
+ */
+static void iris_surface_schedule(IrisSurfacePtr surface)
+{
+    IrisSurfacePtr ref;
+
+    if (!surface || surface->revoked || surface->suspended ||
+        !surface->dirty || surface->snapshot_inflight ||
+        surface->work_queued || !surface->current_epoch ||
+        !surface->window) {
+        return;
+    }
+
+    ref = IrisSurfaceRef(surface);
+    if (!ref) {
+        return;
+    }
+
+    surface->work_queued = true;
+    if (!QueueWorkProc(iris_surface_work_proc, NULL, ref)) {
+        surface->work_queued = false;
+        IrisSurfaceUnref(ref);
+    }
+}
+
+static Bool iris_surface_work_proc(ClientPtr client, void *closure)
+{
+    IrisSurfacePtr surface = closure;
+    IrisSourceSnapshotPtr snapshot;
+    IrisScreenOpsPtr ops;
+    ScreenPtr screen;
+
+    (void) client;
+
+    surface->work_queued = false;
+    if (surface->revoked || surface->suspended || !surface->dirty ||
+        surface->snapshot_inflight || !surface->current_epoch ||
+        !surface->window) {
+        goto done;
+    }
+
+    screen = surface->window->drawable.pScreen;
+    for (ops = iris_screen_ops; ops; ops = ops->next) {
+        if (ops->screen == screen) {
+            break;
+        }
+    }
+
+    if (!ops || !ops->process_snapshot ||
+        !IrisScreenHasSurfaceCapability(screen)) {
+        goto done;
+    }
+
+    snapshot = IrisSurfaceSnapshotCreate(surface);
+    if (snapshot && !ops->process_snapshot(snapshot)) {
+        IrisSourceSnapshotUnref(snapshot);
+    }
+
+done:
+    IrisSurfaceUnref(surface);
+    return TRUE;
+}
+
+/**
+ * Complete a backend-owned snapshot after processing and publication.
+ *
+ * A successful but stale result leaves the Surface dirty and schedules the
+ * newest revision. A failed result leaves it dirty for a later Damage event.
+ * This consumes the backend's snapshot reference.
+ */
+void IrisSourceSnapshotComplete(IrisSourceSnapshotPtr snapshot, bool success)
+{
+    IrisSurfacePtr surface;
+    bool current = false;
+
+    if (!snapshot) {
+        return;
+    }
+
+    surface = IrisSurfaceRef(snapshot->surface);
+    if (success) {
+        current = IrisSourceSnapshotMarkComplete(snapshot);
+    }
+
+    IrisSourceSnapshotUnref(snapshot);
+    if (surface) {
+        if (success && !current) {
+            iris_surface_schedule(surface);
+        }
+        IrisSurfaceUnref(surface);
+    }
 }
 
 void IrisSourceSnapshotWindowGeometry(IrisSourceSnapshotPtr snapshot,

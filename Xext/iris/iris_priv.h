@@ -80,6 +80,16 @@ _X_EXPORT bool IrisScreenRegisterQueueDrain(ScreenPtr screen,
                                             bool (*finish)(ScreenPtr));
 
 /**
+ * Register the backend processor for immutable source snapshots.
+ *
+ * The callback takes ownership of its snapshot on true and must complete it
+ * exactly once via IrisSourceSnapshotComplete(), on the X server thread.
+ * On false it must not retain or complete the snapshot.
+ */
+_X_EXPORT bool IrisScreenRegisterSnapshotProcessor(
+    ScreenPtr screen, bool (*process)(IrisSourceSnapshotPtr));
+
+/**
  * Unregister the queue-drain callback before the backend tears down.
  *
  * @param screen Screen being closed.
@@ -363,6 +373,15 @@ _X_EXPORT bool IrisSourceSnapshotIsCurrent(IrisSourceSnapshotPtr snapshot);
  * @return true if this snapshot cleared the current dirty revision.
  */
 _X_EXPORT bool IrisSourceSnapshotMarkComplete(IrisSourceSnapshotPtr snapshot);
+
+/**
+ * Complete processing/publication of a backend-owned snapshot and release it.
+ *
+ * @param snapshot Snapshot reference transferred to the backend processor.
+ * @param success Whether processing and publication completed successfully.
+ */
+_X_EXPORT void IrisSourceSnapshotComplete(IrisSourceSnapshotPtr snapshot,
+                                          bool success);
 
 /** @brief Return the Window geometry captured with the source snapshot. */
 void IrisSourceSnapshotWindowGeometry(IrisSourceSnapshotPtr snapshot,
