@@ -2271,7 +2271,11 @@ ProcImageText8(ClientPtr client)
     DrawablePtr pDraw;
     GCPtr pGC;
 
-    REQUEST(xImageTextReq);
+    X_REQUEST_HEAD_NO_CHECK(xImageTextReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
 
     REQUEST_FIXED_SIZE(xImageTextReq, stuff->nChars);
     VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
@@ -2290,7 +2294,11 @@ ProcImageText16(ClientPtr client)
     DrawablePtr pDraw;
     GCPtr pGC;
 
-    REQUEST(xImageTextReq);
+    X_REQUEST_HEAD_NO_CHECK(xImageTextReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
 
     REQUEST_FIXED_SIZE(xImageTextReq, stuff->nChars << 1);
     VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);

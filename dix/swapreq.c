@@ -489,18 +489,6 @@ SProcGetImage(ClientPtr client)
 /* ProcImageText used for both ImageText8 and ImageText16 */
 
 int _X_COLD
-SProcImageText(ClientPtr client)
-{
-    REQUEST(xImageTextReq);
-    REQUEST_AT_LEAST_SIZE(xImageTextReq);
-    swapl(&stuff->drawable);
-    swapl(&stuff->gc);
-    swaps(&stuff->x);
-    swaps(&stuff->y);
-    return ((*ProcVector[stuff->reqType]) (client));
-}
-
-int _X_COLD
 SProcCreateColormap(ClientPtr client)
 {
     REQUEST(xCreateColormapReq);
