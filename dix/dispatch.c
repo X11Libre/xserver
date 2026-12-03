@@ -2809,7 +2809,10 @@ ProcStoreNamedColor(ClientPtr client)
     ColormapPtr pcmp;
     int rc;
 
-    REQUEST(xStoreNamedColorReq);
+    X_REQUEST_HEAD_AT_LEAST(xStoreNamedColorReq);
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD32(pixel);
+    X_REQUEST_FIELD_CARD16(nbytes);
 
     REQUEST_FIXED_SIZE(xStoreNamedColorReq, stuff->nbytes);
     rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
