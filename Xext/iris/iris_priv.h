@@ -16,6 +16,7 @@ typedef struct _IrisSurfaceRec *IrisSurfacePtr;
 typedef struct _IrisSurfaceEpochRec *IrisSurfaceEpochPtr;
 typedef struct _IrisImageDescriptionRec *IrisImageDescriptionPtr;
 typedef struct _IrisPixelFormatRec *IrisPixelFormatPtr;
+typedef struct _IrisSourceSnapshotRec *IrisSourceSnapshotPtr;
 
 /** Destroy opaque data owned by an IRIS object. */
 typedef void (*IrisObjectDestroyProc)(void *data);
@@ -301,6 +302,37 @@ IrisPixelFormatPtr IrisSurfaceEpochPixelFormat(IrisSurfaceEpochPtr epoch);
 _X_EXPORT bool IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
                                             IrisSurfacePtr *surface_out,
                                             IrisSurfaceEpochPtr *epoch_out);
+
+/**
+ * Create a complete private source snapshot for the Surface's current dirty
+ * revision. The source read is synchronously completed before this returns;
+ * the returned snapshot is independent of subsequent Window writes.
+ *
+ * @param surface Active Surface with dirty source content.
+ * @return Owned immutable snapshot, or NULL when clean, inactive, or failed.
+ */
+_X_EXPORT IrisSourceSnapshotPtr IrisSurfaceSnapshotCreate(IrisSurfacePtr surface);
+
+/** @brief Retain an immutable source snapshot; returns NULL on overflow. */
+_X_EXPORT IrisSourceSnapshotPtr IrisSourceSnapshotRef(IrisSourceSnapshotPtr snapshot);
+
+/** @brief Release an owned source snapshot reference. */
+_X_EXPORT void IrisSourceSnapshotUnref(IrisSourceSnapshotPtr snapshot);
+
+/** @brief Return the borrowed private Pixmap containing the snapshot. */
+PixmapPtr IrisSourceSnapshotPixmap(IrisSourceSnapshotPtr snapshot);
+
+/** @brief Return the snapshot's borrowed ImageDescription. */
+IrisImageDescriptionPtr IrisSourceSnapshotImageDescription(IrisSourceSnapshotPtr snapshot);
+
+/** @brief Return the snapshot's borrowed PixelFormat. */
+IrisPixelFormatPtr IrisSourceSnapshotPixelFormat(IrisSourceSnapshotPtr snapshot);
+
+/** @brief Return the source dirty serial captured by this snapshot. */
+uint64_t IrisSourceSnapshotRevision(IrisSourceSnapshotPtr snapshot);
+
+/** @brief Return the Surface epoch captured by this snapshot. */
+uint64_t IrisSourceSnapshotEpoch(IrisSourceSnapshotPtr snapshot);
 
 /**
  * Check whether a Pixmap may be handed to an independent writable client.
