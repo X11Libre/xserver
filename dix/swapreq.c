@@ -277,18 +277,6 @@ SProcCreatePixmap(ClientPtr client)
 }
 
 int _X_COLD
-SProcCreateGC(ClientPtr client)
-{
-    REQUEST(xCreateGCReq);
-    REQUEST_AT_LEAST_SIZE(xCreateGCReq);
-    swapl(&stuff->gc);
-    swapl(&stuff->drawable);
-    swapl(&stuff->mask);
-    SwapRestL(stuff);
-    return ((*ProcVector[X_CreateGC]) (client));
-}
-
-int _X_COLD
 SProcChangeGC(ClientPtr client)
 {
     REQUEST(xChangeGCReq);

@@ -1444,9 +1444,12 @@ ProcCreateGC(ClientPtr client)
     DrawablePtr pDraw;
     unsigned len;
 
-    REQUEST(xCreateGCReq);
+    X_REQUEST_HEAD_AT_LEAST(xCreateGCReq);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(mask);
+    X_REQUEST_REST_CARD32();
 
-    REQUEST_AT_LEAST_SIZE(xCreateGCReq);
     client->errorValue = stuff->gc;
     LEGAL_NEW_RESOURCE(stuff->gc, client);
     rc = dixLookupDrawable(&pDraw, stuff->drawable, client, 0,
