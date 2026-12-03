@@ -278,18 +278,19 @@ compRestoreWindow(WindowPtr pWin, PixmapPtr pPixmap)
  * Free one of the per-client per-window resources, clearing
  * redirect and the per-window pointer as appropriate
  */
-bool
-CompositeWindowManualRedirectOwner(ClientPtr client, WindowPtr window)
+bool CompositeWindowManualRedirectOwner(ClientPtr client, WindowPtr window)
 {
     CompWindowPtr cw = GetCompWindow(window);
 
-    if (!client || !cw)
+    if (!client || !cw) {
         return false;
+    }
 
     for (CompClientWindowPtr ccw = cw->clients; ccw; ccw = ccw->next) {
         if (ccw->update == CompositeRedirectManual &&
-            dixClientIdForXID(ccw->id) == client->index)
+            dixClientIdForXID(ccw->id) == client->index) {
             return true;
+        }
     }
 
     return false;
