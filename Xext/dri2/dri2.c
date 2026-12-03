@@ -845,8 +845,9 @@ DrawablePtr DRI2UpdatePrime(DrawablePtr pDraw, DRI2BufferPtr pDest)
         }
     }
 
-    if (old_redirectpixmap)
+    if (old_redirectpixmap) {
         dixDestroyPixmap(old_redirectpixmap, 0);
+    }
 
     PixmapPtr spix = PixmapShareToSecondary(mpix, secondary);
     if (!spix)
