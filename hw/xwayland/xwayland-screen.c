@@ -54,6 +54,7 @@
 #include "xwayland-input.h"
 #include "xwayland-output.h"
 #include "xwayland-pixmap.h"
+#include "xwayland-picture.h"
 #include "xwayland-present.h"
 #include "xwayland-shm.h"
 #include "xwayland-selection.h"
@@ -235,53 +236,6 @@ xwl_root_window_finalized_callback(CallbackListPtr *pcbl,
         free(queued_device);
     }
     DeleteCallback(&RootWindowFinalizeCallback, xwl_root_window_finalized_callback, screen);
-}
-
-static void
-xwl_composite_rects(CARD8 op,
-                    PicturePtr pDst,
-                    xRenderColor *color,
-                    int nRect,
-                    xRectangle *rects)
-{
-    DrawablePtr drawable = pDst->pDrawable;
-    ScreenPtr screen = drawable->pScreen;
-    PictureScreenPtr ps = GetPictureScreen(screen);
-    struct xwl_screen *xwl_screen = xwl_screen_get(screen);
-
-    if (nRect > 0 && WindowDrawable(drawable->type)) {
-        struct xwl_window *xwl_window = xwl_window_from_window((WindowPtr) drawable);
-
-        xwl_window_ensure_server_pixmap(xwl_window);
-    }
-
-    ps->CompositeRects = xwl_screen->CompositeRects;
-    (*ps->CompositeRects) (op, pDst, color, nRect, rects);
-    ps->CompositeRects = xwl_composite_rects;
-}
-
-void
-xwl_picture_init(struct xwl_screen *xwl_screen)
-{
-    PictureScreenPtr ps = GetPictureScreenIfSet(xwl_screen->screen);
-
-    if (!ps)
-        return;
-
-    xwl_screen->CompositeRects = ps->CompositeRects;
-    ps->CompositeRects = xwl_composite_rects;
-}
-
-void
-xwl_picture_close(struct xwl_screen *xwl_screen)
-{
-    PictureScreenPtr ps = GetPictureScreenIfSet(xwl_screen->screen);
-
-    if (!ps || !xwl_screen->CompositeRects)
-        return;
-
-    ps->CompositeRects = xwl_screen->CompositeRects;
-    xwl_screen->CompositeRects = NULL;
 }
 
 Bool

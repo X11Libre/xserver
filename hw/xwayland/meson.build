@@ -11,6 +11,8 @@ srcs = [
     'xwayland-glamor.h',
     'xwayland-pixmap.c',
     'xwayland-pixmap.h',
+    'xwayland-picture.c',
+    'xwayland-picture.h',
     'xwayland-present.c',
     'xwayland-present.h',
     'xwayland-screen.c',
