@@ -181,8 +181,23 @@ proc_present_pixmap_common(ClientPtr client,
 static int
 proc_present_pixmap(ClientPtr client)
 {
-    REQUEST(xPresentPixmapReq);
-    REQUEST_AT_LEAST_SIZE(xPresentPixmapReq);
+    X_REQUEST_HEAD_AT_LEAST(xPresentPixmapReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD32(pixmap);
+    X_REQUEST_FIELD_CARD32(serial);
+    X_REQUEST_FIELD_CARD32(valid);
+    X_REQUEST_FIELD_CARD32(update);
+    X_REQUEST_FIELD_CARD16(x_off);
+    X_REQUEST_FIELD_CARD16(y_off);
+    X_REQUEST_FIELD_CARD32(target_crtc);
+    X_REQUEST_FIELD_CARD32(wait_fence);
+    X_REQUEST_FIELD_CARD32(options);
+    X_REQUEST_FIELD_CARD64(target_msc);
+    X_REQUEST_FIELD_CARD64(divisor);
+    X_REQUEST_FIELD_CARD64(remainder);
+    X_REQUEST_FIELD_CARD32(idle_fence);
+    X_REQUEST_REST_CARD32();
+
     return proc_present_pixmap_common(client, stuff->window, stuff->pixmap, stuff->serial,
                                       stuff->valid, stuff->update, stuff->x_off, stuff->y_off,
                                       stuff->target_crtc,
@@ -362,30 +377,6 @@ sproc_present_query_version(ClientPtr client)
 }
 
 static int _X_COLD
-sproc_present_pixmap(ClientPtr client)
-{
-    REQUEST(xPresentPixmapReq);
-    REQUEST_AT_LEAST_SIZE(xPresentPixmapReq);
-
-    swapl(&stuff->window);
-    swapl(&stuff->pixmap);
-    swapl(&stuff->serial);
-    swapl(&stuff->valid);
-    swapl(&stuff->update);
-    swaps(&stuff->x_off);
-    swaps(&stuff->y_off);
-    swapl(&stuff->target_crtc);
-    swapl(&stuff->wait_fence);
-    swapl(&stuff->options);
-    swapll(&stuff->target_msc);
-    swapll(&stuff->divisor);
-    swapll(&stuff->remainder);
-    swapl(&stuff->idle_fence);
-    SwapRestL(stuff);
-    return proc_present_pixmap(client);
-}
-
-static int _X_COLD
 sproc_present_notify_msc(ClientPtr client)
 {
     REQUEST(xPresentNotifyMSCReq);
@@ -420,7 +411,7 @@ sproc_present_dispatch(ClientPtr client)
         case X_PresentQueryVersion:
             return sproc_present_query_version(client);
         case X_PresentPixmap:
-            return sproc_present_pixmap(client);
+            return proc_present_pixmap(client);
         case X_PresentNotifyMSC:
             return sproc_present_notify_msc(client);
         case X_PresentSelectInput:
