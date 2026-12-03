@@ -425,20 +425,6 @@ SProcCopyArea(ClientPtr client)
     return ((*ProcVector[X_CopyArea]) (client));
 }
 
-/* cannot use SProcPoly for this one, because xFillPolyReq
-   is longer than xPolyPointReq, and we don't want to swap
-   the difference as shorts! */
-int _X_COLD
-SProcFillPoly(ClientPtr client)
-{
-    REQUEST(xFillPolyReq);
-    REQUEST_AT_LEAST_SIZE(xFillPolyReq);
-    swapl(&stuff->drawable);
-    swapl(&stuff->gc);
-    SwapRestS(stuff);
-    return ((*ProcVector[X_FillPoly]) (client));
-}
-
 int _X_COLD
 SProcPutImage(ClientPtr client)
 {
