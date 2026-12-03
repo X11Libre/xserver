@@ -655,6 +655,15 @@ can_exchange(ScrnInfoPtr scrn, DrawablePtr draw,
     if (front_pixmap->devKind != back_pixmap->devKind)
         return FALSE;
 
+    /*
+     * A different Window may still own an IRIS Surface on a shared backing
+     * Pixmap. Do not exchange either backing while a source read is in flight.
+     */
+    if (!IrisPixmapBackingWillExchange(front_pixmap) ||
+        !IrisPixmapBackingWillExchange(back_pixmap)) {
+        return FALSE;
+    }
+
     return TRUE;
 }
 
@@ -700,6 +709,14 @@ ms_dri2_exchange_buffers(DrawablePtr draw, DRI2BufferPtr front,
     *back_pix = tmp_pix;
 
     ms->glamor.egl_exchange_buffers(front_priv->pixmap, back_priv->pixmap);
+
+    /*
+     * PixmapStorage identities moved with the physical GLAMOR backings.
+     * Rebind any Surface that reached one of these Pixmaps through a shared
+     * Window backing, even when the drawable being flipped has no Surface.
+     */
+    IrisPixmapBackingExchanged(front_priv->pixmap, back_priv->pixmap);
+    IrisPixmapBackingExchanged(back_priv->pixmap, front_priv->pixmap);
 
     tmp_storage = front_priv->storage;
     front_priv->storage = back_priv->storage;
