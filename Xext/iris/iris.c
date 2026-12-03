@@ -58,6 +58,8 @@ struct _IrisSurfaceEpochRec {
     PixmapPtr pixmap;
     unsigned int width;
     unsigned int height;
+    unsigned int window_width;
+    unsigned int window_height;
     PixmapStorageRec *storage;
     IrisPixmapAssociationPtr association;
     bool retired;
@@ -308,6 +310,8 @@ iris_surface_epoch_create(IrisSurfacePtr surface, PixmapPtr pixmap)
     epoch->pixmap = pixmap;
     epoch->width = pixmap->drawable.width;
     epoch->height = pixmap->drawable.height;
+    epoch->window_width = surface->window->drawable.width;
+    epoch->window_height = surface->window->drawable.height;
     pixmap->refcnt++;
     epoch->storage = storage;
     return epoch;
@@ -327,7 +331,9 @@ iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap)
     if (old_epoch && old_epoch->pixmap == pixmap &&
         old_epoch->storage == PixmapStorageGet(pixmap) &&
         old_epoch->width == pixmap->drawable.width &&
-        old_epoch->height == pixmap->drawable.height)
+        old_epoch->height == pixmap->drawable.height &&
+        old_epoch->window_width == surface->window->drawable.width &&
+        old_epoch->window_height == surface->window->drawable.height)
         return true;
 
     epoch = iris_surface_epoch_create(surface, pixmap);
