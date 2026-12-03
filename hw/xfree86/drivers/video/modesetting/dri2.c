@@ -39,6 +39,7 @@
 #include <time.h>
 
 #include "dix/dix_priv.h"
+#include "include/pixmap.h"
 
 #include "list.h"
 #include "xf86.h"
@@ -74,6 +75,7 @@ typedef struct ms_dri2_frame_event {
 typedef struct {
     int refcnt;
     PixmapPtr pixmap;
+    PixmapStorageRec *storage;
 } ms_dri2_buffer_private_rec, *ms_dri2_buffer_private_ptr;
 
 static DevPrivateKeyRec ms_dri2_client_key;
@@ -214,6 +216,14 @@ ms_dri2_create_buffer2(ScreenPtr screen, DrawablePtr drawable,
         return NULL;
     }
 
+    private->storage = PixmapStorageRef(PixmapStorageCreate(pixmap));
+    if (!private->storage) {
+        dixDestroyPixmap(pixmap, 0);
+        free(private);
+        free(buffer);
+        return NULL;
+    }
+
     buffer->driverPrivate = private;
     private->refcnt = 1;
     private->pixmap = pixmap;
@@ -248,6 +258,7 @@ static void ms_dri2_destroy_buffer2(ScreenPtr unused, DrawablePtr unused2,
         ms_dri2_buffer_private_ptr private = buffer->driverPrivate;
         if (--private->refcnt == 0) {
             dixDestroyPixmap(private->pixmap, 0);
+            PixmapStorageUnref(private->storage);
             free(private);
             free(buffer);
         }
@@ -514,17 +525,27 @@ update_front(DrawablePtr draw, DRI2BufferPtr front)
     CARD16 pitch;
     int name;
 
+    PixmapStorageRec *storage;
+    PixmapStorageRec *old_storage;
+
     name = ms->glamor.name_from_pixmap(pixmap, &pitch, &size);
     if (name < 0)
         return FALSE;
 
+    storage = PixmapStorageRef(PixmapStorageCreate(pixmap));
+    if (!storage)
+        return FALSE;
+
     front->name = name;
 
+    old_storage = priv->storage;
     dixDestroyPixmap(priv->pixmap, 0);
     front->pitch = pixmap->devKind;
     front->cpp = pixmap->drawable.bitsPerPixel / 8;
     priv->pixmap = pixmap;
+    priv->storage = storage;
     pixmap->refcnt++;
+    PixmapStorageUnref(old_storage);
 
     return TRUE;
 }
