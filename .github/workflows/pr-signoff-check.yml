@@ -7,7 +7,7 @@ jobs:
     name: Write comment if unsigned commits found
     env:
       FORCE_COLOR: 1
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 
     steps:
       - uses: live627/check-pr-signoff-action@v1
