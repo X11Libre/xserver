@@ -48,6 +48,7 @@ struct glamor_egl_screen_private {
 
     int has_image_dma_buf_export;
     int has_native_fence_sync;
+    int has_wait_sync;
     int has_EXT_EGL_image_storage;
     int has_OES_EGL_image;
 

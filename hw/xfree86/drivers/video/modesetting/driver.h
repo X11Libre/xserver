@@ -209,6 +209,7 @@ typedef struct _modesettingRec {
         XF86VideoAdaptorPtr (*xv_init)(ScreenPtr, int);
         const char *(*egl_get_driver_name)(ScreenPtr);
         int (*egl_flush_fence_fd)(ScreenPtr);
+        bool (*egl_wait_fence_fd)(ScreenPtr, int);
         Bool (*egl_syncobj_supported)(ScreenPtr);
     } glamor;
 #endif
