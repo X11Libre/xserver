@@ -569,17 +569,6 @@ SProcChangeKeyboardControl(ClientPtr client)
 }
 
 int _X_COLD
-SProcChangePointerControl(ClientPtr client)
-{
-    REQUEST(xChangePointerControlReq);
-    REQUEST_SIZE_MATCH(xChangePointerControlReq);
-    swaps(&stuff->accelNum);
-    swaps(&stuff->accelDenum);
-    swaps(&stuff->threshold);
-    return ((*ProcVector[X_ChangePointerControl]) (client));
-}
-
-int _X_COLD
 SProcChangeHosts(ClientPtr client)
 {
     REQUEST(xChangeHostsReq);

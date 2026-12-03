@@ -2255,8 +2255,10 @@ ProcBell(ClientPtr client)
 int
 ProcChangePointerControl(ClientPtr client)
 {
-    REQUEST(xChangePointerControlReq);
-    REQUEST_SIZE_MATCH(xChangePointerControlReq);
+    X_REQUEST_HEAD_STRUCT(xChangePointerControlReq);
+    X_REQUEST_FIELD_CARD16(accelNum);
+    X_REQUEST_FIELD_CARD16(accelDenum);
+    X_REQUEST_FIELD_CARD16(threshold);
 
     DeviceIntPtr mouse = PickPointer(client);
 
