@@ -63,9 +63,12 @@ static void
 pixmap_storage_pixmap_destroy(CallbackListPtr *pcbl, ScreenPtr pScreen,
                               PixmapPtr pixmap)
 {
-    PixmapStorageRec *storage = dixGetPrivate(&pixmap->devPrivates,
-                                              &pixmap_storage_key);
+    PixmapStorageRec *storage;
 
+    (void) pcbl;
+    (void) pScreen;
+
+    storage = dixGetPrivate(&pixmap->devPrivates, &pixmap_storage_key);
     if (storage) {
         dixSetPrivate(&pixmap->devPrivates, &pixmap_storage_key, NULL);
         PixmapStorageUnref(storage);
@@ -131,7 +134,9 @@ PixmapStorageRef(PixmapStorageRec *storage)
         return NULL;
 
     assert(storage->refcnt > 0);
-    assert(storage->refcnt < UINT_MAX);
+    if (storage->refcnt == UINT_MAX)
+        return NULL;
+
     storage->refcnt++;
     return storage;
 }
@@ -146,7 +151,7 @@ PixmapStorageUnref(PixmapStorageRec *storage)
     if (--storage->refcnt)
         return;
 
-    if (storage->destroy)
+    if (storage->private_data && storage->destroy)
         storage->destroy(storage->private_data);
     free(storage);
 }
@@ -189,7 +194,9 @@ PixmapStorageShare(PixmapPtr source, PixmapPtr target)
     if (old_storage == storage)
         return TRUE;
 
-    PixmapStorageRef(storage);
+    if (!PixmapStorageRef(storage))
+        return FALSE;
+
     dixSetPrivate(&target->devPrivates, &pixmap_storage_key, storage);
     PixmapStorageUnref(old_storage);
     return TRUE;
@@ -222,6 +229,11 @@ PixmapStorageSetPrivate(PixmapStorageRec *storage, void *private_data,
 {
     if (!storage)
         return FALSE;
+
+    if (storage->private_data == private_data) {
+        storage->destroy = destroy;
+        return TRUE;
+    }
 
     if (storage->private_data && storage->destroy)
         storage->destroy(storage->private_data);
@@ -319,9 +331,11 @@ FreePixmap(PixmapPtr pPixmap)
 
 void PixmapUnshareSecondaryPixmap(PixmapPtr secondary_pixmap)
 {
-     int ihandle = -1;
-     ScreenPtr pScreen = secondary_pixmap->drawable.pScreen;
-     pScreen->SetSharedPixmapBacking(secondary_pixmap, ((void *)(long)ihandle));
+    int ihandle = -1;
+    ScreenPtr pScreen = secondary_pixmap->drawable.pScreen;
+
+    if (pScreen->SetSharedPixmapBacking(secondary_pixmap, (void *)(long)ihandle))
+        pixmap_storage_pixmap_destroy(NULL, pScreen, secondary_pixmap);
 }
 
 PixmapPtr PixmapShareToSecondary(PixmapPtr pixmap, ScreenPtr secondary)
@@ -358,6 +372,13 @@ PixmapPtr PixmapShareToSecondary(PixmapPtr pixmap, ScreenPtr secondary)
 
     ret = secondary->SetSharedPixmapBacking(spix, handle);
     if (ret == FALSE) {
+        dixDestroyPixmap(pixmap, 0);
+        dixDestroyPixmap(spix, 0);
+        return NULL;
+    }
+
+    if (!PixmapStorageShare(pixmap, spix)) {
+        PixmapUnshareSecondaryPixmap(spix);
         dixDestroyPixmap(pixmap, 0);
         dixDestroyPixmap(spix, 0);
         return NULL;
