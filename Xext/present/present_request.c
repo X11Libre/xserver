@@ -230,11 +230,12 @@ proc_present_notify_msc(ClientPtr client)
 static int
 proc_present_select_input (ClientPtr client)
 {
-    REQUEST(xPresentSelectInputReq);
+    X_REQUEST_HEAD_STRUCT(xPresentSelectInputReq);
+    X_REQUEST_FIELD_CARD32(eid);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD32(eventMask);
     WindowPtr window;
     int rc;
-
-    REQUEST_SIZE_MATCH(xPresentSelectInputReq);
 
     rc = dixLookupWindow(&window, stuff->window, client, DixGetAttrAccess);
     if (rc != Success)
@@ -382,18 +383,6 @@ sproc_present_notify_msc(ClientPtr client)
 }
 
 static int _X_COLD
-sproc_present_select_input (ClientPtr client)
-{
-    REQUEST(xPresentSelectInputReq);
-    REQUEST_SIZE_MATCH(xPresentSelectInputReq);
-
-    swapl(&stuff->eid);
-    swapl(&stuff->window);
-    swapl(&stuff->eventMask);
-    return proc_present_select_input(client);
-}
-
-static int _X_COLD
 sproc_present_query_capabilities (ClientPtr client)
 {
     REQUEST(xPresentQueryCapabilitiesReq);
@@ -453,7 +442,7 @@ sproc_present_dispatch(ClientPtr client)
         case X_PresentNotifyMSC:
             return sproc_present_notify_msc(client);
         case X_PresentSelectInput:
-            return sproc_present_select_input(client);
+            return proc_present_select_input(client);
         case X_PresentQueryCapabilities:
             return sproc_present_query_capabilities(client);
 #ifdef DRI3
