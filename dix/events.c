@@ -5056,14 +5056,15 @@ ProcGrabPointer(ClientPtr client)
 int
 ProcChangeActivePointerGrab(ClientPtr client)
 {
+    X_REQUEST_HEAD_STRUCT(xChangeActivePointerGrabReq);
+    X_REQUEST_FIELD_CARD32(cursor);
+    X_REQUEST_FIELD_CARD32(time);
+    X_REQUEST_FIELD_CARD16(eventMask);
+
     DeviceIntPtr device;
     GrabPtr grab;
     CursorPtr newCursor, oldCursor;
-
-    REQUEST(xChangeActivePointerGrabReq);
     TimeStamp time;
-
-    REQUEST_SIZE_MATCH(xChangeActivePointerGrabReq);
     if (stuff->eventMask & ~PointerGrabMask) {
         client->errorValue = stuff->eventMask;
         return BadValue;
