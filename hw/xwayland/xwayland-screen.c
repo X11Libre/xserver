@@ -1213,6 +1213,8 @@ xwl_screen_init(ScreenPtr pScreen, int argc, char **argv)
 
     miSetPixmapDepths();
 
+    CloseScreenProcPtr rr_close_screen = pScreen->CloseScreen;
+
     ret = fbScreenInit(pScreen, NULL,
                        xwl_screen_get_width(xwl_screen),
                        xwl_screen_get_height(xwl_screen),
@@ -1220,6 +1222,13 @@ xwl_screen_init(ScreenPtr pScreen, int argc, char **argv)
                        BitsPerPixel(xwl_screen->depth));
     if (!ret)
         return FALSE;
+
+    if (rrGetScrPriv(pScreen)) {
+        rrScrPriv(pScreen);
+
+        pScrPriv->CloseScreen = pScreen->CloseScreen;
+        pScreen->CloseScreen = rr_close_screen;
+    }
 
     fbPictureInit(pScreen, 0, 0);
 
