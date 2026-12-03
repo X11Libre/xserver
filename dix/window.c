@@ -1594,16 +1594,14 @@ ProcGetWindowAttributes(ClientPtr client)
         .visualID = wVisual(pWin),
     };
 
-    if (client->swapped) {
-        swapl(&reply.visualID);
-        swaps(&reply.class);
-        swapl(&reply.backingBitPlanes);
-        swapl(&reply.backingPixel);
-        swapl(&reply.colormap);
-        swapl(&reply.allEventMasks);
-        swapl(&reply.yourEventMask);
-        swaps(&reply.doNotPropagateMask);
-    }
+    X_REPLY_FIELD_CARD32(visualID);
+    X_REPLY_FIELD_CARD16(class);
+    X_REPLY_FIELD_CARD32(backingBitPlanes);
+    X_REPLY_FIELD_CARD32(backingPixel);
+    X_REPLY_FIELD_CARD32(colormap);
+    X_REPLY_FIELD_CARD32(allEventMasks);
+    X_REPLY_FIELD_CARD32(yourEventMask);
+    X_REPLY_FIELD_CARD16(doNotPropagateMask);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
