@@ -59,6 +59,7 @@
 #include "dix/screen_hooks_priv.h"
 #include "glamor/glamor_priv.h"
 #include "os/bug_priv.h"
+#include "os/xserver_poll.h"
 
 #include "glamor.h"
 #include "include/pixmap.h"
@@ -1705,6 +1706,84 @@ glamor_egl_flush_fence_fd(ScreenPtr screen)
     eglDestroySyncKHR(glamor_egl->display, sync);
 
     return fd;
+}
+
+/*
+ * Wait for a sync-file dependency before subsequent commands in this Screen's
+ * GLAMOR context. The caller transfers ownership of fd on every path.
+ */
+bool
+glamor_egl_wait_fence_fd(ScreenPtr screen, int fd)
+{
+    glamor_egl_priv_t *glamor_egl = NULL;
+    EGLSyncKHR sync = EGL_NO_SYNC_KHR;
+    int fallback_fd;
+    bool waited = false;
+
+    if (fd < 0) {
+        return false;
+    }
+
+    fallback_fd = dup(fd);
+    if (fallback_fd < 0) {
+        close(fd);
+        return false;
+    }
+    if (fcntl(fallback_fd, F_SETFD, FD_CLOEXEC) < 0) {
+        close(fallback_fd);
+        close(fd);
+        return false;
+    }
+
+    if (screen) {
+        glamor_egl = glamor_egl_get_screen_private(screen);
+    }
+
+    if (glamor_egl && glamor_egl->has_native_fence_sync &&
+        glamor_egl->has_wait_sync) {
+        const EGLint attribs[] = {
+            EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fd,
+            EGL_NONE
+        };
+
+        glamor_make_current(glamor_get_screen_private(screen));
+        sync = eglCreateSyncKHR(glamor_egl->display,
+                                EGL_SYNC_NATIVE_FENCE_ANDROID, attribs);
+        if (sync != EGL_NO_SYNC_KHR) {
+            /* EGL owns fd after successful native-fence import. */
+            waited = eglWaitSyncKHR(glamor_egl->display, sync, 0);
+            eglDestroySyncKHR(glamor_egl->display, sync);
+            if (waited) {
+                close(fallback_fd);
+                return true;
+            }
+        } else {
+            /* Failed import leaves fd owned by this function. */
+            close(fd);
+        }
+    } else {
+        close(fd);
+    }
+
+    /*
+     * A failed or unsupported GPU wait is not completion. Fall back to a
+     * blocking sync-file wait using the retained duplicate.
+     */
+    struct pollfd pfd = {
+        .fd = fallback_fd,
+        .events = POLLIN,
+    };
+    int ret;
+
+    do {
+        pfd.revents = 0;
+        ret = xserver_poll(&pfd, 1, -1);
+    } while (ret < 0 && (errno == EINTR || errno == EAGAIN));
+
+    waited = ret > 0 && (pfd.revents & POLLIN) &&
+        !(pfd.revents & (POLLERR | POLLNVAL));
+    close(fallback_fd);
+    return waited;
 }
 
 Bool
