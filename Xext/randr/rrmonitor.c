@@ -650,11 +650,9 @@ ProcRRGetMonitors(ClientPtr client)
         .noutputs = noutputs,
     };
 
-    if (client->swapped) {
-        swapl(&reply.timestamp);
-        swapl(&reply.nmonitors);
-        swapl(&reply.noutputs);
-    }
+    X_REPLY_FIELD_CARD32(timestamp);
+    X_REPLY_FIELD_CARD32(nmonitors);
+    X_REPLY_FIELD_CARD32(noutputs);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
