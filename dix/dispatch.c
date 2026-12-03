@@ -2763,9 +2763,9 @@ ProcStoreColors(ClientPtr client)
     ColormapPtr pcmp;
     int rc;
 
-    REQUEST(xStoreColorsReq);
+    X_REQUEST_HEAD_AT_LEAST(xStoreColorsReq);
+    X_REQUEST_FIELD_CARD32(cmap);
 
-    REQUEST_AT_LEAST_SIZE(xStoreColorsReq);
     rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
                                  client, DixWriteAccess);
     if (rc == Success) {
@@ -2775,6 +2775,10 @@ ProcStoreColors(ClientPtr client)
         if (count % sizeof(xColorItem))
             return BadLength;
         count /= sizeof(xColorItem);
+        if (client->swapped) {
+            for (int i = 0; i < count; i++)
+                SwapColorItem(&((xColorItem *) &stuff[1])[i]);
+        }
         return StoreColors(pcmp, count, (xColorItem *) &stuff[1], client);
     }
     else {
