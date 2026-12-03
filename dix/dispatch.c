@@ -1698,11 +1698,19 @@ ProcCopyPlane(ClientPtr client)
     DrawablePtr psrcDraw, pdstDraw;
     GCPtr pGC;
 
-    REQUEST(xCopyPlaneReq);
+    X_REQUEST_HEAD_STRUCT(xCopyPlaneReq);
+    X_REQUEST_FIELD_CARD32(srcDrawable);
+    X_REQUEST_FIELD_CARD32(dstDrawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(srcX);
+    X_REQUEST_FIELD_CARD16(srcY);
+    X_REQUEST_FIELD_CARD16(dstX);
+    X_REQUEST_FIELD_CARD16(dstY);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
+    X_REQUEST_FIELD_CARD32(bitPlane);
     RegionPtr pRgn;
     int rc;
-
-    REQUEST_SIZE_MATCH(xCopyPlaneReq);
 
     VALIDATE_DRAWABLE_AND_GC(stuff->dstDrawable, pdstDraw, DixWriteAccess);
     if (stuff->dstDrawable != stuff->srcDrawable) {
