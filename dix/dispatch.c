@@ -1589,11 +1589,15 @@ ProcFreeGC(ClientPtr client)
 int
 ProcClearToBackground(ClientPtr client)
 {
-    REQUEST(xClearAreaReq);
+    X_REQUEST_HEAD_STRUCT(xClearAreaReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
     WindowPtr pWin;
     int rc;
 
-    REQUEST_SIZE_MATCH(xClearAreaReq);
     rc = dixLookupWindow(&pWin, stuff->window, client, DixWriteAccess);
     if (rc != Success)
         return rc;

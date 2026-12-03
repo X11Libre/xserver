@@ -322,19 +322,6 @@ SProcSetClipRectangles(ClientPtr client)
 }
 
 int _X_COLD
-SProcClearToBackground(ClientPtr client)
-{
-    REQUEST(xClearAreaReq);
-    REQUEST_SIZE_MATCH(xClearAreaReq);
-    swapl(&stuff->window);
-    swaps(&stuff->x);
-    swaps(&stuff->y);
-    swaps(&stuff->width);
-    swaps(&stuff->height);
-    return ((*ProcVector[X_ClearArea]) (client));
-}
-
-int _X_COLD
 SProcCopyArea(ClientPtr client)
 {
     REQUEST(xCopyAreaReq);
