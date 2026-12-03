@@ -110,6 +110,7 @@ Equipment Corporation.
 #include "Xext/dpms/dpms_priv.h"
 #include "Xext/panoramiX/panoramiX_priv.h"
 #include "Xext/panoramiX/panoramiXsrv.h"
+#include "Xext/iris/iris_priv.h"
 
 #include "scrnintstr.h"
 #include "os.h"

@@ -6,11 +6,14 @@
 #define _XSERVER_COMPOSITEEXT_PRIV_H_
 
 #include <X11/X.h>
+#include <stdbool.h>
 
 #include "include/xlibre_ptrtypes.h"
 
 void compSetRedirectBorderClip(WindowPtr pWin, RegionPtr pRegion);
 RegionPtr compGetRedirectBorderClip(WindowPtr pWin);
+
+bool CompositeWindowManualRedirectOwner(ClientPtr client, WindowPtr window);
 
 void PanoramiXCompositeInit(void);
 void PanoramiXCompositeReset(void);

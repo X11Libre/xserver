@@ -51,6 +51,7 @@
 
 #include "compint.h"
 #include "compositeext_intern.h"
+#include "Xext/iris/iris_priv.h"
 
 static Bool
 compScreenUpdate(ClientPtr pClient, void *closure)
@@ -264,6 +265,23 @@ compRestoreWindow(WindowPtr pWin, PixmapPtr pPixmap)
  * Free one of the per-client per-window resources, clearing
  * redirect and the per-window pointer as appropriate
  */
+bool
+CompositeWindowManualRedirectOwner(ClientPtr client, WindowPtr window)
+{
+    CompWindowPtr cw = GetCompWindow(window);
+
+    if (!client || !cw)
+        return false;
+
+    for (CompClientWindowPtr ccw = cw->clients; ccw; ccw = ccw->next) {
+        if (ccw->update == CompositeRedirectManual &&
+            dixClientIdForXID(ccw->id) == client->index)
+            return true;
+    }
+
+    return false;
+}
+
 void
 compFreeClientWindow(WindowPtr pWin, XID id)
 {
@@ -278,8 +296,10 @@ compFreeClientWindow(WindowPtr pWin, XID id)
                     (ccw = *prev); prev = &ccw->next) {
         if (ccw->id == id) {
             *prev = ccw->next;
-            if (ccw->update == CompositeRedirectManual)
+            if (ccw->update == CompositeRedirectManual) {
+                IrisWindowManualRedirectLost(pWin);
                 cw->update = CompositeRedirectAutomatic;
+            }
             free(ccw);
             break;
         }
