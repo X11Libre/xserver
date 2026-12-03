@@ -373,17 +373,6 @@ SProcCopyGC(ClientPtr client)
 }
 
 int _X_COLD
-SProcSetDashes(ClientPtr client)
-{
-    REQUEST(xSetDashesReq);
-    REQUEST_AT_LEAST_SIZE(xSetDashesReq);
-    swapl(&stuff->gc);
-    swaps(&stuff->dashOffset);
-    swaps(&stuff->nDashes);
-    return ((*ProcVector[X_SetDashes]) (client));
-}
-
-int _X_COLD
 SProcSetClipRectangles(ClientPtr client)
 {
     REQUEST(xSetClipRectanglesReq);
