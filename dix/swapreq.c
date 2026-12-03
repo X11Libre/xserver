@@ -181,22 +181,6 @@ SProcTranslateCoords(ClientPtr client)
 }
 
 int _X_COLD
-SProcWarpPointer(ClientPtr client)
-{
-    REQUEST(xWarpPointerReq);
-    REQUEST_SIZE_MATCH(xWarpPointerReq);
-    swapl(&stuff->srcWid);
-    swapl(&stuff->dstWid);
-    swaps(&stuff->srcX);
-    swaps(&stuff->srcY);
-    swaps(&stuff->srcWidth);
-    swaps(&stuff->srcHeight);
-    swaps(&stuff->dstX);
-    swaps(&stuff->dstY);
-    return ((*ProcVector[X_WarpPointer]) (client));
-}
-
-int _X_COLD
 SProcSetInputFocus(ClientPtr client)
 {
     REQUEST(xSetInputFocusReq);
