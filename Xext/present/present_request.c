@@ -282,11 +282,27 @@ proc_present_query_capabilities (ClientPtr client)
 static int
 proc_present_pixmap_synced (ClientPtr client)
 {
-    REQUEST(xPresentPixmapSyncedReq);
+    X_REQUEST_HEAD_AT_LEAST(xPresentPixmapSyncedReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD32(pixmap);
+    X_REQUEST_FIELD_CARD32(serial);
+    X_REQUEST_FIELD_CARD32(valid);
+    X_REQUEST_FIELD_CARD32(update);
+    X_REQUEST_FIELD_CARD16(x_off);
+    X_REQUEST_FIELD_CARD16(y_off);
+    X_REQUEST_FIELD_CARD32(target_crtc);
+    X_REQUEST_FIELD_CARD32(acquire_syncobj);
+    X_REQUEST_FIELD_CARD32(release_syncobj);
+    X_REQUEST_FIELD_CARD64(acquire_point);
+    X_REQUEST_FIELD_CARD64(release_point);
+    X_REQUEST_FIELD_CARD32(options);
+    X_REQUEST_FIELD_CARD64(target_msc);
+    X_REQUEST_FIELD_CARD64(divisor);
+    X_REQUEST_FIELD_CARD64(remainder);
+    X_REQUEST_REST_CARD32();
     struct dri3_syncobj *acquire_syncobj;
     struct dri3_syncobj *release_syncobj;
 
-    REQUEST_AT_LEAST_SIZE(xPresentPixmapSyncedReq);
     VERIFY_DRI3_SYNCOBJ(stuff->acquire_syncobj, acquire_syncobj, DixWriteAccess);
     VERIFY_DRI3_SYNCOBJ(stuff->release_syncobj, release_syncobj, DixWriteAccess);
 
@@ -404,40 +420,6 @@ sproc_present_query_capabilities (ClientPtr client)
 
 
 #ifdef DRI3
-static int _X_COLD
-sproc_present_pixmap_synced(ClientPtr client)
-{
-    REQUEST(xPresentPixmapSyncedReq);
-    REQUEST_AT_LEAST_SIZE(xPresentPixmapSyncedReq);
-
-    swapl(&stuff->window);
-
-    swapl(&stuff->pixmap);
-    swapl(&stuff->serial);
-
-    swapl(&stuff->valid);
-    swapl(&stuff->update);
-
-    swaps(&stuff->x_off);
-    swaps(&stuff->y_off);
-    swapl(&stuff->target_crtc);
-
-    swapl(&stuff->acquire_syncobj);
-    swapl(&stuff->release_syncobj);
-    swapll(&stuff->acquire_point);
-    swapll(&stuff->release_point);
-
-    swapl(&stuff->options);
-
-    swapll(&stuff->target_msc);
-    swapll(&stuff->divisor);
-    swapll(&stuff->remainder);
-
-    /* Swap the trailing LISTofPRESENTNOTIFY, like sproc_present_pixmap(). */
-    SwapRestL(stuff);
-
-    return proc_present_pixmap_synced(client);
-}
 #endif /* DRI3 */
 
 int _X_COLD
@@ -458,7 +440,7 @@ sproc_present_dispatch(ClientPtr client)
             return sproc_present_query_capabilities(client);
 #ifdef DRI3
         case X_PresentPixmapSynced:
-            return sproc_present_pixmap_synced(client);
+            return proc_present_pixmap_synced(client);
 #endif
     }
 
