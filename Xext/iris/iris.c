@@ -63,6 +63,7 @@ struct _IrisSurfaceEpochRec {
     int16_t window_x;
     int16_t window_y;
     uint16_t border_width;
+    unsigned int read_refs;
     PixmapStorageRec *storage;
     IrisPixmapAssociationPtr association;
     bool retired;
@@ -1031,6 +1032,7 @@ void IrisSurfaceEpochUnref(IrisSurfaceEpochPtr epoch) {
         return;
     }
 
+    assert(epoch->read_refs == 0);
     IrisSurfacePtr surface = epoch->surface;
 
     iris_storage_retire_epoch(epoch);
@@ -1051,11 +1053,13 @@ bool IrisSurfaceEpochBeginRead(IrisSurfaceEpochPtr epoch) {
     state = PixmapStorageGetPrivate(epoch->storage);
     if (!state || state->active_epoch != epoch ||
         PixmapStorageGet(epoch->pixmap) != epoch->storage ||
-        state->read_refs == UINT_MAX || !IrisSurfaceEpochRef(epoch)) {
+        state->read_refs == UINT_MAX || epoch->read_refs == UINT_MAX ||
+        !IrisSurfaceEpochRef(epoch)) {
         return false;
     }
 
     state->read_refs++;
+    epoch->read_refs++;
     return true;
 }
 
@@ -1067,10 +1071,17 @@ void IrisSurfaceEpochEndRead(IrisSurfaceEpochPtr epoch) {
         return;
     }
 
+    if (epoch->read_refs == 0) {
+        assert(epoch->read_refs > 0);
+        return;
+    }
+
     state = PixmapStorageGetPrivate(epoch->storage);
+    assert(state && state->read_refs > 0);
     if (state && state->read_refs > 0) {
         state->read_refs--;
     }
+    epoch->read_refs--;
 
     surface = epoch->surface;
     if (state && state->read_refs == 0 && surface && surface->suspended &&
