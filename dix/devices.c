@@ -2153,8 +2153,9 @@ DoChangeKeyboardControl(ClientPtr client, DeviceIntPtr keybd, XID *vlist,
 int
 ProcChangeKeyboardControl(ClientPtr client)
 {
-    REQUEST(xChangeKeyboardControlReq);
-    REQUEST_AT_LEAST_SIZE(xChangeKeyboardControlReq);
+    X_REQUEST_HEAD_AT_LEAST(xChangeKeyboardControlReq);
+    X_REQUEST_FIELD_CARD32(mask);
+    X_REQUEST_REST_CARD32();
 
     BITS32 vmask = stuff->mask;
     if (client->req_len !=
