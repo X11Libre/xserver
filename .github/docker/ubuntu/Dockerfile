@@ -16,7 +16,7 @@
 # Built + pushed to GHCR by .github/workflows/ubuntu-deps-image.yml. The prereq
 # versions come from .github/scripts/conf.sh (PKG_*_REF), so a change there (or
 # to the install scripts) rebuilds the image via that workflow's path filter.
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 # Stable, documented locations for the baked prereqs; consuming jobs point
