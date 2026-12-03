@@ -1521,7 +1521,10 @@ ProcSetDashes(ClientPtr client)
     GCPtr pGC;
     int result;
 
-    REQUEST(xSetDashesReq);
+    X_REQUEST_HEAD_AT_LEAST(xSetDashesReq);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(dashOffset);
+    X_REQUEST_FIELD_CARD16(nDashes);
 
     REQUEST_FIXED_SIZE(xSetDashesReq, stuff->nDashes);
     if (stuff->nDashes == 0) {
