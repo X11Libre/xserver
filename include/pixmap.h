@@ -104,7 +104,11 @@ extern _X_EXPORT PixmapPtr GetScratchPixmapHeader(ScreenPtr pScreen,
 
 extern _X_EXPORT void FreeScratchPixmapHeader(PixmapPtr /*pPixmap */ );
 
-/* Refcounted identity for the backing storage currently attached to a Pixmap. */
+/*
+ * Refcounted identity for the backing storage currently attached to a Pixmap.
+ * Get/Create return borrowed references; callers retaining a record beyond
+ * the Pixmap's lifetime must take their own reference.
+ */
 typedef struct _PixmapStorageRec PixmapStorageRec;
 typedef void (*PixmapStoragePrivateDestroyProc)(void *private_data);
 
