@@ -1126,7 +1126,7 @@ bool IrisSurfaceEpochBeginRead(IrisSurfaceEpochPtr epoch) {
 
     state = PixmapStorageGetPrivate(epoch->storage);
     if (!state || state->active_epoch != epoch ||
-        PixmapStorageGet(epoch->pixmap) != epoch->storage ||
+        !IrisSurfaceEpochIsCurrent(epoch->surface, epoch) ||
         state->read_refs == UINT_MAX || epoch->read_refs == UINT_MAX ||
         !IrisSurfaceEpochRef(epoch)) {
         return false;
@@ -1168,8 +1168,16 @@ void IrisSurfaceEpochEndRead(IrisSurfaceEpochPtr epoch) {
 
 bool IrisSurfaceEpochIsCurrent(IrisSurfacePtr surface, IrisSurfaceEpochPtr epoch) {
     return surface && epoch && epoch->surface == surface &&
-        !surface->revoked && !surface->suspended &&
+        !surface->revoked && !surface->suspended && surface->window &&
         surface->current_epoch == epoch && !epoch->retired &&
+        epoch->pixmap &&
+        epoch->pixmap->drawable.width == epoch->width &&
+        epoch->pixmap->drawable.height == epoch->height &&
+        surface->window->drawable.width == epoch->window_width &&
+        surface->window->drawable.height == epoch->window_height &&
+        surface->window->drawable.x == epoch->window_x &&
+        surface->window->drawable.y == epoch->window_y &&
+        surface->window->borderWidth == epoch->border_width &&
         PixmapStorageGet(epoch->pixmap) == epoch->storage;
 }
 
@@ -1202,8 +1210,8 @@ IrisSourceSnapshotPtr IrisSurfaceSnapshotCreate(IrisSurfacePtr surface)
 
     source = epoch->pixmap;
     screen = source->drawable.pScreen;
-    if (!source->drawable.width || !source->drawable.height ||
-        source->drawable.bitsPerPixel > 32 ||
+    if (!epoch->association || !source->drawable.width ||
+        !source->drawable.height || source->drawable.bitsPerPixel > 32 ||
         !IrisScreenHasSurfaceCapability(screen) ||
         !IrisScreenFinishIfInitialized(screen)) {
         goto failure;
@@ -1222,7 +1230,9 @@ IrisSourceSnapshotPtr IrisSurfaceSnapshotCreate(IrisSurfacePtr surface)
         goto failure;
     }
 
-    if (pixmap->drawable.bitsPerPixel != source->drawable.bitsPerPixel ||
+    if (pixmap->drawable.width != epoch->width ||
+        pixmap->drawable.height != epoch->height ||
+        pixmap->drawable.bitsPerPixel != source->drawable.bitsPerPixel ||
         !IrisPixmapAssociate(pixmap, description, format)) {
         goto failure;
     }
@@ -1316,7 +1326,9 @@ failure:
     if (snapshot) {
         IrisSourceSnapshotUnref(snapshot);
     } else {
-        dixDestroyPixmap(pixmap, 0);
+        if (pixmap) {
+            dixDestroyPixmap(pixmap, 0);
+        }
         PixmapStorageUnref(storage);
         IrisImageDescriptionUnref(description);
         IrisPixelFormatUnref(format);
