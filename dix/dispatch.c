@@ -2606,9 +2606,11 @@ ProcAllocColorCells(ClientPtr client)
     ColormapPtr pcmp;
     int rc;
 
-    REQUEST(xAllocColorCellsReq);
+    X_REQUEST_HEAD_STRUCT(xAllocColorCellsReq);
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD16(colors);
+    X_REQUEST_FIELD_CARD16(planes);
 
-    REQUEST_SIZE_MATCH(xAllocColorCellsReq);
     rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
                                  client, DixAddAccess);
     if (rc == Success) {
