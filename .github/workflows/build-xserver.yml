@@ -612,6 +612,10 @@ jobs:
               if: needs.build-sdk-image.outputs.artifact == 'true'
               run: tar -xf sdk-artifact/xserver-sdk.tar -C /opt
 
+            - name: libdrm with omap
+              if: startsWith(matrix.driver, 'video-omap:')
+              run: .github/scripts/ubuntu/install-prereq-drivers.sh
+
             - name: compile driver ${{ matrix.driver }}
               run: .github/scripts/ubuntu/compile-driver-single.sh ${{ matrix.driver }}
 
