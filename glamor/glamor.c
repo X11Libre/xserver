@@ -1199,6 +1199,19 @@ glamor_name_from_pixmap(PixmapPtr pixmap, CARD16 *stride, CARD32 *size)
     return -1;
 }
 
+Bool
+glamor_finish_if_initialized(ScreenPtr screen)
+{
+    glamor_screen_private *glamor_priv = glamor_get_screen_private(screen);
+
+    if (!glamor_priv)
+        return FALSE;
+
+    glamor_make_current(glamor_priv);
+    glFinish();
+    return TRUE;
+}
+
 void
 glamor_finish(ScreenPtr screen)
 {

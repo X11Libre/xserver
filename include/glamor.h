@@ -426,6 +426,11 @@ extern _X_EXPORT void glamor_validate_gc(GCPtr gc, unsigned long changes,
 
 #define HAS_GLAMOR_DESTROY_GC 1
 
+/* Drain the GLAMOR queue if this Screen has an initialized GLAMOR context.
+ * Returns FALSE without touching the Screen when GLAMOR is unavailable.
+ */
+extern _X_EXPORT Bool glamor_finish_if_initialized(ScreenPtr screen);
+
 extern _X_EXPORT void glamor_finish(ScreenPtr screen);
 #define HAS_GLAMOR_TEXT 1
 
