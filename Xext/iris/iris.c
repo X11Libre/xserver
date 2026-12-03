@@ -60,6 +60,9 @@ struct _IrisSurfaceEpochRec {
     unsigned int height;
     unsigned int window_width;
     unsigned int window_height;
+    int16_t window_x;
+    int16_t window_y;
+    uint16_t border_width;
     PixmapStorageRec *storage;
     IrisPixmapAssociationPtr association;
     bool retired;
@@ -281,10 +284,6 @@ static IrisSurfaceEpochPtr iris_surface_epoch_create(IrisSurfacePtr surface, Pix
         return NULL;
     }
 
-    if (!IrisPixmapAssociate(pixmap, surface->description, surface->format)) {
-        return NULL;
-    }
-
     storage = PixmapStorageRef(PixmapStorageCreate(pixmap));
     if (!storage) {
         return NULL;
@@ -292,6 +291,12 @@ static IrisSurfaceEpochPtr iris_surface_epoch_create(IrisSurfacePtr surface, Pix
 
     epoch = calloc(1, sizeof(*epoch));
     if (!epoch) {
+        PixmapStorageUnref(storage);
+        return NULL;
+    }
+
+    if (!IrisPixmapAssociate(pixmap, surface->description, surface->format)) {
+        free(epoch);
         PixmapStorageUnref(storage);
         return NULL;
     }
@@ -311,6 +316,9 @@ static IrisSurfaceEpochPtr iris_surface_epoch_create(IrisSurfacePtr surface, Pix
     epoch->height = pixmap->drawable.height;
     epoch->window_width = surface->window->drawable.width;
     epoch->window_height = surface->window->drawable.height;
+    epoch->window_x = surface->window->drawable.x;
+    epoch->window_y = surface->window->drawable.y;
+    epoch->border_width = surface->window->borderWidth;
     pixmap->refcnt++;
     epoch->storage = storage;
     return epoch;
@@ -331,7 +339,10 @@ static bool iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap) {
         old_epoch->width == pixmap->drawable.width &&
         old_epoch->height == pixmap->drawable.height &&
         old_epoch->window_width == surface->window->drawable.width &&
-        old_epoch->window_height == surface->window->drawable.height) {
+        old_epoch->window_height == surface->window->drawable.height &&
+        old_epoch->window_x == surface->window->drawable.x &&
+        old_epoch->window_y == surface->window->drawable.y &&
+        old_epoch->border_width == surface->window->borderWidth) {
         return true;
     }
 
