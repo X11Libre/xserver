@@ -2533,6 +2533,286 @@ xaverius_registry_permanent_role_no_loader_lease(void)
     
 }
 
+/* Regression: permanent role void finalizer must refuse while admission is OPEN. */
+static void
+xaverius_registry_permanent_void_finalize_refuses_open_admission(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusDeviceIdentity id = { 0 };
+    struct XaveriusDeviceBackendOps ops;
+    XaveriusDeviceBackendRegistration reg;
+    XaveriusPhysicalDevice *dev = NULL;
+    uint64_t dev_gen = 0, bind_gen = 0;
+    XaveriusRegistryResult res;
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    memset(&desc, 0, sizeof(desc));
+    desc.struct_size = sizeof(desc);
+    desc.abi_version = XAVERIUS_MODULE_ROLE_DESCRIPTOR_ABI_VERSION;
+    desc.owner_key = "permanent-open-adm";
+    desc.module_lease = NULL;
+    desc.retain_module_role = counting_retain;
+    desc.release_module_role = counting_release;
+    desc.quiesce_module_role = counting_quiesce;
+
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleLease(role) == NULL);
+
+    id.bus = 203;
+    id.device = 1;
+    memset(id.driver_uuid, 0xaa, sizeof(id.driver_uuid));
+    setup_min_ops(&ops, true);
+    snapshot_result_mode = XAVERIUS_BACKEND_SUCCESS;
+    setup_min_reg(&reg, &id, &ops, role);
+    assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev, &dev_gen,
+                                             &bind_gen) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(dev != NULL);
+
+    /* Do NOT close admission, do NOT quiesce */
+    /* Void finalizer must refuse - admission is OPEN */
+    XaveriusModuleRoleFinalize(role);
+    assert(role->quiesce_state == XAVERIUS_MODULE_QUIESCE_ACTIVE);
+    assert(role->caller_refcount == 2);  /* Create reference + binding reference */
+
+    /* Clean up: release Create reference, then finalize properly */
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusRegistryBeginShutdown() == true);
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen,
+         role->role_generation, dev->binding->binding_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    XaveriusPhysicalDeviceRelease(dev);
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
+
+    XaveriusRegistryFini();
+}
+
+/* Regression: permanent role void finalizer must refuse before successful quiescence. */
+static void
+xaverius_registry_permanent_void_finalize_refuses_unquiesced(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusDeviceIdentity id = { 0 };
+    struct XaveriusDeviceBackendOps ops;
+    XaveriusDeviceBackendRegistration reg;
+    XaveriusPhysicalDevice *dev = NULL;
+    uint64_t dev_gen = 0, bind_gen = 0;
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    memset(&desc, 0, sizeof(desc));
+    desc.struct_size = sizeof(desc);
+    desc.abi_version = XAVERIUS_MODULE_ROLE_DESCRIPTOR_ABI_VERSION;
+    desc.owner_key = "permanent-unquiesced";
+    desc.module_lease = NULL;
+    desc.retain_module_role = counting_retain;
+    desc.release_module_role = counting_release;
+    desc.quiesce_module_role = counting_quiesce;
+
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleLease(role) == NULL);
+
+    id.bus = 204;
+    id.device = 1;
+    memset(id.driver_uuid, 0xbb, sizeof(id.driver_uuid));
+    setup_min_ops(&ops, true);
+    snapshot_result_mode = XAVERIUS_BACKEND_SUCCESS;
+    setup_min_reg(&reg, &id, &ops, role);
+    assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev, &dev_gen,
+                                             &bind_gen) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(dev != NULL);
+
+    /* Close admission but do NOT quiesce */
+    XaveriusModuleRoleAdmissionClose(role);
+
+    /* Void finalizer must refuse - quiesce_state != SUCCESS */
+    XaveriusModuleRoleFinalize(role);
+    assert(role->quiesce_state == XAVERIUS_MODULE_QUIESCE_ACTIVE);
+
+    /* Clean up */
+    XaveriusRegistryBeginShutdown();
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen,
+         role->role_generation, dev->binding->binding_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    XaveriusPhysicalDeviceRelease(dev);
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    XaveriusRegistryFinalizeModuleRoleShutdown(role);
+
+    XaveriusRegistryFini();
+}
+
+/* Regression: permanent role void finalizer must refuse when caller_refcount > 0. */
+static void
+xaverius_registry_permanent_void_finalize_refuses_caller_refs(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusDeviceIdentity id = { 0 };
+    struct XaveriusDeviceBackendOps ops;
+    XaveriusDeviceBackendRegistration reg;
+    XaveriusPhysicalDevice *dev = NULL;
+    uint64_t dev_gen = 0, bind_gen = 0;
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    memset(&desc, 0, sizeof(desc));
+    desc.struct_size = sizeof(desc);
+    desc.abi_version = XAVERIUS_MODULE_ROLE_DESCRIPTOR_ABI_VERSION;
+    desc.owner_key = "permanent-caller-refs";
+    desc.module_lease = NULL;
+    desc.retain_module_role = counting_retain;
+    desc.release_module_role = counting_release;
+    desc.quiesce_module_role = counting_quiesce;
+
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleLease(role) == NULL);
+
+    id.bus = 205;
+    id.device = 1;
+    memset(id.driver_uuid, 0xcc, sizeof(id.driver_uuid));
+    setup_min_ops(&ops, true);
+    snapshot_result_mode = XAVERIUS_BACKEND_SUCCESS;
+    setup_min_reg(&reg, &id, &ops, role);
+    assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev, &dev_gen,
+                                             &bind_gen) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(dev != NULL);
+
+    /* Hold caller reference (binding exists) */
+    /* Do NOT close admission, do NOT remove binding */
+
+    /* Void finalizer must refuse - caller_refcount > 0 (binding holds ref) */
+    XaveriusModuleRoleFinalize(role);
+    assert(role->quiesce_state == XAVERIUS_MODULE_QUIESCE_ACTIVE);
+
+    /* Clean up */
+    XaveriusRegistryBeginShutdown();
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen,
+         role->role_generation, dev->binding->binding_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    XaveriusPhysicalDeviceRelease(dev);
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    XaveriusRegistryFinalizeModuleRoleShutdown(role);
+
+    XaveriusRegistryFini();
+}
+
+/* Regression: permanent role void finalizer must refuse when exec_ref > 0. */
+static void
+xaverius_registry_permanent_void_finalize_refuses_exec_ref(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusDeviceIdentity id = { 0 };
+    struct XaveriusDeviceBackendOps ops;
+    XaveriusDeviceBackendRegistration reg;
+    XaveriusPhysicalDevice *dev = NULL;
+    uint64_t dev_gen = 0, bind_gen = 0;
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    memset(&desc, 0, sizeof(desc));
+    desc.struct_size = sizeof(desc);
+    desc.abi_version = XAVERIUS_MODULE_ROLE_DESCRIPTOR_ABI_VERSION;
+    desc.owner_key = "permanent-exec-ref";
+    desc.module_lease = NULL;
+    desc.retain_module_role = counting_retain;
+    desc.release_module_role = counting_release;
+    desc.quiesce_module_role = counting_quiesce;
+
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleLease(role) == NULL);
+
+    id.bus = 206;
+    id.device = 1;
+    memset(id.driver_uuid, 0xdd, sizeof(id.driver_uuid));
+    setup_min_ops(&ops, true);
+    snapshot_result_mode = XAVERIUS_BACKEND_SUCCESS;
+    setup_min_reg(&reg, &id, &ops, role);
+    assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev, &dev_gen,
+                                             &bind_gen) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(dev != NULL);
+
+    /* Acquire exec ref */
+    assert(XaveriusModuleRoleAcquireExecRef(role) == true);
+    assert(role->exec_ref == 1);
+
+    /* Void finalizer must refuse - exec_ref > 0 */
+    XaveriusModuleRoleFinalize(role);
+    assert(role->quiesce_state == XAVERIUS_MODULE_QUIESCE_ACTIVE);
+    assert(role->exec_ref == 1);
+
+    /* Clean up */
+    XaveriusModuleRoleReleaseExecRef(role);
+    XaveriusRegistryBeginShutdown();
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen,
+         role->role_generation, dev->binding->binding_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    XaveriusPhysicalDeviceRelease(dev);
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    XaveriusRegistryFinalizeModuleRoleShutdown(role);
+
+    XaveriusRegistryFini();
+}
+
+/* Regression: permanent role void finalizer must succeed after proper shutdown sequence. */
+static void
+xaverius_registry_permanent_void_finalize_succeeds_after_proper_shutdown(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusDeviceIdentity id = { 0 };
+    struct XaveriusDeviceBackendOps ops;
+    XaveriusDeviceBackendRegistration reg;
+    XaveriusPhysicalDevice *dev = NULL;
+    uint64_t dev_gen = 0, bind_gen = 0;
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    memset(&desc, 0, sizeof(desc));
+    desc.struct_size = sizeof(desc);
+    desc.abi_version = XAVERIUS_MODULE_ROLE_DESCRIPTOR_ABI_VERSION;
+    desc.owner_key = "permanent-shutdown-ok";
+    desc.module_lease = NULL;
+    desc.retain_module_role = counting_retain;
+    desc.release_module_role = counting_release;
+    desc.quiesce_module_role = counting_quiesce;
+
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleLease(role) == NULL);
+
+    id.bus = 207;
+    id.device = 1;
+    memset(id.driver_uuid, 0xee, sizeof(id.driver_uuid));
+    setup_min_ops(&ops, true);
+    snapshot_result_mode = XAVERIUS_BACKEND_SUCCESS;
+    setup_min_reg(&reg, &id, &ops, role);
+    assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev, &dev_gen,
+                                             &bind_gen) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(dev != NULL);
+
+    /* Proper shutdown sequence */
+    assert(XaveriusRegistryBeginShutdown() == true);
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(XaveriusRegistryRemoveDeviceBackendBinding(NULL, dev, dev_gen,
+         role->role_generation, dev->binding->binding_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    XaveriusPhysicalDeviceRelease(dev);
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+
+    /* Now void finalizer should succeed */
+    XaveriusModuleRoleFinalize(role);
+    /* role is now freed - do not dereference */
+
+    XaveriusRegistryFini();
+}
+
 
 static void
 xaverius_registry_ordered_exact_once_release(void)
@@ -3252,6 +3532,12 @@ xaverius_registry_test(void)
         xaverius_registry_owner_release_after_all_roles,
         xaverius_registry_failed_role_creation_no_lease,
         xaverius_registry_permanent_role_no_loader_lease,
+        /* Permanent role void-finalizer negative regression tests */
+        xaverius_registry_permanent_void_finalize_refuses_open_admission,
+        xaverius_registry_permanent_void_finalize_refuses_unquiesced,
+        xaverius_registry_permanent_void_finalize_refuses_caller_refs,
+        xaverius_registry_permanent_void_finalize_refuses_exec_ref,
+        xaverius_registry_permanent_void_finalize_succeeds_after_proper_shutdown,
         xaverius_registry_ordered_exact_once_release,
         /* Normative ModuleLease API contract tests */
         xaverius_registry_lease_refcount_overflow,
