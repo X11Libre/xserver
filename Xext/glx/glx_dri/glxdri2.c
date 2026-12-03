@@ -259,8 +259,9 @@ __glXDRIcontextMakeCurrent(__GLXcontext * baseContext)
 
     if (pixmap_draw) {
         ret = IrisPixmapCanExposeWritable((PixmapPtr) draw->base.pDraw);
-        if (ret != Success)
+        if (ret != Success) {
             return ret;
+        }
 
         /*
          * bindContext() may hand the FrontLeft buffer to the renderer before

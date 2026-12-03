@@ -192,17 +192,20 @@ static int
 send_buffers_reply(ClientPtr client, DrawablePtr pDrawable,
                    DRI2BufferPtr * buffers, int count, int width, int height)
 {
-    if (buffers == NULL)
+    if (buffers == NULL) {
         return BadAlloc;
+    }
 
     if (pDrawable->type == DRAWABLE_PIXMAP) {
         for (int i = 0; i < count; i++) {
-            if (buffers[i]->attachment != DRI2BufferFrontLeft)
+            if (buffers[i]->attachment != DRI2BufferFrontLeft) {
                 continue;
+            }
 
             int rc = IrisPixmapCanExposeWritable((PixmapPtr) pDrawable);
-            if (rc != Success)
+            if (rc != Success) {
                 return rc;
+            }
 
             rc = IrisPixmapMarkExposed((PixmapPtr) pDrawable);
             if (rc != Success)
