@@ -31,6 +31,7 @@
 #include "Xext/randr/randrstr_priv.h"
 
 #include "dri3_priv.h"
+#include "Xext/iris/iris_priv.h"
 #include "Xext/sync/syncsrv.h"
 #include <xace.h>
 #include <protocol-versions.h>
@@ -226,6 +227,10 @@ proc_dri3_buffer_from_pixmap(ClientPtr client)
         return rc;
     }
 
+    rc = IrisPixmapCanExposeWritable(pixmap);
+    if (rc != Success)
+        return rc;
+
     xDRI3BufferFromPixmapReply reply = {
         .nfd = 1,
         .width = pixmap->drawable.width,
@@ -242,6 +247,9 @@ proc_dri3_buffer_from_pixmap(ClientPtr client)
         close(fd);
         return BadAlloc;
     }
+
+    if (IrisPixmapMarkExposed(pixmap) != Success)
+        LogMessage(X_ERROR, "[DRI3] writable pixmap export raced IRIS admission\\n");
 
     X_REPLY_FIELD_CARD32(size);
     X_REPLY_FIELD_CARD16(width);
@@ -465,6 +473,10 @@ proc_dri3_buffers_from_pixmap(ClientPtr client)
         return rc;
     }
 
+    rc = IrisPixmapCanExposeWritable(pixmap);
+    if (rc != Success)
+        return rc;
+
     uint32_t strides[4], offsets[4];
     uint64_t modifier;
     int fds[4];
@@ -478,6 +490,8 @@ proc_dri3_buffers_from_pixmap(ClientPtr client)
                 close(fds[i]);
             return BadAlloc;
         }
+        if (i == 0 && IrisPixmapMarkExposed(pixmap) != Success)
+            LogMessage(X_ERROR, "[DRI3] multi-plane writable export raced IRIS admission\\n");
     }
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };

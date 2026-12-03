@@ -252,8 +252,25 @@ __glXDRIcontextMakeCurrent(__GLXcontext * baseContext)
     __GLXDRIdrawable *read = (__GLXDRIdrawable *) baseContext->readPriv;
     __GLXDRIscreen *screen = (__GLXDRIscreen *) context->base.pGlxScreen;
 
-    return (*screen->core->bindContext) (context->driContext,
-                                         draw->driDrawable, read->driDrawable);
+    bool pixmap_draw = draw && draw->base.pDraw &&
+        draw->base.pDraw->type == DRAWABLE_PIXMAP;
+    int ret;
+
+    if (pixmap_draw) {
+        ret = IrisPixmapCanExposeWritable((PixmapPtr) draw->base.pDraw);
+        if (ret != Success)
+            return ret;
+    }
+
+    ret = (*screen->core->bindContext) (context->driContext,
+                                        draw->driDrawable, read->driDrawable);
+    if (ret == Success && pixmap_draw) {
+        ret = IrisPixmapMarkExposed((PixmapPtr) draw->base.pDraw);
+        if (ret != Success)
+            (*screen->core->unbindContext) (context->driContext);
+    }
+
+    return ret;
 }
 
 static int

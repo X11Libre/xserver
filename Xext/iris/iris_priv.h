@@ -18,6 +18,7 @@ typedef struct _IrisImageDescriptionRec *IrisImageDescriptionPtr;
 typedef struct _IrisPixelFormatRec *IrisPixelFormatPtr;
 
 typedef void (*IrisObjectDestroyProc)(void *data);
+typedef bool (*IrisPixelFormatMatchesPixmapProc)(PixmapPtr pixmap, void *data);
 
 bool IrisInit(void);
 
@@ -26,7 +27,7 @@ IrisImageDescriptionPtr IrisImageDescriptionCreate(void *data,
 IrisImageDescriptionPtr IrisImageDescriptionRef(IrisImageDescriptionPtr desc);
 void IrisImageDescriptionUnref(IrisImageDescriptionPtr desc);
 
-IrisPixelFormatPtr IrisPixelFormatCreate(uint32_t depth, uint32_t bits_per_pixel,
+IrisPixelFormatPtr IrisPixelFormatCreate(IrisPixelFormatMatchesPixmapProc matches,
                                          void *data,
                                          IrisObjectDestroyProc destroy);
 IrisPixelFormatPtr IrisPixelFormatRef(IrisPixelFormatPtr format);
@@ -62,9 +63,9 @@ bool IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
                                   IrisSurfaceEpochPtr *epoch_out);
 
 /* Direct-writer admission: check before export, mark only after handoff. */
-bool IrisPixmapCanExposeWritable(PixmapPtr pixmap);
-bool IrisPixmapMarkExposed(PixmapPtr pixmap);
-bool IrisPixmapExposeWritable(PixmapPtr pixmap);
+/* Return Success, BadAccess, or BadAlloc. */
+int IrisPixmapCanExposeWritable(PixmapPtr pixmap);
+int IrisPixmapMarkExposed(PixmapPtr pixmap);
 bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
                          IrisPixelFormatPtr format);
 

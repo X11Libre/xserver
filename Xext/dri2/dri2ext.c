@@ -48,6 +48,7 @@
 #include "pixmapstr.h"
 #include "extnsionst.h"
 #include "dri2_priv.h"
+#include "Xext/iris/iris_priv.h"
 #include "dri2int.h"
 #include "protocol-versions.h"
 #include "dri2_intern.h"
@@ -193,6 +194,22 @@ send_buffers_reply(ClientPtr client, DrawablePtr pDrawable,
 {
     if (buffers == NULL)
         return BadAlloc;
+
+    if (pDrawable->type == DRAWABLE_PIXMAP) {
+        for (int i = 0; i < count; i++) {
+            if (buffers[i]->attachment != DRI2BufferFrontLeft)
+                continue;
+
+            int rc = IrisPixmapCanExposeWritable((PixmapPtr) pDrawable);
+            if (rc != Success)
+                return rc;
+
+            rc = IrisPixmapMarkExposed((PixmapPtr) pDrawable);
+            if (rc != Success)
+                return rc;
+            break;
+        }
+    }
 
     int skip = 0;
     if (pDrawable->type == DRAWABLE_WINDOW) {

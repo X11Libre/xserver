@@ -5,6 +5,8 @@
 
 #include <dix-config.h>
 
+#include <X11/X.h>
+
 #include <assert.h>
 #include <limits.h>
 #include <stdbool.h>
@@ -38,8 +40,7 @@ struct _IrisImageDescriptionRec {
 
 struct _IrisPixelFormatRec {
     unsigned int refcnt;
-    uint32_t depth;
-    uint32_t bits_per_pixel;
+    IrisPixelFormatMatchesPixmapProc matches;
     void *data;
     IrisObjectDestroyProc destroy;
 };
@@ -474,17 +475,18 @@ IrisImageDescriptionUnref(IrisImageDescriptionPtr desc)
 }
 
 IrisPixelFormatPtr
-IrisPixelFormatCreate(uint32_t depth, uint32_t bits_per_pixel,
+IrisPixelFormatCreate(IrisPixelFormatMatchesPixmapProc matches,
                       void *data, IrisObjectDestroyProc destroy)
 {
     IrisPixelFormatPtr format = calloc(1, sizeof(*format));
 
-    if (!format)
+    if (!format || !matches) {
+        free(format);
         return NULL;
+    }
 
     format->refcnt = 1;
-    format->depth = depth;
-    format->bits_per_pixel = bits_per_pixel;
+    format->matches = matches;
     format->data = data;
     format->destroy = destroy;
     return format;
@@ -526,9 +528,8 @@ IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
     IrisPixmapStorageStatePtr state;
     IrisPixmapAssociationPtr association;
 
-    if (!pixmap || !desc || !format ||
-        format->depth != pixmap->drawable.depth ||
-        format->bits_per_pixel != pixmap->drawable.bitsPerPixel)
+    if (!pixmap || !desc || !format || !format->matches ||
+        !format->matches(pixmap, format->data))
         return false;
 
     state = iris_storage_state(pixmap, true);
@@ -552,33 +553,39 @@ IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
     return true;
 }
 
-bool
+int
 IrisPixmapCanExposeWritable(PixmapPtr pixmap)
 {
     IrisPixmapStorageStatePtr state = iris_storage_state(pixmap, true);
 
-    return state && !state->active_epoch && state->read_refs == 0;
+    if (!state)
+        return BadAlloc;
+    if (state->active_epoch || state->read_refs != 0)
+        return BadAccess;
+
+    return Success;
 }
 
-bool
+int
 IrisPixmapMarkExposed(PixmapPtr pixmap)
 {
     IrisPixmapStorageStatePtr state = iris_storage_state(pixmap, true);
+    IrisSurfacePtr surface = NULL;
 
-    if (!state || state->active_epoch || state->read_refs != 0)
-        return false;
+    if (!state)
+        return BadAlloc;
+
+    if (state->active_epoch)
+        surface = state->active_epoch->surface;
 
     state->exposed = true;
-    return true;
-}
+    if (surface || state->read_refs != 0) {
+        if (surface)
+            IrisSurfaceSuspend(surface);
+        return BadAccess;
+    }
 
-bool
-IrisPixmapExposeWritable(PixmapPtr pixmap)
-{
-    if (!IrisPixmapCanExposeWritable(pixmap))
-        return false;
-
-    return IrisPixmapMarkExposed(pixmap);
+    return Success;
 }
 
 IrisContextPtr
