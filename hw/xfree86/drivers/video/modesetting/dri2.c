@@ -524,7 +524,6 @@ update_front(DrawablePtr draw, DRI2BufferPtr front)
     CARD32 size;
     CARD16 pitch;
     int name;
-
     PixmapStorageRec *storage;
     PixmapStorageRec *old_storage;
 

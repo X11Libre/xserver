@@ -280,6 +280,13 @@ extern _X_EXPORT int DRI2CreateDrawable2(ClientPtr client,
                                          void *priv,
                                          XID *dri2_id_out);
 
+/*
+ * Invalidate DRI2 buffers for every drawable sharing the backing Pixmap.
+ * Backing-storage or Surface-epoch transitions must do this before admitting
+ * writes against the replacement storage.
+ */
+extern _X_EXPORT void DRI2InvalidateDrawableAll(DrawablePtr pDraw);
+
 extern _X_EXPORT DRI2BufferPtr *DRI2GetBuffers(DrawablePtr pDraw,
                                                int *width,
                                                int *height,

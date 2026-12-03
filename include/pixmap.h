@@ -113,6 +113,7 @@ typedef struct _PixmapStorageRec PixmapStorageRec;
 typedef void (*PixmapStoragePrivateDestroyProc)(void *private_data);
 
 extern _X_EXPORT Bool PixmapStorageInit(void);
+/* Get/Create return borrowed refs; Ref may return NULL on refcount overflow. */
 extern _X_EXPORT PixmapStorageRec *PixmapStorageGet(PixmapPtr pixmap);
 extern _X_EXPORT PixmapStorageRec *PixmapStorageCreate(PixmapPtr pixmap);
 extern _X_EXPORT PixmapStorageRec *PixmapStorageRef(PixmapStorageRec *storage);
@@ -121,6 +122,7 @@ extern _X_EXPORT Bool PixmapStorageReplace(PixmapPtr pixmap);
 extern _X_EXPORT Bool PixmapStorageShare(PixmapPtr source, PixmapPtr target);
 extern _X_EXPORT void PixmapStorageExchange(PixmapPtr a, PixmapPtr b);
 extern _X_EXPORT void *PixmapStorageGetPrivate(PixmapStorageRec *storage);
+/* SetPrivate transfers ownership of private_data to the storage record. */
 extern _X_EXPORT Bool PixmapStorageSetPrivate(PixmapStorageRec *storage,
                                                void *private_data,
                                                PixmapStoragePrivateDestroyProc destroy);
