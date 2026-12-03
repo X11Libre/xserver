@@ -250,12 +250,15 @@ static bool iris_storage_can_protect(IrisPixmapStorageStatePtr state,
         return false;
     }
 
-    if (state->active_epoch && state->active_epoch->surface != surface) {
+    /*
+     * A retired epoch may still have consumers reading the same physical
+     * storage. Do not admit a replacement epoch until every such read ends.
+     */
+    if (state->read_refs != 0) {
         return false;
     }
 
-    if (state->read_refs && (!state->active_epoch ||
-                             state->active_epoch->surface != surface)) {
+    if (state->active_epoch && state->active_epoch->surface != surface) {
         return false;
     }
 
@@ -764,6 +767,14 @@ bool IrisPixmapBackingWillExchange(PixmapPtr pixmap) {
 
     if (!state->active_epoch && state->read_refs == 0) {
         return true;
+    }
+
+    /*
+     * Queue drain completes server-side work, not an external consumer's
+     * release. The backing cannot be exchanged while a read lease is held.
+     */
+    if (state->read_refs != 0) {
+        return false;
     }
 
     if (!IrisScreenFinishIfInitialized(pixmap->drawable.pScreen)) {
