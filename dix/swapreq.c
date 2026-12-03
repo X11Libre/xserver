@@ -518,20 +518,6 @@ SwapColorItem(xColorItem * pItem)
 }
 
 int _X_COLD
-SProcStoreColors(ClientPtr client)
-{
-    xColorItem *pItem;
-
-    REQUEST(xStoreColorsReq);
-    REQUEST_AT_LEAST_SIZE(xStoreColorsReq);
-    swapl(&stuff->cmap);
-    pItem = (xColorItem *) &stuff[1];
-    for (long count = ((client->req_len << 2) - sizeof(xStoreColorsReq)) / sizeof(xColorItem); --count >= 0;)
-        SwapColorItem(pItem++);
-    return ((*ProcVector[X_StoreColors]) (client));
-}
-
-int _X_COLD
 SProcStoreNamedColor(ClientPtr client)
 {
     REQUEST(xStoreNamedColorReq);

@@ -421,7 +421,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     SProcAllocColorCells,
     SProcAllocColorPlanes,
     SProcFreeColors,
-    SProcStoreColors,
+    ProcStoreColors,
     SProcStoreNamedColor,               /* 90 */
     ProcQueryColors,
     ProcLookupColor,
