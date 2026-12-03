@@ -561,9 +561,9 @@ do_get_buffers(DrawablePtr pDraw, int *width, int *height,
 
     bool surface_drawable = IrisSurfaceForDrawable(pDraw) != NULL;
     bool precreated_front = false;
-    bool need_real_front = FALSE;
-    bool need_fake_front = FALSE;
-    bool has_front_left = FALSE;
+    bool need_real_front = false;
+    bool need_fake_front = false;
+    bool has_front_left = false;
     int front_format = 0;
     int buffers_changed = 0;
     int i;
@@ -577,21 +577,32 @@ do_get_buffers(DrawablePtr pDraw, int *width, int *height,
     if (surface_drawable) {
         const unsigned stride = has_format ? 2 : 1;
 
+        unsigned pre_scan_bitset = 0;
+
         for (i = 0; i < count; i++) {
             const unsigned attachment = attachments[i * stride];
             const unsigned format = has_format ? attachments[i * stride + 1] : 0;
 
+            if (attachment > DRI2BufferHiz) {
+                continue;
+            }
+
+            if (pre_scan_bitset & (1u << attachment)) {
+                continue;
+            }
+            pre_scan_bitset |= 1u << attachment;
+
             if (attachment == DRI2BufferBackLeft) {
-                need_real_front = TRUE;
-                if (!has_front_left)
-                    front_format = format;
+                need_real_front = true;
+                front_format = format;
             }
 
             if (attachment == DRI2BufferFrontLeft) {
-                has_front_left = TRUE;
+                has_front_left = true;
                 front_format = format;
-                if (pDraw->type == DRAWABLE_WINDOW)
-                    need_fake_front = TRUE;
+                if (pDraw->type == DRAWABLE_WINDOW) {
+                    need_fake_front = true;
+                }
             }
         }
 
@@ -616,25 +627,30 @@ do_get_buffers(DrawablePtr pDraw, int *width, int *height,
             const unsigned attachment = *(attachment_ptr++);
             const unsigned format = (has_format) ? *(attachment_ptr++) : 0;
 
-            if (attachment > DRI2BufferHiz)
+            if (attachment > DRI2BufferHiz) {
                 goto err_out;
+            }
 
             if (surface_drawable &&
                 ((pass == 0 && attachment != DRI2BufferFrontLeft) ||
-                 (pass == 1 && attachment == DRI2BufferFrontLeft)))
+                 (pass == 1 && attachment == DRI2BufferFrontLeft))) {
                 continue;
+            }
 
-            if (attachments_bitset & (1u << attachment))
+            if (attachments_bitset & (1u << attachment)) {
                 continue;
+            }
 
             attachments_bitset |= 1u << attachment;
 
             if (allocate_or_reuse_buffer(pDraw, ds, pPriv, attachment,
-                                         format, dimensions_match, &buffers[i]))
+                                         format, dimensions_match, &buffers[i])) {
                 buffers_changed = 1;
+            }
 
-            if (buffers[i] == NULL)
+            if (buffers[i] == NULL) {
                 goto err_out;
+            }
 
             /* In certain cases the (fake) front buffer is always needed, so return
              * it even if the client failed to request it.
@@ -656,8 +672,9 @@ do_get_buffers(DrawablePtr pDraw, int *width, int *height,
         }
     }
 
-    if (precreated_front)
+    if (precreated_front) {
         i = count + 1;
+    }
 
     if (need_real_front &&
         !(attachments_bitset & (1u << DRI2BufferFrontLeft))) {
@@ -724,8 +741,9 @@ do_get_buffers(DrawablePtr pDraw, int *width, int *height,
             }
         }
 
-        if (precreated_front && buffers[count] != NULL)
+        if (precreated_front && buffers[count] != NULL) {
             destroy_buffer(pDraw, buffers[count], 0);
+        }
 
         free(buffers);
         buffers = NULL;
