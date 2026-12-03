@@ -266,12 +266,12 @@ proc_present_select_input (ClientPtr client)
 static int
 proc_present_query_capabilities (ClientPtr client)
 {
-    REQUEST(xPresentQueryCapabilitiesReq);
+    X_REQUEST_HEAD_STRUCT(xPresentQueryCapabilitiesReq);
+    X_REQUEST_FIELD_CARD32(target);
     WindowPtr   window;
     RRCrtcPtr   crtc = NULL;
     int         r;
 
-    REQUEST_SIZE_MATCH(xPresentQueryCapabilitiesReq);
     r = dixLookupWindow(&window, stuff->target, client, DixGetAttrAccess);
     switch (r) {
     case Success:
@@ -389,19 +389,6 @@ sproc_present_notify_msc(ClientPtr client)
     return proc_present_notify_msc(client);
 }
 
-static int _X_COLD
-sproc_present_query_capabilities (ClientPtr client)
-{
-    REQUEST(xPresentQueryCapabilitiesReq);
-    REQUEST_SIZE_MATCH(xPresentQueryCapabilitiesReq);
-    swapl(&stuff->target);
-    return proc_present_query_capabilities(client);
-}
-
-
-#ifdef DRI3
-#endif /* DRI3 */
-
 int _X_COLD
 sproc_present_dispatch(ClientPtr client)
 {
@@ -417,7 +404,7 @@ sproc_present_dispatch(ClientPtr client)
         case X_PresentSelectInput:
             return proc_present_select_input(client);
         case X_PresentQueryCapabilities:
-            return sproc_present_query_capabilities(client);
+            return proc_present_query_capabilities(client);
 #ifdef DRI3
         case X_PresentPixmapSynced:
             return proc_present_pixmap_synced(client);
