@@ -58,6 +58,9 @@
 #include "compositeext_priv.h"
 #include "compositeext_intern.h"
 #include "Xext/iris/iris_priv.h"
+#ifdef DRI2
+#include "include/dri2.h"
+#endif
 
 typedef struct _compPixmapVisit {
     WindowPtr pWindow;
@@ -94,6 +97,10 @@ compSetPixmapVisitWindow(WindowPtr pWindow, void *data)
         return WT_DONTWALKCHILDREN;
     PixmapPtr oldPixmap = (*pScreen->GetWindowPixmap) (pWindow);
 
+#ifdef DRI2
+    if (oldPixmap != pVisit->pPixmap)
+        DRI2InvalidateDrawableBuffersAll(&pWindow->drawable);
+#endif
     (*pScreen->SetWindowPixmap) (pWindow, pVisit->pPixmap);
     if (oldPixmap != pVisit->pPixmap)
         IrisWindowBackingChanged(pWindow, oldPixmap, pVisit->pPixmap);

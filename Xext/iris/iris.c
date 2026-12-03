@@ -56,6 +56,8 @@ struct _IrisSurfaceEpochRec {
     IrisSurfacePtr surface;
     uint64_t number;
     PixmapPtr pixmap;
+    unsigned int width;
+    unsigned int height;
     PixmapStorageRec *storage;
     IrisPixmapAssociationPtr association;
     bool retired;
@@ -295,6 +297,8 @@ iris_surface_epoch_create(IrisSurfacePtr surface, PixmapPtr pixmap)
     epoch->surface = surface;
     epoch->number = ++surface->next_epoch;
     epoch->pixmap = pixmap;
+    epoch->width = pixmap->drawable.width;
+    epoch->height = pixmap->drawable.height;
     pixmap->refcnt++;
     epoch->storage = storage;
     return epoch;
@@ -312,8 +316,9 @@ iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap)
 
     old_epoch = surface->current_epoch;
     if (old_epoch && old_epoch->pixmap == pixmap &&
-        old_epoch->pixmap->drawable.width == pixmap->drawable.width &&
-        old_epoch->pixmap->drawable.height == pixmap->drawable.height)
+        old_epoch->storage == PixmapStorageGet(pixmap) &&
+        old_epoch->width == pixmap->drawable.width &&
+        old_epoch->height == pixmap->drawable.height)
         return true;
 
     epoch = iris_surface_epoch_create(surface, pixmap);
@@ -779,6 +784,7 @@ IrisSurfaceEpochBeginRead(IrisSurfaceEpochPtr epoch)
 
     state = PixmapStorageGetPrivate(epoch->storage);
     if (!state || state->active_epoch != epoch ||
+        PixmapStorageGet(epoch->pixmap) != epoch->storage ||
         state->read_refs == UINT_MAX || !IrisSurfaceEpochRef(epoch))
         return false;
 
@@ -805,7 +811,8 @@ bool
 IrisSurfaceEpochIsCurrent(IrisSurfacePtr surface, IrisSurfaceEpochPtr epoch)
 {
     return surface && epoch && !surface->revoked && !surface->suspended &&
-        surface->current_epoch == epoch && !epoch->retired;
+        surface->current_epoch == epoch && !epoch->retired &&
+        PixmapStorageGet(epoch->pixmap) == epoch->storage;
 }
 
 uint64_t
