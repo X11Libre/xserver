@@ -19,7 +19,7 @@ jobs:
             LIBGL_ALWAYS_SOFTWARE: 1
             GALLIUM_DRIVER: llvmpipe
             PIGLIT_PLATFORM: x11_egl
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         steps:
             - name: Check out repository code
               uses: actions/checkout@v4
@@ -59,7 +59,7 @@ jobs:
             LIBGL_ALWAYS_SOFTWARE: 1
             GALLIUM_DRIVER: llvmpipe
             PIGLIT_PLATFORM: x11_egl
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         steps:
             - name: Check out repository code
               uses: actions/checkout@v6
@@ -95,7 +95,7 @@ jobs:
     drivers-prepare-ubuntu:
         env:
             MESON_ARGS: -Dprefix=/home/runner/x11 -Dxorg-sdk=true -Dxorg=false -Dxephyr=false -Dwerror=false -Dxcsecurity=false -Dxorg=true -Dxvfb=false -Dxnest=false -Dxfbdev=false
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         steps:
             - name: Check out repository code
               uses: actions/checkout@v6
@@ -124,7 +124,7 @@ jobs:
     drivers-build-ubuntu:
         needs:
             - drivers-prepare-ubuntu
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         strategy:
             fail-fast: false
             matrix:
@@ -208,7 +208,7 @@ jobs:
               run: .github/scripts/ubuntu/compile-driver-single.sh ${{ matrix.driver }}
 
     xserver-build-mingw32-ubuntu:
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         env:
             MESON_ARGS: -Dprefix=/home/runner/x11 --cross-file=.github/scripts/mingw32/cross-i686-w64-mingw32.txt -Dwerror=true -Dglx=false -Dlisten_tcp=true -Dxvmc=true -Dxv=true -Dxvfb=true -Dxnest=true -Dxephyr=true -Dxfbdev=false
         steps:
@@ -301,7 +301,7 @@ jobs:
               run:  .github/scripts/manpages-check
 
     xserver-build-freebsd:
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         env:
             MYTOKEN : ${{ secrets.MYTOKEN }}
             MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=false
@@ -351,7 +351,7 @@ jobs:
                   run:     ./.github/scripts/freebsd/run-xserver-build.sh
 
     xserver-build-dragonflybsd:
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         env:
             MESON_ARGS: -Dwerror=true -Dxephyr=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=false
         steps:
@@ -399,7 +399,7 @@ jobs:
                   run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
 
     xserver-build-netbsd:
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         env:
             MESON_ARGS: -Dwerror=true -Dxephyr=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=false
             LDFLAGS: "-Wl,--no-fatal-warnings"
@@ -447,7 +447,7 @@ jobs:
                   run:     ./.github/scripts/netbsd/run-xserver-build.sh
 
     xserver-build-alpine:
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         container:
             image: alpine:latest
         env:
@@ -520,7 +520,7 @@ jobs:
                   bash ./.github/scripts/Cygwin/build.sh
 
     xserver-build-arch:
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         steps:
           - uses: actions/checkout@v6
             with: # needed for `git describe` to work
@@ -543,10 +543,10 @@ jobs:
     check-sign-off:
         name: Check Signed-Off-By
         if: github.event_name == 'pull_request'
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         env:
             FORCE_COLOR: 1
-            runs-on: ubuntu-24.04
+            runs-on: ubuntu-26.04
         steps:
           - uses: live627/check-pr-signoff-action@v1
             with:
@@ -554,7 +554,7 @@ jobs:
 
     release:
         name: Release pushed tag
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-26.04
         if: ${{ startsWith(github.ref, 'refs/tags/xlibre-xserver-') }}
         needs:
             - xserver-build-alpine
