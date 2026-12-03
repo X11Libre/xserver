@@ -226,16 +226,6 @@ SProcSetInputFocus(ClientPtr client)
 }
 
 int _X_COLD
-SProcOpenFont(ClientPtr client)
-{
-    REQUEST(xOpenFontReq);
-    REQUEST_AT_LEAST_SIZE(xOpenFontReq);
-    swapl(&stuff->fid);
-    swaps(&stuff->nbytes);
-    return ((*ProcVector[X_OpenFont]) (client));
-}
-
-int _X_COLD
 SProcListFonts(ClientPtr client)
 {
     REQUEST(xListFontsReq);
