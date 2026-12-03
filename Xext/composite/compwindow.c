@@ -98,12 +98,14 @@ compSetPixmapVisitWindow(WindowPtr pWindow, void *data)
     PixmapPtr oldPixmap = (*pScreen->GetWindowPixmap) (pWindow);
 
 #ifdef DRI2
-    if (oldPixmap != pVisit->pPixmap)
+    if (oldPixmap != pVisit->pPixmap) {
         DRI2InvalidateDrawableBuffersAll(&pWindow->drawable);
+    }
 #endif
     (*pScreen->SetWindowPixmap) (pWindow, pVisit->pPixmap);
-    if (oldPixmap != pVisit->pPixmap)
+    if (oldPixmap != pVisit->pPixmap) {
         IrisWindowBackingChanged(pWindow, oldPixmap, pVisit->pPixmap);
+    }
     /*
      * Recompute winSize and borderSize.  This is duplicate effort
      * when resizing pixmaps, but necessary when changing redirection.

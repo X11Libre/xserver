@@ -760,14 +760,14 @@ static inline PixmapPtr GetDrawablePixmap(DrawablePtr drawable)
 static int
 DRI2InvalidateWalk(WindowPtr pWin, void *data)
 {
-    if (pWin->drawable.pScreen->GetWindowPixmap(pWin) != data)
+    if (pWin->drawable.pScreen->GetWindowPixmap(pWin) != data) {
         return WT_DONTWALKCHILDREN;
+    }
     DRI2InvalidateDrawable(&pWin->drawable);
     return WT_WALKCHILDREN;
 }
 
-void
-DRI2InvalidateDrawableAll(DrawablePtr pDraw)
+void DRI2InvalidateDrawableAll(DrawablePtr pDraw)
 {
     if (pDraw->type == DRAWABLE_WINDOW) {
         WindowPtr pWin = (WindowPtr) pDraw;
@@ -790,21 +790,22 @@ DRI2InvalidateDrawableAll(DrawablePtr pDraw)
     else
         DRI2InvalidateDrawable(pDraw);
 }
-static void
-DRI2InvalidateDrawableBuffers(DrawablePtr pDraw)
+static void DRI2InvalidateDrawableBuffers(DrawablePtr pDraw)
 {
     DRI2DrawablePtr pPriv = DRI2GetDrawable(pDraw);
 
-    if (!pPriv)
+    if (!pPriv) {
         return;
+    }
 
     pPriv->needInvalidate = TRUE;
     DRI2InvalidateDrawable(pDraw);
 
     if (pPriv->buffers) {
         for (int i = 0; i < pPriv->bufferCount; i++) {
-            if (pPriv->buffers[i])
+            if (pPriv->buffers[i]) {
                 destroy_buffer(pDraw, pPriv->buffers[i], pPriv->prime_id);
+            }
         }
         free(pPriv->buffers);
     }
@@ -815,8 +816,7 @@ DRI2InvalidateDrawableBuffers(DrawablePtr pDraw)
     pPriv->height = pDraw->height;
 }
 
-static int
-DRI2InvalidateBuffersWalk(WindowPtr pWin, void *data)
+static int DRI2InvalidateBuffersWalk(WindowPtr pWin, void *data)
 {
     if (pWin->drawable.pScreen->GetWindowPixmap(pWin) != data)
         return WT_DONTWALKCHILDREN;
@@ -825,8 +825,7 @@ DRI2InvalidateBuffersWalk(WindowPtr pWin, void *data)
     return WT_WALKCHILDREN;
 }
 
-void
-DRI2InvalidateDrawableBuffersAll(DrawablePtr pDraw)
+void DRI2InvalidateDrawableBuffersAll(DrawablePtr pDraw)
 {
     if (pDraw->type == DRAWABLE_WINDOW) {
         WindowPtr pWin = (WindowPtr) pDraw;
@@ -839,8 +838,9 @@ DRI2InvalidateDrawableBuffersAll(DrawablePtr pDraw)
         TraverseTree(pWin, DRI2InvalidateBuffersWalk, pPixmap);
         DRI2InvalidateDrawableBuffers(&pPixmap->drawable);
     }
-    else
+    else {
         DRI2InvalidateDrawableBuffers(pDraw);
+    }
 }
 
 
