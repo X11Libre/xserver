@@ -17,9 +17,23 @@ typedef struct _IrisSurfaceEpochRec *IrisSurfaceEpochPtr;
 typedef struct _IrisImageDescriptionRec *IrisImageDescriptionPtr;
 typedef struct _IrisPixelFormatRec *IrisPixelFormatPtr;
 
+/** Destroy opaque data owned by an IRIS object. */
 typedef void (*IrisObjectDestroyProc)(void *data);
+
+/**
+ * Validate that a Pixmap's actual storage layout matches a PixelFormat.
+ *
+ * The callback must validate the complete format contract; depth and bpp
+ * alone are not sufficient to establish color-component semantics.
+ */
 typedef bool (*IrisPixelFormatMatchesPixmapProc)(PixmapPtr pixmap, void *data);
 
+/**
+ * Capabilities required before a backend may admit an IRIS Surface.
+ *
+ * IRIS_SURFACE_CAP_REQUIRED is conjunctive: a backend must not set the full
+ * mask until all listed properties are implemented and end-to-end tested.
+ */
 enum IrisSurfaceCapability {
     IRIS_SURFACE_CAP_QUEUE_DRAIN = 1u << 0,
     IRIS_SURFACE_CAP_SOURCE_WRITE_COVERAGE = 1u << 1,
@@ -39,73 +53,325 @@ enum IrisSurfaceCapability {
      IRIS_SURFACE_CAP_PRODUCER_COMPLETION | \
      IRIS_SURFACE_CAP_CONSUMER_RELEASE | IRIS_SURFACE_CAP_PHYSICAL_LIFETIME)
 
+/**
+ * Initialize private IRIS state and register Window lifecycle hooks.
+ *
+ * @return true on success.
+ */
 bool IrisInit(void);
 
+/**
+ * Register the backend's synchronous queue-drain callback for a Screen.
+ *
+ * @param screen Screen whose GLAMOR queue is drained.
+ * @param finish Callback returning true only when the queue was drained.
+ * @return true if the callback was registered.
+ */
 _X_EXPORT bool IrisScreenRegisterQueueDrain(ScreenPtr screen,
-                                  bool (*finish)(ScreenPtr));
+                                            bool (*finish)(ScreenPtr));
+
+/**
+ * Unregister the queue-drain callback before the backend tears down.
+ *
+ * @param screen Screen being closed.
+ */
 _X_EXPORT void IrisScreenUnregisterQueueDrain(ScreenPtr screen);
+
+/**
+ * Drain a registered Screen queue if its GLAMOR state is initialized.
+ *
+ * @param screen Screen to drain.
+ * @return true if a registered callback successfully drained it.
+ */
 _X_EXPORT bool IrisScreenFinishIfInitialized(ScreenPtr screen);
+
+/**
+ * Set the backend's audited Surface capabilities.
+ *
+ * The full required mask must only be set after source-write coverage,
+ * ordering, writer exclusion, FP16 transforms, producer completion, consumer
+ * release, and physical-storage lifetime are all implemented and tested.
+ *
+ * @param screen Screen whose capabilities are updated.
+ * @param capabilities Capability bitmask.
+ * @return true if the Screen is registered and the mask is valid.
+ */
 _X_EXPORT bool IrisScreenSetSurfaceCapabilities(ScreenPtr screen,
-                                                uint32_t capabilities);
+                                                 uint32_t capabilities);
+
+/**
+ * Return the currently registered capability mask for a Screen.
+ *
+ * @param screen Screen to query.
+ * @return Capability bitmask, or zero when no backend is registered.
+ */
 _X_EXPORT uint32_t IrisScreenSurfaceCapabilities(ScreenPtr screen);
+
+/**
+ * Check whether every required Surface capability is present.
+ *
+ * @param screen Screen to query.
+ * @return true only when the complete required mask is set.
+ */
 _X_EXPORT bool IrisScreenHasSurfaceCapability(ScreenPtr screen);
 
+/**
+ * Create an immutable ImageDescription object.
+ *
+ * Ownership of @p data transfers to the returned object. The data must remain
+ * immutable until @p destroy is called when the final reference is released.
+ *
+ * @param data Opaque immutable description data.
+ * @param destroy Optional destructor for @p data.
+ * @return New object with one owned reference, or NULL on allocation failure.
+ */
 IrisImageDescriptionPtr IrisImageDescriptionCreate(void *data,
                                                     IrisObjectDestroyProc destroy);
+
+/** @brief Retain an ImageDescription; returns NULL on refcount overflow. */
 _X_EXPORT IrisImageDescriptionPtr IrisImageDescriptionRef(IrisImageDescriptionPtr desc);
+
+/** @brief Release an owned ImageDescription reference. */
 _X_EXPORT void IrisImageDescriptionUnref(IrisImageDescriptionPtr desc);
 
+/**
+ * Create an immutable PixelFormat with an explicit Pixmap-layout validator.
+ *
+ * Ownership of @p data transfers to the returned object. The matcher must
+ * validate the complete physical/logical format contract and must not infer
+ * channel layout from depth or bpp alone.
+ *
+ * @param matches Required callback validating a Pixmap against @p data.
+ * @param data Opaque immutable PixelFormat data.
+ * @param destroy Optional destructor for @p data.
+ * @return New object with one owned reference, or NULL on failure.
+ */
 IrisPixelFormatPtr IrisPixelFormatCreate(IrisPixelFormatMatchesPixmapProc matches,
                                          void *data,
                                          IrisObjectDestroyProc destroy);
+
+/** @brief Retain a PixelFormat; returns NULL on refcount overflow. */
 _X_EXPORT IrisPixelFormatPtr IrisPixelFormatRef(IrisPixelFormatPtr format);
+
+/** @brief Release an owned PixelFormat reference. */
 _X_EXPORT void IrisPixelFormatUnref(IrisPixelFormatPtr format);
 
+/**
+ * Create the per-client context resource and claim its logical Screen.
+ *
+ * The returned pointer is resource-owned and borrowed by the caller.
+ *
+ * @param owner Client that owns the context.
+ * @param id XID for the context resource.
+ * @param screen Physical or logical Screen associated with the context.
+ * @return Borrowed context pointer, or NULL if the claim/allocation fails.
+ */
 IrisContextPtr IrisContextCreate(ClientPtr owner, XID id, ScreenPtr screen);
+
+/**
+ * Look up a context owned by @p owner.
+ *
+ * @param owner Requesting client.
+ * @param id Context resource XID.
+ * @return Borrowed context pointer, or NULL if not found/accessible.
+ */
 IrisContextPtr IrisContextLookup(ClientPtr owner, XID id);
+
+/**
+ * Destroy a context resource and revoke all its Surface subscriptions.
+ *
+ * @param context Context to destroy.
+ */
 void IrisContextDestroy(IrisContextPtr context);
 
+/**
+ * Subscribe a manually redirected Window to an IRIS Surface.
+ *
+ * Admission requires the complete backend capability mask. The returned
+ * pointer is borrowed; the Window private owns the subscription reference.
+ *
+ * @param context Owning IRIS context.
+ * @param owner Client that owns the manual Composite redirection.
+ * @param window Manually redirected Window.
+ * @param desc Immutable ImageDescription.
+ * @param format Immutable, explicitly validated PixelFormat.
+ * @return Borrowed Surface pointer, or NULL if admission fails.
+ */
 IrisSurfacePtr IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
                                     WindowPtr window,
                                     IrisImageDescriptionPtr desc,
                                     IrisPixelFormatPtr format);
+
+/**
+ * Revoke a Surface subscription and drop the Window-private reference.
+ *
+ * @param surface Surface to unsubscribe.
+ */
 void IrisSurfaceUnsubscribe(IrisSurfacePtr surface);
+
+/**
+ * Suspend a subscription, invalidate DRI2 buffers, and retire its current epoch.
+ *
+ * The subscription remains attached and may be rebound after realization or
+ * backing replacement.
+ *
+ * @param surface Surface to suspend.
+ */
 _X_EXPORT void IrisSurfaceSuspend(IrisSurfacePtr surface);
+
+/** @brief Retain a Surface; returns NULL on refcount overflow. */
 _X_EXPORT IrisSurfacePtr IrisSurfaceRef(IrisSurfacePtr surface);
+
+/** @brief Release an owned Surface reference. */
 _X_EXPORT void IrisSurfaceUnref(IrisSurfacePtr surface);
+
+/**
+ * Return the Surface subscribed to a Window.
+ *
+ * @param drawable Drawable to inspect.
+ * @return Borrowed Surface pointer, or NULL for non-Window/unsubscribed.
+ */
 _X_EXPORT IrisSurfacePtr IrisSurfaceForDrawable(DrawablePtr drawable);
 
+/** @brief Retain an epoch; returns NULL on refcount overflow. */
 _X_EXPORT IrisSurfaceEpochPtr IrisSurfaceEpochRef(IrisSurfaceEpochPtr epoch);
+
+/** @brief Release an owned epoch reference. */
 _X_EXPORT void IrisSurfaceEpochUnref(IrisSurfaceEpochPtr epoch);
+
+/**
+ * Begin an asynchronous read of the current epoch.
+ *
+ * This increments both the outstanding-read count and the epoch reference.
+ * Every successful call must be paired with IrisSurfaceEpochEndRead().
+ *
+ * @param epoch Epoch to read.
+ * @return true if the read was admitted.
+ */
 _X_EXPORT bool IrisSurfaceEpochBeginRead(IrisSurfaceEpochPtr epoch);
+
+/**
+ * Complete a read previously admitted by IrisSurfaceEpochBeginRead().
+ *
+ * @param epoch Epoch whose read has completed.
+ */
 _X_EXPORT void IrisSurfaceEpochEndRead(IrisSurfaceEpochPtr epoch);
+
+/**
+ * Check that an epoch is still current and attached to its original backing.
+ *
+ * @param surface Surface incarnation.
+ * @param epoch Captured epoch.
+ * @return true only if both Surface and storage identity still match.
+ */
 _X_EXPORT bool IrisSurfaceEpochIsCurrent(IrisSurfacePtr surface,
-                               IrisSurfaceEpochPtr epoch);
+                                         IrisSurfaceEpochPtr epoch);
+
+/** @brief Return the monotonically increasing epoch number, or zero for NULL. */
 uint64_t IrisSurfaceEpochNumber(IrisSurfaceEpochPtr epoch);
+
+/**
+ * Return the epoch's borrowed ImageDescription reference.
+ *
+ * @param epoch Epoch to inspect.
+ * @return Borrowed ImageDescription, or NULL.
+ */
 IrisImageDescriptionPtr IrisSurfaceEpochImageDescription(IrisSurfaceEpochPtr epoch);
+
+/**
+ * Return the epoch's borrowed PixelFormat reference.
+ *
+ * @param epoch Epoch to inspect.
+ * @return Borrowed PixelFormat, or NULL.
+ */
 IrisPixelFormatPtr IrisSurfaceEpochPixelFormat(IrisSurfaceEpochPtr epoch);
 
-/* DRI2 buffers retain both the Surface incarnation and its captured epoch. */
+/**
+ * Capture Surface and epoch references in a DRI2 buffer private.
+ *
+ * On success, non-NULL output pointers contain owned references that the
+ * caller must release with IrisSurfaceUnref() and IrisSurfaceEpochUnref().
+ *
+ * @param drawable DRI2 drawable.
+ * @param pixmap physical Pixmap backing the DRI2 buffer.
+ * @param surface_out receives an owned Surface reference or NULL.
+ * @param epoch_out receives an owned epoch reference or NULL.
+ * @return true on success; false if format association/admission fails.
+ */
 _X_EXPORT bool IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
-                                  IrisSurfacePtr *surface_out,
-                                  IrisSurfaceEpochPtr *epoch_out);
+                                            IrisSurfacePtr *surface_out,
+                                            IrisSurfaceEpochPtr *epoch_out);
 
-/* Direct-writer admission: check before export, mark only after handoff. */
-/* Return Success, BadAccess, or BadAlloc. */
+/**
+ * Check whether a Pixmap may be handed to an independent writable client.
+ *
+ * @param pixmap Pixmap to check.
+ * @return Success, BadAccess, or BadAlloc.
+ */
 int IrisPixmapCanExposeWritable(PixmapPtr pixmap);
+
+/**
+ * Record that a writable client path has been admitted/handed off.
+ *
+ * Exposure is sticky for the physical storage identity. GLX calls this before
+ * driver MakeCurrent; FD export paths call it after successful handoff.
+ *
+ * @param pixmap Pixmap whose storage is exposed.
+ * @return Success, BadAccess, or BadAlloc.
+ */
 int IrisPixmapMarkExposed(PixmapPtr pixmap);
+
+/**
+ * Drain protected backing reads before GLAMOR replaces its physical storage.
+ *
+ * @param pixmap Pixmap whose backing is about to be exchanged.
+ * @return true if exchange is safe to proceed.
+ */
 _X_EXPORT bool IrisPixmapBackingWillExchange(PixmapPtr pixmap);
+
+/**
+ * Notify IRIS after GLAMOR exchanged the Pixmap's physical backing.
+ *
+ * @param pixmap Pixmap now holding the replacement backing.
+ * @param old_backing temporary Pixmap now holding the previous backing.
+ */
 _X_EXPORT void IrisPixmapBackingExchanged(PixmapPtr pixmap,
                                           PixmapPtr old_backing);
+
+/**
+ * Associate immutable ImageDescription and PixelFormat metadata with storage.
+ *
+ * The association is validated against the actual Pixmap layout and cannot
+ * be replaced while an epoch is active.
+ *
+ * @param pixmap Pixmap whose backing is associated.
+ * @param desc ImageDescription to retain.
+ * @param format PixelFormat to retain.
+ * @return true if the association was installed or already matched.
+ */
 bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
                          IrisPixelFormatPtr format);
 
-/* Composite lifecycle hooks; called from Composite's internal wrappers. */
+/**
+ * Composite hook after a Window's backing Pixmap changes.
+ *
+ * @param window Window whose backing changed.
+ * @param old_pixmap previous backing Pixmap.
+ * @param new_pixmap replacement backing Pixmap.
+ */
 void IrisWindowBackingChanged(WindowPtr window, PixmapPtr old_pixmap,
                               PixmapPtr new_pixmap);
+
+/** @brief Re-evaluate the Surface epoch after Window geometry changes. */
 void IrisWindowGeometryChanged(WindowPtr window);
+
+/** @brief Suspend the Surface before a Window becomes unrealized. */
 void IrisWindowUnrealizing(WindowPtr window);
+
+/** @brief Rebind a suspended Surface after a Window becomes realized. */
 void IrisWindowRealized(WindowPtr window);
+
+/** @brief Revoke a Surface when its manual Composite redirect is lost. */
 void IrisWindowManualRedirectLost(WindowPtr window);
 
 #endif /* _XLIBRE_XSERVER_IRIS_PRIV_H */
