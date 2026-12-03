@@ -49,7 +49,6 @@ jobs:
                     ${{ env.X11_BUILD_DIR }}/xts
                     ${{ env.X11_BUILD_DIR }}/piglit
                 key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/install-prereq.sh') }}
-                restore-keys: ${{ runner.name }}-x11-deps-
 
             - name: generic prereq
               run:  .github/scripts/install-prereq.sh
@@ -109,7 +108,6 @@ jobs:
                     ${{ env.X11_BUILD_DIR }}/xts
                     ${{ env.X11_BUILD_DIR }}/piglit
                 key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/install-prereq.sh') }}
-                restore-keys: ${{ runner.name }}-x11-deps-
 
             - name: generic prereq
               run:  .github/scripts/install-prereq.sh
@@ -123,6 +121,9 @@ jobs:
                 sudo meson install --no-rebuild -C "$MESON_BUILDDIR"
                 sudo mkdir -p /usr/local/lib/$MACHINE/xorg/modules # /home/runner/x11/lib/xorg/modules
                 sudo chown -R runner /usr/local/lib/$MACHINE/xorg/modules # /home/runner/x11/lib/xorg/modules
+
+            - name: libdrm with omap
+              run: .github/scripts/install-prereq-drivers.sh
 
             - name: compile drivers
               run: .github/scripts/compile-drivers.sh
