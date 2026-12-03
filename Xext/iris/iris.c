@@ -1430,8 +1430,8 @@ bool IrisSourceSnapshotIsCurrent(IrisSourceSnapshotPtr snapshot)
     }
 
     surface = snapshot->surface;
-    return surface && surface->snapshot_inflight && !surface->revoked &&
-        !surface->suspended && surface->current_epoch &&
+    return surface && surface->snapshot_inflight &&
+        IrisSurfaceEpochIsCurrent(surface, surface->current_epoch) &&
         surface->current_epoch->number == snapshot->epoch_number &&
         surface->dirty_serial == snapshot->source_revision;
 }
