@@ -142,6 +142,29 @@ if get_option('xvfb')
                 suite: 'xephyr-glamor' + testsuite,
             )
         endforeach
+        # GLAMOR setup must also work when the host X server has no GLX.
+        # The nested simple-xinit starts Xephyr on an Xvfb with GLX disabled,
+        # then connects a trivial client to ensure Xephyr became available.
+        test('Xephyr without host GLX',
+            simple_xinit,
+            args: [
+                simple_xinit.full_path(),
+                'xdpyinfo',
+                '----',
+                xephyr_server.full_path(),
+                '-glamor',
+                '-schedMax', '2000',
+                '-screen', '640x480x24',
+                '--',
+                xvfb_server.full_path(),
+                '-extension', 'GLX',
+                '-screen', 'scrn', '1280x1024x24',
+            ],
+            env: piglit_env,
+            suite: 'xephyr-glamor',
+            timeout: 60,
+        )
+
         test_parameters = [
                 [rendercheck_tests, '', piglit_env, '', false],
                 [rendercheck_tests_gles2_success, '_gles2', gles20_env, '-gles2', false],
