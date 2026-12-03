@@ -139,21 +139,21 @@ ref_smul_ovf(int64_t a, int64_t b, int64_t min, int64_t max)
         for (i = 0; i < n; i++) {                                             \
             for (j = 0; j < n; j++) {                                         \
                 type_ a = vals[i], b = vals[j], out;                          \
-                Bool ovf;                                                     \
+                Bool ok;                                                      \
                                                                               \
-                ovf = prefix_##_add(&out, a, b);                              \
-                assert(ovf == ref_uadd_ovf(a, b, (uint64_t) (max_)));         \
-                if (!ovf)                                                     \
+                ok = prefix_##_add(&out, a, b);                               \
+                assert(ok != ref_uadd_ovf(a, b, (uint64_t) (max_)));          \
+                if (ok)                                                       \
                     assert(out == (type_) ((uint64_t) a + b));                \
                                                                               \
-                ovf = prefix_##_subtract(&out, a, b);                         \
-                assert(ovf == ref_usub_ovf(a, b, (uint64_t) (max_)));         \
-                if (!ovf)                                                     \
+                ok = prefix_##_subtract(&out, a, b);                          \
+                assert(ok != ref_usub_ovf(a, b, (uint64_t) (max_)));          \
+                if (ok)                                                       \
                     assert(out == (type_) ((uint64_t) a - b));                \
                                                                               \
-                ovf = prefix_##_multiply(&out, a, b);                         \
-                assert(ovf == ref_umul_ovf(a, b, (uint64_t) (max_)));         \
-                if (!ovf)                                                     \
+                ok = prefix_##_multiply(&out, a, b);                          \
+                assert(ok != ref_umul_ovf(a, b, (uint64_t) (max_)));          \
+                if (ok)                                                       \
                     assert(out == (type_) ((uint64_t) a * b));                \
             }                                                                 \
         }                                                                     \
@@ -186,24 +186,24 @@ ref_smul_ovf(int64_t a, int64_t b, int64_t min, int64_t max)
         for (i = 0; i < n; i++) {                                             \
             for (j = 0; j < n; j++) {                                         \
                 type_ a = vals[i], b = vals[j], out;                          \
-                Bool ovf;                                                     \
+                Bool ok;                                                      \
                                                                               \
-                ovf = prefix_##_add(&out, a, b);                              \
-                assert(ovf == ref_sadd_ovf(a, b, (int64_t) (min_),            \
-                                           (int64_t) (max_)));                \
-                if (!ovf)                                                     \
+                ok = prefix_##_add(&out, a, b);                               \
+                assert(ok != ref_sadd_ovf(a, b, (int64_t) (min_),             \
+                                          (int64_t) (max_)));                 \
+                if (ok)                                                       \
                     assert(out == (type_) ((int64_t) a + b));                 \
                                                                               \
-                ovf = prefix_##_subtract(&out, a, b);                         \
-                assert(ovf == ref_ssub_ovf(a, b, (int64_t) (min_),            \
-                                           (int64_t) (max_)));                \
-                if (!ovf)                                                     \
+                ok = prefix_##_subtract(&out, a, b);                          \
+                assert(ok != ref_ssub_ovf(a, b, (int64_t) (min_),             \
+                                          (int64_t) (max_)));                 \
+                if (ok)                                                       \
                     assert(out == (type_) ((int64_t) a - b));                 \
                                                                               \
-                ovf = prefix_##_multiply(&out, a, b);                         \
-                assert(ovf == ref_smul_ovf(a, b, (int64_t) (min_),            \
-                                           (int64_t) (max_)));                \
-                if (!ovf)                                                     \
+                ok = prefix_##_multiply(&out, a, b);                          \
+                assert(ok != ref_smul_ovf(a, b, (int64_t) (min_),             \
+                                          (int64_t) (max_)));                 \
+                if (ok)                                                       \
                     assert(out == (type_) ((int64_t) a * b));                 \
             }                                                                 \
         }                                                                     \
@@ -386,23 +386,23 @@ checked_arithmetic_wrapped_test(void)
     INT8 i8;
 
     /* on overflow *out is set to the wrapped value */
-    assert(checked_CARD8_add(&c8, 250, 10) == TRUE);
+    assert(checked_CARD8_add(&c8, 250, 10) == FALSE);
     assert(c8 == 4);
-    assert(checked_CARD8_subtract(&c8, 3, 10) == TRUE);
+    assert(checked_CARD8_subtract(&c8, 3, 10) == FALSE);
     assert(c8 == 249);
-    assert(checked_CARD8_multiply(&c8, 16, 16) == TRUE);
+    assert(checked_CARD8_multiply(&c8, 16, 16) == FALSE);
     assert(c8 == 0);
-    assert(checked_INT8_add(&i8, 100, 50) == TRUE);
+    assert(checked_INT8_add(&i8, 100, 50) == FALSE);
     assert(i8 == -106);
-    assert(checked_INT8_subtract(&i8, -128, 1) == TRUE);
+    assert(checked_INT8_subtract(&i8, -128, 1) == FALSE);
     assert(i8 == 127);
 
     /* out may alias the operands */
     c8 = 200;
-    assert(checked_CARD8_add(&c8, c8, 100) == TRUE);
+    assert(checked_CARD8_add(&c8, c8, 100) == FALSE);
     assert(c8 == 44);
     i8 = 100;
-    assert(checked_INT8_add(&i8, i8, i8) == TRUE);
+    assert(checked_INT8_add(&i8, i8, i8) == FALSE);
     assert(i8 == -56);
 }
 
@@ -414,21 +414,21 @@ checked_int64_test(void)
     /* the int64_t helpers, including the aliasing pattern
      * used by Xext/sync.c */
     v = 5;
-    assert(checked_int64_add(&v, v, v) == FALSE);
+    assert(checked_int64_add(&v, v, v) == TRUE);
     assert(v == 10);
     v = (int64_t) 1 << 62;
-    assert(checked_int64_add(&v, v, v) == TRUE);
+    assert(checked_int64_add(&v, v, v) == FALSE);
     v = 10;
-    assert(checked_int64_subtract(&v, 3, v) == FALSE);
+    assert(checked_int64_subtract(&v, 3, v) == TRUE);
     assert(v == -7);
     v = INT64_MIN;
-    assert(checked_int64_subtract(&v, v, 1) == TRUE);
+    assert(checked_int64_subtract(&v, v, 1) == FALSE);
     v = INT64_MAX;
-    assert(checked_int64_add(&v, v, 1) == TRUE);
+    assert(checked_int64_add(&v, v, 1) == FALSE);
     v = 6;
-    assert(checked_int64_multiply(&v, v, 7) == FALSE);
+    assert(checked_int64_multiply(&v, v, 7) == TRUE);
     assert(v == 42);
-    assert(checked_int64_multiply(&v, INT64_MAX, 2) == TRUE);
+    assert(checked_int64_multiply(&v, INT64_MAX, 2) == FALSE);
 }
 
 static void
@@ -458,30 +458,30 @@ checked_size_spot_test(void)
 {
     size_t v;
 
-    assert(checked_size_multiply(&v, 50, 4) == FALSE);
+    assert(checked_size_multiply(&v, 50, 4) == TRUE);
     assert(v == 200);
-    assert(checked_size_multiply(&v, SIZE_MAX / 4, 4) == FALSE);
+    assert(checked_size_multiply(&v, SIZE_MAX / 4, 4) == TRUE);
     assert(v == (SIZE_MAX / 4) * 4);
-    assert(checked_size_multiply(&v, SIZE_MAX / 4 + 1, 4) == TRUE);
-    assert(checked_size_multiply(&v, SIZE_MAX, 4) == TRUE);
-    assert(checked_size_multiply(&v, 0, SIZE_MAX) == FALSE);
+    assert(checked_size_multiply(&v, SIZE_MAX / 4 + 1, 4) == FALSE);
+    assert(checked_size_multiply(&v, SIZE_MAX, 4) == FALSE);
+    assert(checked_size_multiply(&v, 0, SIZE_MAX) == TRUE);
     assert(v == 0);
-    assert(checked_size_add(&v, SIZE_MAX, 1) == TRUE);
-    assert(checked_size_subtract(&v, 0, 1) == TRUE);
+    assert(checked_size_add(&v, SIZE_MAX, 1) == FALSE);
+    assert(checked_size_subtract(&v, 0, 1) == FALSE);
 
     /* the same for ssize_t, including the asymmetric corner cases */
     ssize_t s;
 
-    assert(checked_ssize_multiply(&s, 200, 4) == FALSE);
+    assert(checked_ssize_multiply(&s, 200, 4) == TRUE);
     assert(s == 800);
-    assert(checked_ssize_multiply(&s, SSIZE_MAX, 2) == TRUE);
-    assert(checked_ssize_multiply(&s, SSIZE_MIN, -1) == TRUE);
-    assert(checked_ssize_add(&s, SSIZE_MAX, 1) == TRUE);
-    assert(checked_ssize_subtract(&s, SSIZE_MIN, 1) == TRUE);
+    assert(checked_ssize_multiply(&s, SSIZE_MAX, 2) == FALSE);
+    assert(checked_ssize_multiply(&s, SSIZE_MIN, -1) == FALSE);
+    assert(checked_ssize_add(&s, SSIZE_MAX, 1) == FALSE);
+    assert(checked_ssize_subtract(&s, SSIZE_MIN, 1) == FALSE);
 
     /* out may alias the operands */
     v = 10;
-    assert(checked_size_multiply(&v, v, 4) == FALSE);
+    assert(checked_size_multiply(&v, v, 4) == TRUE);
     assert(v == 40);
 }
 

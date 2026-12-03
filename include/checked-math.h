@@ -34,7 +34,9 @@
 /* Checked arithmetic for the protocol data types (CARD8 ... CARD64,
  * INT8 ... INT64) and the standard C integer types.
  *
- * All of these return TRUE if overflow occurred, FALSE otherwise.
+ * All of these return FALSE if overflow occurred, TRUE otherwise,
+ * so callers can be written as
+ *     if (!checked_CARD16_add(&result, a, b)) { ...error handling... }
  * *out* is set to the calculated value (the wrapped value in case of
  * overflow).
  */
@@ -56,38 +58,38 @@
 static inline Bool                                                         \
 prefix##_add(type *out, type a, type b)                                    \
 {                                                                          \
-    return __builtin_add_overflow(a, b, out);                              \
+    return !__builtin_add_overflow(a, b, out);                             \
 }                                                                          \
                                                                            \
 static inline Bool                                                         \
 prefix##_subtract(type *out, type a, type b)                               \
 {                                                                          \
-    return __builtin_sub_overflow(a, b, out);                              \
+    return !__builtin_sub_overflow(a, b, out);                             \
 }                                                                          \
                                                                            \
 static inline Bool                                                         \
 prefix##_multiply(type *out, type a, type b)                               \
 {                                                                          \
-    return __builtin_mul_overflow(a, b, out);                              \
+    return !__builtin_mul_overflow(a, b, out);                             \
 }
 
 #define _X_DEFINE_UNSIGNED_CHECKED_OPS(prefix, type, max)                  \
 static inline Bool                                                         \
 prefix##_add(type *out, type a, type b)                                    \
 {                                                                          \
-    return __builtin_add_overflow(a, b, out);                              \
+    return !__builtin_add_overflow(a, b, out);                             \
 }                                                                          \
                                                                            \
 static inline Bool                                                         \
 prefix##_subtract(type *out, type a, type b)                               \
 {                                                                          \
-    return __builtin_sub_overflow(a, b, out);                              \
+    return !__builtin_sub_overflow(a, b, out);                             \
 }                                                                          \
                                                                            \
 static inline Bool                                                         \
 prefix##_multiply(type *out, type a, type b)                               \
 {                                                                          \
-    return __builtin_mul_overflow(a, b, out);                              \
+    return !__builtin_mul_overflow(a, b, out);                             \
 }
 
 #else /* ! _X_HAS_OVERFLOW_BUILTINS */
@@ -109,7 +111,7 @@ prefix##_add(type *out, type a, type b)                                    \
     Bool overflow = result < (min) || result > (max) ||                    \
                     ((a < 0) == (b < 0) && (a < 0) != (result < 0));       \
     *out = (type) result;                                                  \
-    return overflow;                                                       \
+    return !overflow;                                                      \
 }                                                                          \
                                                                            \
 static inline Bool                                                         \
@@ -119,7 +121,7 @@ prefix##_subtract(type *out, type a, type b)                               \
     Bool overflow = result < (min) || result > (max) ||                    \
                     ((a < 0) != (b < 0) && (a < 0) != (result < 0));       \
     *out = (type) result;                                                  \
-    return overflow;                                                       \
+    return !overflow;                                                      \
 }                                                                          \
                                                                            \
 static inline Bool                                                         \
@@ -129,7 +131,7 @@ prefix##_multiply(type *out, type a, type b)                               \
     Bool overflow = result < (min) || result > (max) ||                    \
                     _x_int64_multiply_overflows(a, b);                     \
     *out = (type) result;                                                  \
-    return overflow;                                                       \
+    return !overflow;                                                      \
 }
 
 /* For the unsigned types the result stays in uint64_t, where both
@@ -143,7 +145,7 @@ prefix##_add(type *out, type a, type b)                                    \
     uint64_t result = (uint64_t) a + (uint64_t) b;                         \
     Bool overflow = result < (uint64_t) a || result > (max);               \
     *out = (type) result;                                                  \
-    return overflow;                                                       \
+    return !overflow;                                                      \
 }                                                                          \
                                                                            \
 static inline Bool                                                         \
@@ -152,7 +154,7 @@ prefix##_subtract(type *out, type a, type b)                               \
     uint64_t result = (uint64_t) a - (uint64_t) b;                         \
     Bool overflow = result > (uint64_t) a || result > (max);               \
     *out = (type) result;                                                  \
-    return overflow;                                                       \
+    return !overflow;                                                      \
 }                                                                          \
                                                                            \
 static inline Bool                                                         \
@@ -162,7 +164,7 @@ prefix##_multiply(type *out, type a, type b)                               \
     Bool overflow = result > (max) ||                                      \
                     _x_uint64_multiply_overflows(a, b);                    \
     *out = (type) result;                                                  \
-    return overflow;                                                       \
+    return !overflow;                                                      \
 }
 
 /* Helpers for the fallback multiply implementations above: check
@@ -236,7 +238,7 @@ static inline type                                                          \
 prefix##_add(type a, type b)                                                \
 {                                                                           \
     type result;                                                            \
-    if (cprefix##_add(&result, a, b))                                       \
+    if (!cprefix##_add(&result, a, b))                                       \
         return (a < 0) ? (min) : (max);                                     \
     return result;                                                          \
 }                                                                           \
@@ -245,7 +247,7 @@ static inline type                                                          \
 prefix##_subtract(type a, type b)                                           \
 {                                                                           \
     type result;                                                            \
-    if (cprefix##_subtract(&result, a, b))                                  \
+    if (!cprefix##_subtract(&result, a, b))                                  \
         return (b > 0) ? (min) : (max);                                     \
     return result;                                                          \
 }                                                                           \
@@ -254,7 +256,7 @@ static inline type                                                          \
 prefix##_multiply(type a, type b)                                           \
 {                                                                           \
     type result;                                                            \
-    if (cprefix##_multiply(&result, a, b))                                  \
+    if (!cprefix##_multiply(&result, a, b))                                  \
         return ((a < 0) != (b < 0)) ? (min) : (max);                        \
     return result;                                                          \
 }
@@ -264,7 +266,7 @@ static inline type                                                          \
 prefix##_add(type a, type b)                                                \
 {                                                                           \
     type result;                                                            \
-    if (cprefix##_add(&result, a, b))                                       \
+    if (!cprefix##_add(&result, a, b))                                       \
         return (max);                                                       \
     return result;                                                          \
 }                                                                           \
@@ -273,7 +275,7 @@ static inline type                                                          \
 prefix##_subtract(type a, type b)                                           \
 {                                                                           \
     type result;                                                            \
-    if (cprefix##_subtract(&result, a, b))                                  \
+    if (!cprefix##_subtract(&result, a, b))                                  \
         return 0;                                                           \
     return result;                                                          \
 }                                                                           \
@@ -282,7 +284,7 @@ static inline type                                                          \
 prefix##_multiply(type a, type b)                                           \
 {                                                                           \
     type result;                                                            \
-    if (cprefix##_multiply(&result, a, b))                                  \
+    if (!cprefix##_multiply(&result, a, b))                                  \
         return (max);                                                       \
     return result;                                                          \
 }
