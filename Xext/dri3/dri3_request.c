@@ -207,6 +207,14 @@ proc_dri3_pixmap_from_buffer(ClientPtr client)
         dixDestroyPixmap(pixmap, 0);
         return rc;
     }
+
+    /* The importing client retains the original writable FD. */
+    rc = IrisPixmapMarkExposed(pixmap);
+    if (rc != Success) {
+        dixDestroyPixmap(pixmap, 0);
+        return rc;
+    }
+
     if (!AddResource(stuff->pixmap, X11_RESTYPE_PIXMAP, (void *) pixmap))
         return BadAlloc;
 
@@ -453,6 +461,14 @@ proc_dri3_pixmap_from_buffers(ClientPtr client)
         dixDestroyPixmap(pixmap, 0);
         return rc;
     }
+
+    /* The importing client retains the original writable FDs. */
+    rc = IrisPixmapMarkExposed(pixmap);
+    if (rc != Success) {
+        dixDestroyPixmap(pixmap, 0);
+        return rc;
+    }
+
     if (!AddResource(stuff->pixmap, X11_RESTYPE_PIXMAP, (void *) pixmap))
         return BadAlloc;
 
