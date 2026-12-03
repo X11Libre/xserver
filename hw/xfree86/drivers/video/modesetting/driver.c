@@ -2423,9 +2423,10 @@ ScreenInit(ScreenPtr pScreen, int argc, char **argv)
 
 #ifdef GLAMOR
     if (ms->drmmode.glamor && ms->glamor.finish_if_initialized &&
-        !IrisScreenRegisterQueueDrain(pScreen, ms->glamor.finish_if_initialized))
+        !IrisScreenRegisterQueueDrain(pScreen, ms->glamor.finish_if_initialized)) {
         xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
                    "Failed to register IRIS GLAMOR queue drain support.\n");
+    }
 #endif
 
     return TRUE;

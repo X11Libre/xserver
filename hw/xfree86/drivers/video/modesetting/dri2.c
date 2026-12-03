@@ -314,8 +314,9 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
     if (surface_copy) {
         if (!src_priv->surface || src_priv->surface != dst_priv->surface ||
             !src_priv->epoch || src_priv->epoch != dst_priv->epoch ||
-            !IrisSurfaceEpochIsCurrent(src_priv->surface, src_priv->epoch))
+            !IrisSurfaceEpochIsCurrent(src_priv->surface, src_priv->epoch)) {
             return;
+        }
 
         surface_prime = drawable->pScreen != screen;
         if (surface_prime &&
@@ -329,8 +330,9 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
     if (destBuffer->attachment == DRI2BufferFrontLeft &&
              drawable->pScreen != screen) {
         dst = DRI2UpdatePrime(drawable, destBuffer);
-        if (!dst)
+        if (!dst) {
             return;
+        }
         if (dst != drawable)
             translate = TRUE;
     }
@@ -384,8 +386,9 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
      * cannot race this copy. The primary queue was drained above before
      * admitting the writer.
      */
-    if (surface_prime && !IrisScreenFinishIfInitialized(screen))
+    if (surface_prime && !IrisScreenFinishIfInitialized(screen)) {
         IrisSurfaceSuspend(src_priv->surface);
+    }
 }
 
 static void
