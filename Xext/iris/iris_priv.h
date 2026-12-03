@@ -18,6 +18,14 @@ typedef struct _IrisImageDescriptionRec *IrisImageDescriptionPtr;
 typedef struct _IrisPixelFormatRec *IrisPixelFormatPtr;
 typedef struct _IrisSourceSnapshotRec *IrisSourceSnapshotPtr;
 
+typedef struct {
+    unsigned int width;
+    unsigned int height;
+    int16_t x;
+    int16_t y;
+    uint16_t border_width;
+} IrisWindowGeometryRec;
+
 /** Destroy opaque data owned by an IRIS object. */
 typedef void (*IrisObjectDestroyProc)(void *data);
 
@@ -333,6 +341,25 @@ uint64_t IrisSourceSnapshotRevision(IrisSourceSnapshotPtr snapshot);
 
 /** @brief Return the Surface epoch captured by this snapshot. */
 uint64_t IrisSourceSnapshotEpoch(IrisSourceSnapshotPtr snapshot);
+
+/**
+ * Complete downstream transformation/publication of a source snapshot.
+ *
+ * The Surface dirty flag is cleared only if this snapshot still represents
+ * the current epoch and latest source revision. Otherwise the newer revision
+ * remains dirty and must be captured separately.
+ *
+ * @param snapshot Snapshot whose downstream work completed.
+ * @return true if this snapshot cleared the current dirty revision.
+ */
+_X_EXPORT bool IrisSourceSnapshotMarkComplete(IrisSourceSnapshotPtr snapshot);
+
+/** @brief Return the Window geometry captured with the source snapshot. */
+void IrisSourceSnapshotWindowGeometry(IrisSourceSnapshotPtr snapshot,
+                                      unsigned int *width,
+                                      unsigned int *height,
+                                      int16_t *x, int16_t *y,
+                                      uint16_t *border_width);
 
 /**
  * Check whether a Pixmap may be handed to an independent writable client.

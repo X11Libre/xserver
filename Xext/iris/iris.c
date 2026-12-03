@@ -88,6 +88,7 @@ struct _IrisSurfaceRec {
     DamagePtr damage;
     uint64_t dirty_serial;
     bool dirty;
+    bool snapshot_inflight;
     IrisImageDescriptionPtr description;
     IrisPixelFormatPtr format;
     uint64_t next_epoch;
@@ -108,12 +109,19 @@ struct _IrisContextRec {
 
 struct _IrisSourceSnapshotRec {
     unsigned int refcnt;
+    IrisSurfacePtr surface;
     PixmapPtr pixmap;
     PixmapStorageRec *storage;
     IrisImageDescriptionPtr description;
     IrisPixelFormatPtr format;
     uint64_t source_revision;
     uint64_t epoch_number;
+    unsigned int window_width;
+    unsigned int window_height;
+    int16_t window_x;
+    int16_t window_y;
+    uint16_t border_width;
+    bool finished;
 };
 
 static DevPrivateKeyRec iris_window_private_key;
@@ -1199,7 +1207,8 @@ IrisSourceSnapshotPtr IrisSurfaceSnapshotCreate(IrisSurfacePtr surface)
     bool read_started = false;
 
     if (!surface || surface->revoked || surface->suspended ||
-        !surface->dirty || !surface->current_epoch) {
+        !surface->dirty || surface->snapshot_inflight ||
+        !surface->current_epoch) {
         return NULL;
     }
 
@@ -1248,12 +1257,23 @@ IrisSourceSnapshotPtr IrisSurfaceSnapshotCreate(IrisSurfacePtr surface)
     }
 
     snapshot->refcnt = 1;
+    snapshot->surface = IrisSurfaceRef(surface);
+    if (!snapshot->surface) {
+        free(snapshot);
+        snapshot = NULL;
+        goto failure;
+    }
     snapshot->pixmap = pixmap;
     snapshot->storage = storage;
     snapshot->description = description;
     snapshot->format = format;
     snapshot->source_revision = source_revision;
     snapshot->epoch_number = epoch->number;
+    snapshot->window_width = epoch->window_width;
+    snapshot->window_height = epoch->window_height;
+    snapshot->window_x = epoch->window_x;
+    snapshot->window_y = epoch->window_y;
+    snapshot->border_width = epoch->border_width;
     pixmap = NULL;
     storage = NULL;
     description = NULL;
@@ -1305,9 +1325,11 @@ IrisSourceSnapshotPtr IrisSurfaceSnapshotCreate(IrisSurfacePtr surface)
     IrisSurfaceEpochEndRead(epoch);
     read_started = false;
 
-    if (surface->dirty_serial == source_revision) {
-        surface->dirty = false;
-    }
+    /*
+     * Keep the dirty revision pending until the downstream transform and
+     * publication complete. The snapshot owns the in-flight slot meanwhile.
+     */
+    surface->snapshot_inflight = true;
 
     IrisSurfaceEpochUnref(epoch);
     return snapshot;
@@ -1362,10 +1384,15 @@ void IrisSourceSnapshotUnref(IrisSourceSnapshotPtr snapshot)
         return;
     }
 
+    if (!snapshot->finished && snapshot->surface) {
+        snapshot->surface->snapshot_inflight = false;
+    }
+
     dixDestroyPixmap(snapshot->pixmap, 0);
     PixmapStorageUnref(snapshot->storage);
     IrisImageDescriptionUnref(snapshot->description);
     IrisPixelFormatUnref(snapshot->format);
+    IrisSurfaceUnref(snapshot->surface);
     free(snapshot);
 }
 
@@ -1392,6 +1419,58 @@ uint64_t IrisSourceSnapshotRevision(IrisSourceSnapshotPtr snapshot)
 uint64_t IrisSourceSnapshotEpoch(IrisSourceSnapshotPtr snapshot)
 {
     return snapshot ? snapshot->epoch_number : 0;
+}
+
+bool IrisSourceSnapshotMarkComplete(IrisSourceSnapshotPtr snapshot)
+{
+    IrisSurfacePtr surface;
+
+    if (!snapshot || snapshot->finished) {
+        return false;
+    }
+
+    snapshot->finished = true;
+    surface = snapshot->surface;
+    if (!surface) {
+        return false;
+    }
+
+    surface->snapshot_inflight = false;
+    if (surface->revoked || surface->suspended || !surface->current_epoch ||
+        surface->current_epoch->number != snapshot->epoch_number ||
+        surface->dirty_serial != snapshot->source_revision) {
+        return false;
+    }
+
+    surface->dirty = false;
+    return true;
+}
+
+void IrisSourceSnapshotWindowGeometry(IrisSourceSnapshotPtr snapshot,
+                                      unsigned int *width,
+                                      unsigned int *height,
+                                      int16_t *x, int16_t *y,
+                                      uint16_t *border_width)
+{
+    if (!snapshot) {
+        return;
+    }
+
+    if (width) {
+        *width = snapshot->window_width;
+    }
+    if (height) {
+        *height = snapshot->window_height;
+    }
+    if (x) {
+        *x = snapshot->window_x;
+    }
+    if (y) {
+        *y = snapshot->window_y;
+    }
+    if (border_width) {
+        *border_width = snapshot->border_width;
+    }
 }
 
 uint64_t IrisSurfaceEpochNumber(IrisSurfaceEpochPtr epoch) {
