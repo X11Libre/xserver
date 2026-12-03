@@ -634,6 +634,58 @@ IrisPixmapCanExposeWritable(PixmapPtr pixmap)
     return Success;
 }
 
+bool
+IrisPixmapBackingWillExchange(PixmapPtr pixmap)
+{
+    IrisPixmapStorageStatePtr state = iris_storage_state(pixmap, false);
+
+    if (!state)
+        return true;
+
+    if (!state->active_epoch && state->read_refs == 0)
+        return true;
+
+    if (!IrisScreenFinishIfInitialized(pixmap->drawable.pScreen))
+        return false;
+
+    if (state->active_epoch) {
+        IrisSurfaceEpochPtr epoch = state->active_epoch;
+        IrisSurfacePtr surface = epoch->surface;
+
+        if (!surface || surface->current_epoch != epoch || surface->revoked)
+            return false;
+
+        iris_surface_invalidate_dri2(surface->window);
+    }
+
+    return true;
+}
+
+void
+IrisPixmapBackingExchanged(PixmapPtr pixmap, PixmapPtr old_backing)
+{
+    IrisPixmapStorageStatePtr old_state = iris_storage_state(old_backing, false);
+    IrisSurfaceEpochPtr old_epoch;
+    IrisSurfacePtr surface;
+
+    if (!old_state)
+        return;
+
+    old_epoch = old_state->active_epoch;
+    if (old_epoch && old_epoch->surface &&
+        old_epoch->surface->current_epoch == old_epoch) {
+        surface = old_epoch->surface;
+        iris_surface_rebind(surface, pixmap);
+        return;
+    }
+
+    if (old_state->association) {
+        IrisPixmapAssociate(pixmap,
+                            old_state->association->description,
+                            old_state->association->format);
+    }
+}
+
 int
 IrisPixmapMarkExposed(PixmapPtr pixmap)
 {

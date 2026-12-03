@@ -71,6 +71,9 @@ _X_EXPORT bool IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixm
 /* Return Success, BadAccess, or BadAlloc. */
 int IrisPixmapCanExposeWritable(PixmapPtr pixmap);
 int IrisPixmapMarkExposed(PixmapPtr pixmap);
+_X_EXPORT bool IrisPixmapBackingWillExchange(PixmapPtr pixmap);
+_X_EXPORT void IrisPixmapBackingExchanged(PixmapPtr pixmap,
+                                          PixmapPtr old_backing);
 bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
                          IrisPixelFormatPtr format);
 

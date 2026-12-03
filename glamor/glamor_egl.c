@@ -834,6 +834,16 @@ glamor_make_pixmap_exportable(PixmapPtr pixmap, Bool modifiers_ok)
                               0, 0, width, height, 0, 0);
     FreeScratchGC(scratch_gc);
 
+    /*
+     * A protected Surface may have queued reads of this backing. Drain the
+     * queue and invalidate its DRI2 buffers before exchanging the physical
+     * storage identities.
+     */
+    if (!IrisPixmapBackingWillExchange(pixmap)) {
+        dixDestroyPixmap(exported, 0);
+        return FALSE;
+    }
+
     /* Now, swap the tex/gbm/EGLImage/etc. of the exported pixmap into
      * the original pixmap struct.
      */
@@ -841,6 +851,7 @@ glamor_make_pixmap_exportable(PixmapPtr pixmap, Bool modifiers_ok)
 
     /* Swap the devKind into the original pixmap, reflecting the bo's stride */
     screen->ModifyPixmapHeader(pixmap, 0, 0, 0, 0, exported->devKind, NULL);
+    IrisPixmapBackingExchanged(pixmap, exported);
 
     dixDestroyPixmap(exported, 0);
 
