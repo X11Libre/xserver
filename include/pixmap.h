@@ -118,11 +118,16 @@ extern _X_EXPORT PixmapStorageRec *PixmapStorageGet(PixmapPtr pixmap);
 extern _X_EXPORT PixmapStorageRec *PixmapStorageCreate(PixmapPtr pixmap);
 extern _X_EXPORT PixmapStorageRec *PixmapStorageRef(PixmapStorageRec *storage);
 extern _X_EXPORT void PixmapStorageUnref(PixmapStorageRec *storage);
+/* Replace the Pixmap's identity; outstanding refs retain the previous record. */
 extern _X_EXPORT Bool PixmapStorageReplace(PixmapPtr pixmap);
 extern _X_EXPORT Bool PixmapStorageShare(PixmapPtr source, PixmapPtr target);
 extern _X_EXPORT void PixmapStorageExchange(PixmapPtr a, PixmapPtr b);
 extern _X_EXPORT void *PixmapStorageGetPrivate(PixmapStorageRec *storage);
-/* SetPrivate transfers ownership of private_data to the storage record. */
+/*
+ * SetPrivate transfers ownership once. The association is immutable for the
+ * lifetime of the storage record; use PixmapStorageReplace() before attaching
+ * a new association so existing references retain the old metadata.
+ */
 extern _X_EXPORT Bool PixmapStorageSetPrivate(PixmapStorageRec *storage,
                                                void *private_data,
                                                PixmapStoragePrivateDestroyProc destroy);
