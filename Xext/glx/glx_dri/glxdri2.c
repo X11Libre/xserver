@@ -44,6 +44,7 @@
 
 #include <xf86.h>
 #include <dri2.h>
+#include "Xext/iris/iris_priv.h"
 
 typedef struct __GLXDRIscreen __GLXDRIscreen;
 typedef struct __GLXDRIcontext __GLXDRIcontext;
