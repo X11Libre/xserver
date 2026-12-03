@@ -2332,10 +2332,11 @@ ProcCreateColormap(ClientPtr client)
     WindowPtr pWin;
     ScreenPtr pScreen;
 
-    REQUEST(xCreateColormapReq);
+    X_REQUEST_HEAD_STRUCT(xCreateColormapReq);
+    X_REQUEST_FIELD_CARD32(mid);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD32(visual);
     int i, result;
-
-    REQUEST_SIZE_MATCH(xCreateColormapReq);
 
     if ((stuff->alloc != AllocNone) && (stuff->alloc != AllocAll)) {
         client->errorValue = stuff->alloc;
