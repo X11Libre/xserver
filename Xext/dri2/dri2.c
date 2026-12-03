@@ -411,6 +411,7 @@ DRI2DrawableGone(void *p, XID id)
     }
 
     if (pPriv->prime_secondary_pixmap) {
+        PixmapUnshareSecondaryPixmap(pPriv->prime_secondary_pixmap);
         dixDestroyPixmap(pPriv->prime_secondary_pixmap->primary_pixmap, 0);
         dixDestroyPixmap(pPriv->prime_secondary_pixmap, 0);
     }
