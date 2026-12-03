@@ -354,14 +354,11 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
     (*gc->funcs->ChangeClip) (gc, CT_REGION, pCopyClip, 0);
     ValidateGC(dst, gc);
 
-    /* It's important that this copy gets submitted before the direct
-     * rendering client submits rendering for the next frame, but we
-     * don't actually need to submit right now.  The client will wait
-     * for the DRI2CopyRegion reply or the swap buffer event before
-     * rendering, and we'll hit the flush callback chain before those
-     * messages are sent.  We submit our batch buffers from the flush
-     * callback chain so we know that will happen before the client
-     * tries to render again.
+    /*
+     * Ordinary DRI2 traffic keeps the existing deferred-submit behavior.
+     * For a protected IRIS Surface, the synchronous queue-drain fallback
+     * below submits and completes the secondary writer before DRI2 core
+     * reports Damage on the primary drawable.
      */
     (void) gc->ops->CopyArea(src, dst, gc,
                       0, 0,
