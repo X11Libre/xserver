@@ -50,6 +50,7 @@
 
 #include <xorg-config.h>
 
+#include "include/list.h"
 #include "xf86Module.h"
 
 typedef struct module_desc {
@@ -61,11 +62,14 @@ typedef struct module_desc {
     ModuleTearDownProc TearDownProc;
     void *TearDownData;         /* returned from SetupProc */
     const XF86ModuleVersionInfo *VersionInfo;
+    struct xorg_list list;      /* link into global module list */
+    uint32_t pin_count;         /* independent pin count preventing unload */
 } ModuleDesc, *ModuleDescPtr;
 
 /* External API for the loader */
 
 void LoaderInit(void);
+void LoaderInitLoadedModules(void);
 void LoaderClose(void);
 
 ModuleDescPtr LoadModule(const char *, void *, const XF86ModReqInfo *, int *);
@@ -86,6 +90,14 @@ void LoaderClosePath(void);
 
 void LoaderUnload(const char *, void *);
 unsigned long LoaderGetModuleVersion(ModuleDescPtr mod);
+
+/* Module pin API - acquire/release independent pin to prevent unload.
+ * A module with pin_count > 0 will not be unloaded by UnloadModule(). */
+Bool ModulePin(ModuleDescPtr mod);
+void ModuleUnpin(ModuleDescPtr mod);
+
+/* Find a module by name - for use during module setup to pin the module. */
+ModuleDescPtr ModuleFindByName(const char *name);
 
 void LoaderResetOptions(void);
 

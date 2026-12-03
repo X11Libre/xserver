@@ -641,7 +641,8 @@ XaveriusModuleLease *XaveriusModuleLeaseCreate(
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wreturn-type"
 XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescriptor *desc,
-                                                 XaveriusModuleRole **out_role)
+                                                 XaveriusModuleRole **out_role,
+                                                 ModuleDescPtr module)
 {
     struct _XaveriusModuleRole *role = calloc(1, sizeof(*role));
     if (role == NULL)
@@ -677,6 +678,7 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
     role->release_module_role = desc->release_module_role;
     role->quiesce_module_role = desc->quiesce_module_role;
     role->module_lease = desc->module_lease;
+    role->module_desc = module;
 
     xorg_list_init(&role->list);
     xorg_list_append(&role->list, &xaverius_module_roles);
@@ -699,6 +701,12 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
             return lease_res;
         }
     }
+
+    /* Module loader pin: pin the module so it cannot be unloaded while
+     * this role exists. The pin is released in XaveriusModuleRoleFinalize()
+     * or XaveriusRegistryFinalizeModuleRoleShutdown(). */
+    if (module != NULL)
+        ModulePin(module);
 
     /* Role-owned shared-resource retain: invoked exactly once after
      * successful creation/registration. Failed creation calls no role hook.
@@ -1006,6 +1014,10 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
     if (r->release_module_role != NULL)
         r->release_module_role(r);
 
+    /* Release loader pin if this role was pinning a module. */
+    if (r->module_desc != NULL)
+        ModuleUnpin(r->module_desc);
+
     if (!xorg_list_is_empty(&r->list)) {
         xorg_list_del(&r->list);
         if (xaverius_module_role_count > 0)
@@ -1100,6 +1112,10 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
             return lease_result;  /* INTERNAL_ERROR */
         }
     }
+
+    /* Release loader pin if this role was pinning a module. */
+    if (r->module_desc != NULL)
+        ModuleUnpin(r->module_desc);
 
     /* Lease released successfully — safe to free role storage. */
     if (!xorg_list_is_empty(&r->list)) {

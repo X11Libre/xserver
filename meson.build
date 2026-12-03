@@ -772,6 +772,27 @@ endif
 
 module_abi_tag = 'xlibre-25'
 
+# Xaverius loader library - provides X server module loading infrastructure
+# Defined at top level so both hw/xfree86/loader and Xext/xaverius can use it
+inc_xaverius = include_directories('include', 'hw/xfree86/loader', 'hw/xfree86/common')
+xorg_inc_xaverius = inc_xaverius
+xorg_c_args_xaverius = []
+xorg_c_args_xaverius += '-DHAVE_XORG_CONFIG_H'
+xorg_c_args_xaverius += '-DXORG_NO_SDKSYMS'
+xorg_c_args_xaverius += ('-DXORG_MODULE_ABI_TAG="'+module_abi_tag+'"')
+
+srcs_xorg_loader = [
+    'hw/xfree86/loader/loader.c',
+    'hw/xfree86/loader/loadmod.c',
+]
+
+xorg_loader = static_library('xorg_loader',
+    srcs_xorg_loader,
+    include_directories: [inc_xaverius],
+    dependencies: [common_dep, dl_dep],
+    c_args: xorg_c_args_xaverius,
+)
+
 # Include must come first, as it sets up dix-config.h
 subdir('include')
 

@@ -307,7 +307,7 @@ xaverius_module_role_ownership(void)
     create_test_lease();
     make_valid_desc(&desc, "owner-a");
     reset_hook_counts();
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(role != NULL);
     assert(test_retain_calls == 1);     /* role-owned shared-resource retain */
     lease = (XaveriusModuleLease *)XaveriusModuleRoleLease(role);
@@ -348,7 +348,7 @@ xaverius_module_role_ownership(void)
     desc.abi_version = XAVERIUS_MODULE_ROLE_DESCRIPTOR_ABI_VERSION + 1;
     reset_hook_counts();
     role = NULL;
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_UNSUPPORTED);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_UNSUPPORTED);
     assert(role == NULL);
     assert(test_retain_calls == 0);
     assert(test_release_calls == 0);
@@ -357,7 +357,7 @@ xaverius_module_role_ownership(void)
     make_valid_desc(&desc, "owner-c");
     desc.retain_module_role = NULL;
     reset_hook_counts();
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
     assert(test_retain_calls == 0);
     assert(test_release_calls == 0);
 }
@@ -401,7 +401,7 @@ xaverius_registry_registration_paths(void)
 
     make_valid_desc(&desc, "reg-owner");
     reset_hook_counts();
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 1;
     memset(id.driver_uuid, 0x44, sizeof(id.driver_uuid));
@@ -454,7 +454,7 @@ xaverius_registry_tombstone_lifecycle(void)
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "tomb-owner");
     reset_hook_counts();
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 7;
     id.function = 1;
@@ -538,7 +538,7 @@ xaverius_registry_publish_dix(void)
     XaveriusPhysicalDeviceType = 0;
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "pub-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 3;
     id.device = 2;
@@ -599,7 +599,7 @@ xaverius_registry_registration_contract(void)
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "contract-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 11;
     id.device = 5;
@@ -630,7 +630,7 @@ xaverius_registry_registration_contract(void)
         XaveriusPhysicalDevice *devc = NULL;
         uint64_t dgc = 0, bgc = 0;
         make_valid_desc(&desc2, "contract-owner-2");
-        assert(XaveriusModuleRoleCreate(&desc2, &role2) == XAVERIUS_REGISTRY_SUCCESS);
+        assert(XaveriusModuleRoleCreate(&desc2, &role2, NULL) == XAVERIUS_REGISTRY_SUCCESS);
         setup_min_ops(&ops2, true);
         setup_min_reg(&reg2, &id, &ops2, role2);
         assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg2, &devc, &dgc, &bgc) == XAVERIUS_REGISTRY_AMBIGUOUS);
@@ -694,7 +694,7 @@ xaverius_registry_observation_edge_cases(void)
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "edge-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id_a.bus = 13;
     id_a.device = 7;
@@ -812,7 +812,7 @@ xaverius_registry_role_validation_errors(void)
     /* Test STALE_GENERATION: role quiesced SUCCESS (stale generation) */
     make_valid_desc(&desc, "stale-owner");
     desc.quiesce_module_role = counting_quiesce; /* returns SUCCESS */
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(role != NULL);
 
     /* Manually quiesce to SUCCESS (simulates stale generation) */
@@ -839,7 +839,7 @@ xaverius_registry_role_validation_errors(void)
     /* Test QUARANTINED: role quiesced FAILURE */
     make_valid_desc(&desc, "quarantine-owner");
     desc.quiesce_module_role = quiesce_failure; /* returns FAILURE */
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(role != NULL);
 
     /* Manually set quiesce state to FAILURE */
@@ -866,7 +866,7 @@ xaverius_registry_role_validation_errors(void)
     /* Test UNAVAILABLE: role quiesced PENDING (temporarily unavailable) */
     make_valid_desc(&desc, "pending-owner");
     desc.quiesce_module_role = quiesce_pending; /* returns PENDING */
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(role != NULL);
 
     /* Manually set quiesce state to PENDING */
@@ -892,7 +892,7 @@ xaverius_registry_role_validation_errors(void)
 
     /* Test SHUTTING_DOWN: admission CLOSED */
     make_valid_desc(&desc, "shutdown-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(role != NULL);
 
     /* Close admission */
@@ -934,7 +934,7 @@ xaverius_registry_sequence_exhaustion(void)
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "exhaust-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 200;
     id.device = 1;
@@ -994,7 +994,7 @@ xaverius_registry_multi_source_removal(void)
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "multi-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 200;
     id.device = 1;
@@ -1079,7 +1079,7 @@ xaverius_module_role_admission_gate(void)
 
     /* Newly created role => AdmissionOpen true. */
     make_valid_desc(&desc, "adm-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(role != NULL);
     assert(XaveriusModuleRoleAdmissionOpen(role) == true);
     assert(role->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN);
@@ -1123,7 +1123,7 @@ xaverius_registry_registration_null_identity(void)
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "null-id-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     setup_min_ops(&ops, true);
     setup_min_reg(&reg, NULL, &ops, role);
@@ -1149,7 +1149,7 @@ xaverius_registry_registration_snapshot_failure(void)
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "snap-fail-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 50;
     id.device = 1;
@@ -1186,7 +1186,7 @@ xaverius_registry_registration_snapshot_bad_data(void)
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "snap-bad-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 51;
     id.device = 2;
@@ -1217,7 +1217,7 @@ xaverius_registry_binding_remove_wrong_generation(void)
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "bind-remove-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 60;
     id.device = 1;
@@ -1276,7 +1276,7 @@ xaverius_registry_observe_null_identity(void)
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "null-id-obs-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 70;
     id.device = 1;
@@ -1318,7 +1318,7 @@ xaverius_registry_confirm_removed_wrong_generation(void)
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "wrong-gen-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 80;
     id.device = 1;
@@ -1381,7 +1381,7 @@ xaverius_registry_re_register_snapshot_failure(void)
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "re-reg-fail-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 90;
     id.device = 1;
@@ -1444,7 +1444,7 @@ xaverius_registry_re_register_snapshot_bad_data(void)
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "re-reg-bad-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 91;
     id.device = 1;
@@ -1511,7 +1511,7 @@ xaverius_registry_preference_new_wins(void)
 
     /* Role 1: non-preferred owner_key */
     make_valid_desc(&desc, "other-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role1) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role1, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 95;
     id.device = 1;
@@ -1528,7 +1528,7 @@ xaverius_registry_preference_new_wins(void)
 
     /* Role 2: preferred owner_key */
     make_valid_desc(&desc, "preferred-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role2) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role2, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     setup_min_reg(&reg, &id, &ops, role2);
 
     /* Second registration with preferred role replaces the binding. */
@@ -1571,7 +1571,7 @@ xaverius_registry_preference_existing_wins(void)
 
     /* Role 1: preferred owner_key, registers first */
     make_valid_desc(&desc, "preferred-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role1) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role1, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 96;
     id.device = 1;
@@ -1587,7 +1587,7 @@ xaverius_registry_preference_existing_wins(void)
 
     /* Role 2: non-preferred owner_key, tries to register same identity */
     make_valid_desc(&desc, "other-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role2) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role2, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     setup_min_reg(&reg, &id, &ops, role2);
 
     /* Non-preferred binding cannot replace preferred: AMBIGUOUS. */
@@ -1628,7 +1628,7 @@ xaverius_registry_preference_ambiguous_no_pref(void)
     /* No preference list configured. */
 
     make_valid_desc(&desc, "role-a");
-    assert(XaveriusModuleRoleCreate(&desc, &role1) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role1, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 97;
     id.device = 1;
@@ -1643,7 +1643,7 @@ xaverius_registry_preference_ambiguous_no_pref(void)
     assert(xaverius_physical_device_count == 1);
 
     make_valid_desc(&desc, "role-b");
-    assert(XaveriusModuleRoleCreate(&desc, &role2) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role2, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     setup_min_reg(&reg, &id, &ops, role2);
 
     /* No preference → multiple eligible bindings → AMBIGUOUS. */
@@ -1679,7 +1679,7 @@ xaverius_registry_admission_closed_prevents_callback(void)
     assert(XaveriusRegistryInit(&create_info) == true);
 
     make_valid_desc(&desc, "adm-open");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(role != NULL);
     assert(XaveriusModuleRoleAdmissionOpen(role) == true);
 
@@ -1743,7 +1743,7 @@ xaverius_registry_dix_lifecycle(void)
     XaveriusPhysicalDeviceType = 0;
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     make_valid_desc(&desc, "dix-life");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 4;
     id.device = 5;
@@ -1810,15 +1810,15 @@ xaverius_registry_fini_quiesce_pending_failure(void)
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=0}) == true);
 
     make_valid_desc(&desc, "role-ok");
-    assert(XaveriusModuleRoleCreate(&desc, &role_ok) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role_ok, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     make_valid_desc(&desc, "role-pend");
     desc.quiesce_module_role = quiesce_pending;
-    assert(XaveriusModuleRoleCreate(&desc, &role_pend) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role_pend, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     make_valid_desc(&desc, "role-fail");
     desc.quiesce_module_role = quiesce_failure;
-    assert(XaveriusModuleRoleCreate(&desc, &role_fail) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role_fail, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 50;
     id.device = 1;
@@ -1940,13 +1940,13 @@ xaverius_registry_quiesce_retry_retirement(void)
     /* Role that first quiesces PENDING, later retries SUCCESS. */
     make_valid_desc(&desc, "role-pend-retry");
     desc.quiesce_module_role = quiesce_pending;
-    assert(XaveriusModuleRoleCreate(&desc, &role_pend) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role_pend, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     role_pend_gen = role_pend->role_generation;
 
     /* Role that permanently quiesces FAILURE (quarantine never cleared). */
     make_valid_desc(&desc, "role-fail-retry");
     desc.quiesce_module_role = quiesce_failure;
-    assert(XaveriusModuleRoleCreate(&desc, &role_fail) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role_fail, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     role_fail_gen = role_fail->role_generation;
 
     id.bus = 80;
@@ -2087,7 +2087,7 @@ xaverius_registry_preference_cannot_replace_published(void)
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=1}) == true);
 
     make_valid_desc(&desc, "other-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role1) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role1, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 60;
     id.device = 1;
@@ -2110,7 +2110,7 @@ xaverius_registry_preference_cannot_replace_published(void)
     assert(rc == Success);
 
     make_valid_desc(&desc, "preferred-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role2) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role2, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     setup_min_reg(&reg, &id, &ops, role2);
 
     assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev2, &dev_gen2,
@@ -2146,7 +2146,7 @@ xaverius_registry_init_reentry(void)
     assert(xaverius_module_role_count == 0);
 
     make_valid_desc(&desc, "reentry-owner");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(xaverius_module_role_count == 1);
 
     id.bus = 70;
@@ -2205,7 +2205,7 @@ xaverius_registry_shared_owner_lease(void)
 
     /* Create first role with lease */
     make_valid_desc(&desc, "shared-lease-role-1");
-    assert(XaveriusModuleRoleCreate(&desc, &role1) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role1, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     lease1 = (XaveriusModuleLease *)XaveriusModuleRoleLease(role1);
     assert(lease1 != NULL);
     assert(lease1->refcount == 2);  /* owner (1) + role1 (1) */
@@ -2213,7 +2213,7 @@ xaverius_registry_shared_owner_lease(void)
     /* Create second role sharing the same lease */
     make_valid_desc(&desc, "shared-lease-role-2");
     desc.module_lease = lease1;  /* same lease pointer */
-    assert(XaveriusModuleRoleCreate(&desc, &role2) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role2, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     lease2 = (XaveriusModuleLease *)XaveriusModuleRoleLease(role2);
     assert(lease2 == lease1);  /* same lease object */
     assert(lease1->refcount == 3);  /* owner (1) + role1 (1) + role2 (1) */
@@ -2326,14 +2326,14 @@ xaverius_registry_owner_release_after_all_roles(void)
 
     /* Create two roles sharing one lease */
     make_valid_desc(&desc, "owner-release-role-1");
-    assert(XaveriusModuleRoleCreate(&desc, &role1) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role1, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     lease = (XaveriusModuleLease *)XaveriusModuleRoleLease(role1);
     assert(lease != NULL);
     assert(lease->refcount == 2);  /* owner + role1 */
 
     make_valid_desc(&desc, "owner-release-role-2");
     desc.module_lease = lease;
-    assert(XaveriusModuleRoleCreate(&desc, &role2) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role2, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->refcount == 3);  /* owner + role1 + role2 */
 
     /* Register devices */
@@ -2431,7 +2431,7 @@ xaverius_registry_failed_role_creation_no_lease(void)
 
     /* Create a role with the lease */
     make_valid_desc(&desc, "lease-for-failed-create");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     lease = (XaveriusModuleLease *)XaveriusModuleRoleLease(role);
     assert(lease != NULL);
     assert(lease->refcount == 2);  /* owner + role */
@@ -2447,7 +2447,7 @@ xaverius_registry_failed_role_creation_no_lease(void)
     desc.release_module_role = counting_release;
     desc.quiesce_module_role = counting_quiesce;
 
-    assert(XaveriusModuleRoleCreate(&desc, &bad_role) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
+    assert(XaveriusModuleRoleCreate(&desc, &bad_role, NULL) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
     assert(bad_role == NULL);
 
     /* Lease refcount should be unchanged (still owner + role) */
@@ -2487,7 +2487,7 @@ xaverius_registry_permanent_role_no_loader_lease(void)
     desc.release_module_role = counting_release;
     desc.quiesce_module_role = counting_quiesce;
 
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleLease(role) == NULL);
 
     /* Register a device */
@@ -2557,7 +2557,7 @@ xaverius_registry_permanent_void_finalize_refuses_open_admission(void)
     desc.release_module_role = counting_release;
     desc.quiesce_module_role = counting_quiesce;
 
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleLease(role) == NULL);
 
     id.bus = 203;
@@ -2613,7 +2613,7 @@ xaverius_registry_permanent_void_finalize_refuses_unquiesced(void)
     desc.release_module_role = counting_release;
     desc.quiesce_module_role = counting_quiesce;
 
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleLease(role) == NULL);
 
     id.bus = 204;
@@ -2669,7 +2669,7 @@ xaverius_registry_permanent_void_finalize_refuses_caller_refs(void)
     desc.release_module_role = counting_release;
     desc.quiesce_module_role = counting_quiesce;
 
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleLease(role) == NULL);
 
     id.bus = 205;
@@ -2725,7 +2725,7 @@ xaverius_registry_permanent_void_finalize_refuses_exec_ref(void)
     desc.release_module_role = counting_release;
     desc.quiesce_module_role = counting_quiesce;
 
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleLease(role) == NULL);
 
     id.bus = 206;
@@ -2784,7 +2784,7 @@ xaverius_registry_permanent_void_finalize_succeeds_after_proper_shutdown(void)
     desc.release_module_role = counting_release;
     desc.quiesce_module_role = counting_quiesce;
 
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleLease(role) == NULL);
 
     id.bus = 207;
@@ -2836,7 +2836,7 @@ xaverius_registry_ordered_exact_once_release(void)
 
     /* Create role with lease */
     make_valid_desc(&desc, "ordered-release-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     lease = (XaveriusModuleLease *)XaveriusModuleRoleLease(role);
     assert(lease != NULL);
     assert(lease->refcount == 2);  /* owner + role */
@@ -2990,7 +2990,7 @@ xaverius_registry_init_idempotent_after_shutdown(void)
 
     /* Create a permanent role (no lease) */
     make_valid_desc(&desc, "permanent-init-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleLease(role) == NULL);
 
     /* Register a device */
@@ -3059,7 +3059,7 @@ xaverius_registry_finalize_refuses_open_admission(void)
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     make_valid_desc(&desc, "open-admission-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 200;
     id.device = 1;
@@ -3123,7 +3123,7 @@ xaverius_registry_finalize_refuses_unquiesced(void)
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     make_valid_desc(&desc, "unquiesced-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     id.bus = 201;
     id.device = 1;
@@ -3174,7 +3174,7 @@ xaverius_registry_void_finalize_refuses_lease(void)
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     make_valid_desc(&desc, "leased-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     lease = (XaveriusModuleLease *)XaveriusModuleRoleLease(role);
     assert(lease != NULL);
     assert(lease->refcount == 2);  /* owner + role */
@@ -3211,7 +3211,7 @@ xaverius_registry_retain_overflow(void)
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     make_valid_desc(&desc, "overflow-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     /* caller_refcount starts at 1 (Create reference) */
     assert(role->caller_refcount == 1);
@@ -3256,7 +3256,7 @@ xaverius_registry_retain_overflow_registration(void)
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     make_valid_desc(&desc, "overflow-reg-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     /* Set caller_refcount to UINT32_MAX to simulate overflow */
     role->caller_refcount = UINT32_MAX;
@@ -3303,7 +3303,7 @@ xaverius_registry_retain_refuses_closed_admission(void)
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     make_valid_desc(&desc, "closed-adm-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
 
     /* Close admission */
     XaveriusModuleRoleAdmissionClose(role);
@@ -3341,7 +3341,7 @@ xaverius_registry_begin_module_role_shutdown_guard(void)
 
     /* Create a role WITH lease (not permanent) so it can quiesce normally */
     make_valid_desc(&desc, "shutdown-guard-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleLease(role) != NULL);
 
     /* Acquire caller reference for binding lifetime BEFORE shutdown */
@@ -3418,7 +3418,7 @@ xaverius_registry_quarantine_preserved_on_dependent_ref(void)
 
     /* Create a role WITH lease (not permanent) so it can quiesce normally */
     make_valid_desc(&desc, "quarantine-preserved-role");
-    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
     assert(XaveriusModuleRoleLease(role) != NULL);
 
     /* Register a device */

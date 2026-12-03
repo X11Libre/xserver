@@ -84,6 +84,69 @@ const ModuleVersions LoaderVersionInfo = {
 
 static int ModuleDuplicated[] = { 0 };
 
+/* Global list of loaded modules for ModuleFindByName lookup.
+ * Modules are added to this list in LoadModule() and removed
+ * in UnloadModule() when the pin count reaches zero. */
+struct xorg_list moduleLoadedList;
+
+/* Initialize the loaded module list. Called once at startup. */
+void
+LoaderInitLoadedModules(void)
+{
+    xorg_list_init(&moduleLoadedList);
+}
+
+/* Pin a module to prevent unload. Increment pin_count; any
+ * subsequent call to UnloadModule() will skip the destructor
+ * and dlclose while pin_count > 0. Returns TRUE on success. */
+Bool
+ModulePin(ModuleDescPtr mod)
+{
+    if (!mod)
+        return FALSE;
+
+    mod->pin_count++;
+    LogMessageVerb(X_INFO, 4, "ModulePin: %s count=%u\n",
+                   mod->VersionInfo ? mod->VersionInfo->modname : "?",
+                   mod->pin_count);
+    return TRUE;
+}
+
+/* Release a module pin. When pin_count reaches zero, the module
+ * becomes eligible for unloading by UnloadModule(). */
+void
+ModuleUnpin(ModuleDescPtr mod)
+{
+    if (!mod)
+        return;
+
+    if (mod->pin_count > 0)
+        mod->pin_count--;
+
+    LogMessageVerb(X_INFO, 4, "ModuleUnpin: %s count=%u\n",
+                   mod->VersionInfo ? mod->VersionInfo->modname : "?",
+                   mod->pin_count);
+}
+
+/* Find a loaded module by name. Used by DDX modules during setup
+ * to obtain their ModuleDescPtr for pinning. */
+ModuleDescPtr
+ModuleFindByName(const char *name)
+{
+    ModuleDescPtr mod;
+
+    if (!name)
+        return NULL;
+
+    xorg_list_for_each_entry(mod, &moduleLoadedList, list) {
+        if (mod->VersionInfo &&
+            strcmp(mod->VersionInfo->modname, name) == 0)
+            return mod;
+    }
+
+    return NULL;
+}
+
 static void
 FreeStringList(char **paths)
 {
@@ -111,6 +174,7 @@ struct xorg_list modulePathLists;
 void LoaderInitPath(void) {
     /* defaultPathList is already set in xf86Init */
     xorg_list_init(&modulePathLists);
+    xorg_list_init(&moduleLoadedList);
 }
 
 void LoaderClosePath(void) {
@@ -915,6 +979,11 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
     if (ret->handle == NULL)
         goto LoadModule_fail;
 
+    /* Module loaded successfully - initialize pin_count and add to
+     * global list for ModuleFindByName lookups. */
+    ret->pin_count = 0;
+    xorg_list_append(&ret->list, &moduleLoadedList);
+
     /* drop any explicit suffix from the module name */
     p = strchr(name, '.');
     if (p)
@@ -976,6 +1045,7 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
             *errmaj = LDR_INVALID;
         goto LoadModule_fail;
     }
+
     if (ret->SetupProc) {
         ret->TearDownData = ret->SetupProc(ret, options, errmaj, NULL);
         if (!ret->TearDownData) {
@@ -986,6 +1056,7 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
         LogMessage(X_WARNING, "Module Options present, but no SetupProc "
                    "available for %s\n", module);
     }
+
     goto LoadModule_exit;
 
  LoadModule_fail:
@@ -1018,6 +1089,13 @@ UnloadModule(ModuleDescPtr mod)
         else
             LogMessageVerb(X_INFO, 3, "UnloadModule: \"%s\"\n", name);
 
+        if (mod->pin_count > 0) {
+            LogMessageVerb(X_INFO, 3, "UnloadModule: \"%s\" is pinned "
+                           "(pin_count=%u), skipping unload\n",
+                           name, mod->pin_count);
+            return;
+        }
+
         if (mod->TearDownData != ModuleDuplicated) {
             if ((mod->TearDownProc) && (mod->TearDownData))
                 mod->TearDownProc(mod->TearDownData);
@@ -1029,6 +1107,7 @@ UnloadModule(ModuleDescPtr mod)
         UnloadModule(mod->child);
     if (mod->sib)
         UnloadModule(mod->sib);
+    xorg_list_del(&mod->list);
     free(mod);
 }
 

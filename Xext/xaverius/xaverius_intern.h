@@ -378,6 +378,7 @@ struct _XaveriusPhysicalDevice {
 struct _XaveriusModuleRole {
     char *owner_key;
     XaveriusModuleLease *module_lease;            /* server-owned module lease */
+    ModuleDescPtr module_desc;                    /* loader module descriptor for pinning */
     uint64_t role_generation;
     uint32_t admission;                /* open / quiescing / closed */
     uint32_t quiesce_state;            /* PENDING / SUCCESS / FAILURE */
@@ -454,7 +455,8 @@ typedef enum {
  * a quarantined role cannot be unloaded.
  */
 XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescriptor *desc,
-                                       XaveriusModuleRole **out_role);
+                                       XaveriusModuleRole **out_role,
+                                       ModuleDescPtr module);
 /* Generation-checked caller references: identify the role by server-assigned
  * generation. Returns SUCCESS if the generation matches and refcount updated;
  * INVALID_ARGUMENT if NULL role; DOUBLE_RELEASE if refcount already 0;
