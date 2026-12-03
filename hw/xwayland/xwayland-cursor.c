@@ -116,10 +116,19 @@ static const struct wl_callback_listener frame_listener = {
 };
 
 static void
+xwl_cursor_pixmap_destroy(struct xwl_cursor_pixmap *cursor_pixmap)
+{
+    xorg_list_del(&cursor_pixmap->link);
+    xwl_pixmap_del_buffer_release_cb(cursor_pixmap->pixmap);
+    /* drop the reference we took in set_cursor */
+    xwl_shm_destroy_pixmap(cursor_pixmap->pixmap);
+    free(cursor_pixmap);
+}
+
+static void
 xwl_cursor_buffer_release_callback(void *data)
 {
-    /* drop the reference we took in set_cursor */
-    xwl_shm_destroy_pixmap(data);
+    xwl_cursor_pixmap_destroy(data);
 }
 
 static void
@@ -141,12 +150,24 @@ xwl_cursor_attach_pixmap(struct xwl_seat *xwl_seat,
 {
     struct wl_buffer *buffer;
     struct xwl_screen *xwl_screen = xwl_seat->xwl_screen;
+    struct xwl_cursor_pixmap *cursor_pixmap;
 
     buffer = xwl_shm_pixmap_get_wl_buffer(pixmap);
     if (!buffer) {
         ErrorF("cursor: Error getting buffer\n");
+        xwl_shm_destroy_pixmap(pixmap);
         return;
     }
+
+    cursor_pixmap = calloc(1, sizeof(*cursor_pixmap));
+    if (!cursor_pixmap) {
+        ErrorF("cursor: Failed to track pixmap\n");
+        xwl_shm_destroy_pixmap(pixmap);
+        return;
+    }
+
+    cursor_pixmap->pixmap = pixmap;
+    xorg_list_append(&cursor_pixmap->link, &xwl_cursor->pending_pixmaps);
 
     wl_surface_attach(xwl_cursor->surface, buffer, 0, 0);
     wl_surface_set_buffer_scale(xwl_cursor->surface, xwl_screen->global_surface_scale);
@@ -162,7 +183,7 @@ xwl_cursor_attach_pixmap(struct xwl_seat *xwl_seat,
      */
     xwl_pixmap_set_buffer_release_cb(pixmap,
                                      xwl_cursor_buffer_release_callback,
-                                     pixmap);
+                                     cursor_pixmap);
 
     wl_surface_commit(xwl_cursor->surface);
 }
@@ -273,6 +294,12 @@ xwl_tablet_tool_set_cursor(struct xwl_tablet_tool *xwl_tablet_tool)
 void
 xwl_cursor_release(struct xwl_cursor *xwl_cursor)
 {
+    struct xwl_cursor_pixmap *cursor_pixmap, *next;
+
+    xorg_list_for_each_entry_safe(cursor_pixmap, next,
+                                  &xwl_cursor->pending_pixmaps, link)
+        xwl_cursor_pixmap_destroy(cursor_pixmap);
+
     wl_surface_destroy(xwl_cursor->surface);
     xwl_cursor_clear_frame_cb(xwl_cursor);
 }

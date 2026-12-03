@@ -46,11 +46,17 @@ struct xwl_pointer_warp_emulator {
     struct zwp_locked_pointer_v1 *locked_pointer;
 };
 
+struct xwl_cursor_pixmap {
+    struct xorg_list link;
+    PixmapPtr pixmap;
+};
+
 struct xwl_cursor {
     void (* update_proc) (struct xwl_cursor *);
     struct wl_surface *surface;
     struct wl_callback *frame_cb;
     Bool needs_update;
+    struct xorg_list pending_pixmaps;
 };
 
 struct xwl_seat {

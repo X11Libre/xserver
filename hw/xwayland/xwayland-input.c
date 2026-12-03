@@ -2232,6 +2232,7 @@ xwl_cursor_init(struct xwl_cursor *xwl_cursor, struct xwl_screen *xwl_screen,
     xwl_cursor->update_proc = update_proc;
     xwl_cursor->frame_cb = NULL;
     xwl_cursor->needs_update = FALSE;
+    xorg_list_init(&xwl_cursor->pending_pixmaps);
 }
 
 static void
