@@ -202,6 +202,8 @@ dix_main(int argc, char *argv[], char *envp[])
     LogMessageVerb(X_INFO, 1, "Output(s) initialized\n");
 
     InitExtensions(argc, argv);
+    if (!IrisInit())
+        FatalError("failed to initialize IRIS private state");
     LogMessageVerb(X_INFO, 1, "Extensions initialized\n");
 
     DIX_FOR_EACH_GPU_SCREEN({
