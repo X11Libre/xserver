@@ -2791,7 +2791,17 @@ xaverius_registry_finalize_refuses_open_admission(void)
                                              &bind_gen) == XAVERIUS_REGISTRY_SUCCESS);
     assert(dev != NULL);
 
-    /* Close admission first */
+    /* Do NOT close admission - admission remains OPEN */
+    /* Do NOT quiesce */
+
+    /* Finalize must REFUSE while admission is OPEN */
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_UNAVAILABLE);
+    assert(role->quarantined == 1);
+
+    /* Role is still alive (quarantined) */
+
+    /* Now close admission and quiesce */
     XaveriusModuleRoleAdmissionClose(role);
     assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
 
@@ -2808,7 +2818,9 @@ xaverius_registry_finalize_refuses_open_admission(void)
     reset_hook_counts();
     res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
     assert(res == XAVERIUS_REGISTRY_SUCCESS);
-    assert(role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+
+    /* Role is freed here - do NOT dereference role after this point.
+     * Capture needed state BEFORE finalization if needed. */
 
     XaveriusRegistryFini();
 }
@@ -2936,6 +2948,48 @@ xaverius_registry_retain_overflow(void)
     assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
     assert(role->caller_refcount == UINT32_MAX - 1);
 
+    XaveriusRegistryFini();
+}
+
+/* Regression: Retain overflow during device registration. */
+static void
+xaverius_registry_retain_overflow_registration(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusDeviceIdentity id = { 0 };
+    struct XaveriusDeviceBackendOps ops;
+    XaveriusDeviceBackendRegistration reg;
+    XaveriusPhysicalDevice *dev = NULL;
+    uint64_t dev_gen = 0, bind_gen = 0;
+
+    create_test_lease();
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+
+    make_valid_desc(&desc, "overflow-reg-role");
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+
+    /* Set caller_refcount to UINT32_MAX to simulate overflow */
+    role->caller_refcount = UINT32_MAX;
+
+    id.bus = 202;
+    id.device = 1;
+    memset(id.driver_uuid, 0xff, sizeof(id.driver_uuid));
+    setup_min_ops(&ops, true);
+    snapshot_result_mode = XAVERIUS_BACKEND_SUCCESS;
+    setup_min_reg(&reg, &id, &ops, role);
+
+    /* Registration must fail with INTERNAL_ERROR due to overflow */
+    assert(XaveriusRegistryRegisterDdxDevice(NULL, &reg, &dev, &dev_gen,
+                                             &bind_gen) == XAVERIUS_REGISTRY_INTERNAL_ERROR);
+    assert(dev == NULL);
+    assert(role->caller_refcount == UINT32_MAX);  /* unchanged, no leak */
+
+    /* Restore counter and clean up */
+    role->caller_refcount = 1;
+    XaveriusModuleRoleFinalize(role);
+    XaveriusModuleRoleRelease(role, role->role_generation);
     XaveriusRegistryFini();
 }
 
@@ -3193,6 +3247,7 @@ xaverius_registry_test(void)
         xaverius_registry_finalize_refuses_unquiesced,
         xaverius_registry_void_finalize_refuses_lease,
         xaverius_registry_retain_overflow,
+        xaverius_registry_retain_overflow_registration,
         xaverius_registry_retain_refuses_closed_admission,
         NULL,
     };

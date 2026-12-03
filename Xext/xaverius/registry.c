@@ -976,6 +976,28 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
     if (r->caller_refcount > 0)
         return;
 
+    /* Admission must be closed before finalization; new role references
+     * must not be accepted after this point. */
+    if (r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN)
+        return;
+
+    /* Quiescence must have succeeded; finalization is not allowed for
+     * PENDING/FAILURE/ACTIVE roles. */
+    if (r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS)
+        return;
+
+    /* Check for dependent references: any device/tombstone with a binding
+     * pointing to this role means the role cannot be finalized yet. */
+    XaveriusPhysicalDevice *dev;
+    xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
+        if (dev->binding != NULL && dev->binding->module_role == r)
+            return;
+    }
+    xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
+        if (dev->binding != NULL && dev->binding->module_role == r)
+            return;
+    }
+
     /* Finalization releases the module owner's original role reference via
      * the role hook and frees server-owned role storage. The caller (module
      * owner/registry shutdown path) is responsible for invoking this exactly
@@ -1012,8 +1034,10 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
 
     /* Admission must be closed before finalization; new role references
      * must not be accepted after this point. */
-    if (r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN)
+    if (r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN) {
+        r->quarantined = 1;
         return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
 
     /* Quiescence must have succeeded; finalization is not allowed for
      * PENDING/FAILURE/ACTIVE roles. */
