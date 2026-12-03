@@ -2243,6 +2243,13 @@ ScreenInit(ScreenPtr pScreen, int argc, char **argv)
         return FALSE;
     }
 
+#ifdef GLAMOR
+    if (ms->drmmode.glamor && ms->glamor.finish_if_initialized &&
+        !IrisScreenRegisterQueueDrain(pScreen, ms->glamor.finish_if_initialized))
+        xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+                   "Failed to register IRIS GLAMOR queue drain support.\n");
+#endif
+
     if (ms->drmmode.shadow_enable && !ms->shadow.Setup(pScreen)) {
         xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "shadow fb init failed\n");
         return FALSE;
@@ -2486,6 +2493,7 @@ CloseScreen(ScreenPtr pScreen)
     }
 #endif
 
+    IrisScreenUnregisterQueueDrain(pScreen);
     ms_vblank_close_screen(pScreen);
 
     if (ms->damage) {
