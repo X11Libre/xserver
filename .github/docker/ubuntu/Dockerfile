@@ -5,7 +5,7 @@
 # Bakes in everything those jobs install before building the xserver itself:
 #   - the apt build dependencies (.github/scripts/ubuntu/install-pkg.sh)
 #   - the from-source prereqs that are otherwise rebuilt/actions-cached each run
-#     (.github/scripts/ubuntu/install-prereq.sh: rendercheck, libdrm, libxcvt,
+#     (.github/scripts/ubuntu/install-prereq.sh: rendercheck, libxcvt,
 #      xorgproto, xts, piglit, goxproto)
 #
 # So CI jobs based on this image skip apt + the prereq build/restore entirely
@@ -32,7 +32,7 @@ RUN apt-get update && \
     ./.github/scripts/ubuntu/install-pkg.sh && \
     rm -rf /var/lib/apt/lists/*
 
-# from-source prereqs (rendercheck, libdrm, libxcvt, xorgproto, xts, piglit,
+# from-source prereqs (rendercheck, libxcvt, xorgproto, xts, piglit,
 # goxproto) — installed into $X11_PREFIX, sources/test trees kept in
 # $X11_BUILD_DIR (piglit/goxproto/xts are used directly from there at test time)
 RUN ./.github/scripts/ubuntu/install-prereq.sh
