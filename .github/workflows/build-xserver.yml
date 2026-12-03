@@ -19,7 +19,7 @@ jobs:
             LIBGL_ALWAYS_SOFTWARE: 1
             GALLIUM_DRIVER: llvmpipe
             PIGLIT_PLATFORM: x11_egl
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         steps:
             - name: Check out repository code
               uses: actions/checkout@v4
@@ -79,7 +79,7 @@ jobs:
     drivers-build-ubuntu:
         env:
             MESON_ARGS: -Dprefix=/usr -Dxephyr=false -Dwerror=false -Dxcsecurity=false -Dxorg=true -Dxvfb=false -Dxnest=false -Dxfbdev=false
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         steps:
             - name: Check out repository code
               uses: actions/checkout@v4
@@ -128,7 +128,7 @@ jobs:
               run: .github/scripts/compile-drivers.sh
 
     xserver-build-mingw32-ubuntu:
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         env:
             MESON_ARGS: -Dprefix=/home/runner/x11 --cross-file=.github/scripts/mingw32/cross-i686-w64-mingw32.txt -Dwerror=true -Dglx=false -Dlisten_tcp=true -Dxvmc=true -Dxv=true -Dxvfb=true -Dxnest=true -Dxephyr=true -Dxfbdev=false
         steps:
@@ -230,7 +230,7 @@ jobs:
               run:  .github/scripts/manpages-check
 
     xserver-build-freebsd:
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         env:
             MYTOKEN : ${{ secrets.MYTOKEN }}
             MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=false
@@ -279,7 +279,7 @@ jobs:
                   run:     ./.github/scripts/freebsd/run-xserver-build.sh
 
     xserver-build-dragonflybsd:
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         env:
             MESON_ARGS: -Dwerror=true -Dxephyr=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=false
         steps:
@@ -326,7 +326,7 @@ jobs:
                   run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
 
     xserver-build-netbsd:
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         env:
             MESON_ARGS: -Dwerror=true -Dxephyr=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=false
         steps:
@@ -419,7 +419,7 @@ jobs:
 
     release:
         name: Release pushed tag
-        runs-on: ubuntu-latest
+        runs-on: ubuntu-24.04
         if: ${{ startsWith(github.ref, 'refs/tags/xlibre-xserver-') }}
         needs:
             - xserver-build-ubuntu
