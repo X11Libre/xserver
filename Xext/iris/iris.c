@@ -18,6 +18,7 @@
 #include "dix/screenint_priv.h"
 #include "dix/resource_priv.h"
 #include "include/privates.h"
+#include "include/damage.h"
 #include "include/pixmap.h"
 #include "include/resource.h"
 #include "include/windowstr.h"
@@ -81,6 +82,9 @@ struct _IrisSurfaceRec {
     WindowPtr window;
     IrisContextPtr context;
     IrisSurfaceEpochPtr current_epoch;
+    DamagePtr damage;
+    uint64_t dirty_serial;
+    bool dirty;
     IrisImageDescriptionPtr description;
     IrisPixelFormatPtr format;
     uint64_t next_epoch;
@@ -309,6 +313,37 @@ static void iris_surface_invalidate_dri2(WindowPtr window) {
 #endif
 }
 
+static void iris_surface_damage_report(DamagePtr damage, RegionPtr region,
+                                       void *closure)
+{
+    IrisSurfacePtr surface = closure;
+
+    (void) region;
+
+    /* Rearm DamageReportNonEmpty before processing any further state. */
+    DamageEmpty(damage);
+    if (!surface || surface->revoked) {
+        return;
+    }
+
+    if (surface->dirty_serial == UINT64_MAX) {
+        IrisSurfaceSuspend(surface);
+        return;
+    }
+
+    surface->dirty_serial++;
+    surface->dirty = true;
+}
+
+static void iris_surface_damage_destroy(DamagePtr damage, void *closure)
+{
+    IrisSurfacePtr surface = closure;
+
+    if (surface && surface->damage == damage) {
+        surface->damage = NULL;
+    }
+}
+
 static IrisSurfaceEpochPtr iris_surface_epoch_create(IrisSurfacePtr surface, PixmapPtr pixmap) {
     IrisSurfaceEpochPtr epoch;
     IrisPixmapStorageStatePtr state;
@@ -375,7 +410,8 @@ static bool iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap) {
     IrisSurfaceEpochPtr old_epoch;
     IrisPixmapStorageStatePtr state;
 
-    if (!surface || surface->revoked || !surface->window || !pixmap) {
+    if (!surface || surface->revoked || !surface->window || !pixmap ||
+        surface->dirty_serial == UINT64_MAX) {
         return false;
     }
 
@@ -417,6 +453,7 @@ static bool iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap) {
     surface->current_epoch = epoch;
     surface->suspended = false;
     surface->resume_pending = false;
+    surface->dirty = true;
 
     if (old_epoch) {
         iris_storage_retire_epoch(old_epoch);
@@ -435,6 +472,13 @@ static void iris_surface_revoke(IrisSurfacePtr surface, bool invalidate) {
 
     if (invalidate) {
         iris_surface_invalidate_dri2(surface->window);
+    }
+
+    if (surface->damage) {
+        DamagePtr damage = surface->damage;
+
+        surface->damage = NULL;
+        DamageDestroy(damage);
     }
 
     epoch = surface->current_epoch;
@@ -939,8 +983,24 @@ IrisSurfacePtr IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
     surface->refcnt = 1;
     surface->window = window;
     surface->context = context;
+    surface->dirty_serial = 1;
+    surface->dirty = true;
+    surface->damage = DamageCreate(iris_surface_damage_report,
+                                   iris_surface_damage_destroy,
+                                   DamageReportNonEmpty, FALSE,
+                                   window->drawable.pScreen, surface);
+    if (!surface->damage) {
+        surface->window = NULL;
+        surface->context = NULL;
+        surface->revoked = true;
+        IrisSurfaceUnref(surface);
+        return NULL;
+    }
+    DamageSetReportAfterOp(surface->damage, TRUE);
 
     if (!iris_surface_rebind(surface, pixmap)) {
+        DamageDestroy(surface->damage);
+        surface->damage = NULL;
         surface->window = NULL;
         surface->context = NULL;
         surface->revoked = true;
@@ -948,6 +1008,7 @@ IrisSurfacePtr IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
         return NULL;
     }
 
+    DamageRegister(&window->drawable, surface->damage);
     dixSetPrivate(&window->devPrivates, &iris_window_private_key, surface);
     surface->context_next = context->surfaces;
     context->surfaces = surface;
