@@ -37,7 +37,6 @@
 #include <stdbool.h>
 #include <errno.h>
 #include <time.h>
-#include <string.h>
 
 #include "dix/dix_priv.h"
 #include "include/pixmap.h"
@@ -124,23 +123,6 @@ get_drawable_pixmap(DrawablePtr drawable)
         return (PixmapPtr) drawable;
     else
         return screen->GetWindowPixmap((WindowPtr) drawable);
-}
-
-static bool
-ms_dri2_finish_if_initialized(ScreenPtr screen)
-{
-    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
-    modesettingPtr ms;
-
-    if (!scrn || !scrn->driverName ||
-        strcmp(scrn->driverName, "modesetting") != 0 || !scrn->driverPrivate)
-        return false;
-
-    ms = modesettingPTR(scrn);
-    if (!ms->glamor.finish_if_initialized)
-        return false;
-
-    return ms->glamor.finish_if_initialized(screen);
 }
 
 static DRI2Buffer2Ptr
@@ -246,8 +228,8 @@ ms_dri2_create_buffer2(ScreenPtr screen, DrawablePtr drawable,
     }
 
     if (IrisSurfaceForDrawable(drawable) && screen != drawable->pScreen &&
-        (!ms_dri2_finish_if_initialized(drawable->pScreen) ||
-         !ms_dri2_finish_if_initialized(screen))) {
+        (!IrisScreenFinishIfInitialized(drawable->pScreen) ||
+         !IrisScreenFinishIfInitialized(screen))) {
         IrisSurfaceSuspend(IrisSurfaceForDrawable(drawable));
     }
 
@@ -337,8 +319,8 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
 
         surface_prime = drawable->pScreen != screen;
         if (surface_prime &&
-            (!ms_dri2_finish_if_initialized(drawable->pScreen) ||
-             !ms_dri2_finish_if_initialized(screen))) {
+            (!IrisScreenFinishIfInitialized(drawable->pScreen) ||
+             !IrisScreenFinishIfInitialized(screen))) {
             IrisSurfaceSuspend(src_priv->surface);
             return;
         }
@@ -394,7 +376,7 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
      * cannot race this copy. The primary queue was drained above before
      * admitting the writer.
      */
-    if (surface_prime && !ms_dri2_finish_if_initialized(screen))
+    if (surface_prime && !IrisScreenFinishIfInitialized(screen))
         IrisSurfaceSuspend(src_priv->surface);
 }
 

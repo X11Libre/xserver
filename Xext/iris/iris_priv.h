@@ -22,6 +22,11 @@ typedef bool (*IrisPixelFormatMatchesPixmapProc)(PixmapPtr pixmap, void *data);
 
 bool IrisInit(void);
 
+bool IrisScreenRegisterQueueDrain(ScreenPtr screen,
+                                  Bool (*finish)(ScreenPtr));
+void IrisScreenUnregisterQueueDrain(ScreenPtr screen);
+bool IrisScreenFinishIfInitialized(ScreenPtr screen);
+
 IrisImageDescriptionPtr IrisImageDescriptionCreate(void *data,
                                                     IrisObjectDestroyProc destroy);
 _X_EXPORT IrisImageDescriptionPtr IrisImageDescriptionRef(IrisImageDescriptionPtr desc);

@@ -97,6 +97,14 @@ static RESTYPE iris_context_resource_type;
 static IrisContextPtr iris_contexts;
 static uint64_t iris_next_context_incarnation = 1;
 
+typedef struct _IrisScreenOpsRec {
+    ScreenPtr screen;
+    Bool (*finish_if_initialized)(ScreenPtr);
+    struct _IrisScreenOpsRec *next;
+} IrisScreenOpsRec, *IrisScreenOpsPtr;
+
+static IrisScreenOpsPtr iris_screen_ops;
+
 static ScreenPtr
 iris_logical_screen(ScreenPtr screen)
 {
@@ -415,6 +423,61 @@ iris_window_destroy(CallbackListPtr *pcbl, ScreenPtr screen, WindowPtr window)
 }
 
 bool
+IrisScreenRegisterQueueDrain(ScreenPtr screen, Bool (*finish)(ScreenPtr))
+{
+    IrisScreenOpsPtr ops;
+
+    if (!screen || !finish)
+        return false;
+
+    for (ops = iris_screen_ops; ops; ops = ops->next) {
+        if (ops->screen == screen) {
+            ops->finish_if_initialized = finish;
+            return true;
+        }
+    }
+
+    ops = calloc(1, sizeof(*ops));
+    if (!ops)
+        return false;
+
+    ops->screen = screen;
+    ops->finish_if_initialized = finish;
+    ops->next = iris_screen_ops;
+    iris_screen_ops = ops;
+    return true;
+}
+
+void
+IrisScreenUnregisterQueueDrain(ScreenPtr screen)
+{
+    IrisScreenOpsPtr *link;
+
+    for (link = &iris_screen_ops; *link; link = &(*link)->next) {
+        if ((*link)->screen == screen) {
+            IrisScreenOpsPtr ops = *link;
+
+            *link = ops->next;
+            free(ops);
+            return;
+        }
+    }
+}
+
+bool
+IrisScreenFinishIfInitialized(ScreenPtr screen)
+{
+    IrisScreenOpsPtr ops;
+
+    for (ops = iris_screen_ops; ops; ops = ops->next) {
+        if (ops->screen == screen)
+            return ops->finish_if_initialized(screen);
+    }
+
+    return false;
+}
+
+bool
 IrisInit(void)
 {
     if (!dixRegisterPrivateKey(&iris_window_private_key, PRIVATE_WINDOW, 0))
@@ -659,7 +722,8 @@ IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
         !desc || !format || context->screen != iris_logical_screen(window->drawable.pScreen) ||
         !window->viewable || window->redirectDraw == RedirectDrawNone ||
         !CompositeWindowManualRedirectOwner(owner, window) ||
-        dixLookupPrivate(&window->devPrivates, &iris_window_private_key))
+        dixLookupPrivate(&window->devPrivates, &iris_window_private_key) ||
+        !IrisScreenFinishIfInitialized(window->drawable.pScreen))
         return NULL;
 
     pixmap = window->drawable.pScreen->GetWindowPixmap(window);
