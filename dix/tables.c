@@ -417,7 +417,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     ProcUninstallColormap,
     ProcListInstalledColormaps,
     ProcAllocColor,
-    SProcAllocNamedColor,               /* 85 */
+    ProcAllocNamedColor,               /* 85 */
     SProcAllocColorCells,
     SProcAllocColorPlanes,
     SProcFreeColors,

@@ -504,16 +504,6 @@ SProcCopyColormapAndFree(ClientPtr client)
 }
 
 int _X_COLD
-SProcAllocNamedColor(ClientPtr client)
-{
-    REQUEST(xAllocNamedColorReq);
-    REQUEST_AT_LEAST_SIZE(xAllocNamedColorReq);
-    swapl(&stuff->cmap);
-    swaps(&stuff->nbytes);
-    return ((*ProcVector[X_AllocNamedColor]) (client));
-}
-
-int _X_COLD
 SProcAllocColorCells(ClientPtr client)
 {
     REQUEST(xAllocColorCellsReq);
