@@ -85,6 +85,7 @@ struct _IrisSurfaceRec {
     uint64_t next_epoch;
     bool suspended;
     bool revoked;
+    bool resume_pending;
     IrisSurfacePtr context_next;
 };
 
@@ -110,6 +111,40 @@ typedef struct _IrisScreenOpsRec {
 } IrisScreenOpsRec, *IrisScreenOpsPtr;
 
 static IrisScreenOpsPtr iris_screen_ops;
+
+static void iris_suspend_screen_surfaces(ScreenPtr screen)
+{
+    IrisContextPtr context;
+
+    for (context = iris_contexts; context; context = context->next) {
+        IrisSurfacePtr surface;
+
+        for (surface = context->surfaces; surface;
+             surface = surface->context_next) {
+            if (surface->window &&
+                surface->window->drawable.pScreen == screen) {
+                IrisSurfaceSuspend(surface);
+            }
+        }
+    }
+}
+
+static void iris_rebind_screen_surfaces(ScreenPtr screen)
+{
+    IrisContextPtr context;
+
+    for (context = iris_contexts; context; context = context->next) {
+        IrisSurfacePtr surface;
+
+        for (surface = context->surfaces; surface;
+             surface = surface->context_next) {
+            if (surface->window &&
+                surface->window->drawable.pScreen == screen) {
+                IrisWindowGeometryChanged(surface->window);
+            }
+        }
+    }
+}
 
 static ScreenPtr iris_logical_screen(ScreenPtr screen) {
 #ifdef XINERAMA
@@ -340,6 +375,11 @@ static bool iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap) {
         return false;
     }
 
+    if (!IrisScreenHasSurfaceCapability(surface->window->drawable.pScreen)) {
+        IrisSurfaceSuspend(surface);
+        return false;
+    }
+
     old_epoch = surface->current_epoch;
     if (old_epoch && old_epoch->pixmap == pixmap &&
         old_epoch->storage == PixmapStorageGet(pixmap) &&
@@ -372,6 +412,7 @@ static bool iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap) {
     state->active_epoch = epoch;
     surface->current_epoch = epoch;
     surface->suspended = false;
+    surface->resume_pending = false;
 
     if (old_epoch) {
         iris_storage_retire_epoch(old_epoch);
@@ -408,6 +449,7 @@ static void iris_surface_revoke(IrisSurfacePtr surface, bool invalidate) {
     surface->window = NULL;
     surface->revoked = true;
     surface->suspended = true;
+    surface->resume_pending = false;
     IrisSurfaceUnref(surface);
 }
 
@@ -453,8 +495,9 @@ bool IrisScreenRegisterQueueDrain(ScreenPtr screen, bool (*finish)(ScreenPtr)) {
 
     for (ops = iris_screen_ops; ops; ops = ops->next) {
         if (ops->screen == screen) {
+            iris_suspend_screen_surfaces(screen);
             ops->finish_if_initialized = finish;
-            ops->capabilities |= IRIS_SURFACE_CAP_QUEUE_DRAIN;
+            ops->capabilities = IRIS_SURFACE_CAP_QUEUE_DRAIN;
             return true;
         }
     }
@@ -479,6 +522,7 @@ void IrisScreenUnregisterQueueDrain(ScreenPtr screen) {
         if ((*link)->screen == screen) {
             IrisScreenOpsPtr ops = *link;
 
+            iris_suspend_screen_surfaces(screen);
             *link = ops->next;
             free(ops);
             return;
@@ -501,6 +545,10 @@ bool IrisScreenFinishIfInitialized(ScreenPtr screen) {
 bool IrisScreenSetSurfaceCapabilities(ScreenPtr screen, uint32_t capabilities) {
     IrisScreenOpsPtr ops;
 
+    if (capabilities & ~IRIS_SURFACE_CAP_REQUIRED) {
+        return false;
+    }
+
     for (ops = iris_screen_ops; ops; ops = ops->next) {
         if (ops->screen == screen) {
             if ((capabilities & IRIS_SURFACE_CAP_QUEUE_DRAIN) &&
@@ -508,7 +556,17 @@ bool IrisScreenSetSurfaceCapabilities(ScreenPtr screen, uint32_t capabilities) {
                 return false;
             }
 
+            if ((capabilities & IRIS_SURFACE_CAP_REQUIRED) !=
+                IRIS_SURFACE_CAP_REQUIRED) {
+                iris_suspend_screen_surfaces(screen);
+            }
+
             ops->capabilities = capabilities;
+            if ((capabilities & IRIS_SURFACE_CAP_REQUIRED) ==
+                IRIS_SURFACE_CAP_REQUIRED &&
+                IrisScreenFinishIfInitialized(screen)) {
+                iris_rebind_screen_surfaces(screen);
+            }
             return true;
         }
     }
@@ -909,12 +967,23 @@ void IrisSurfaceUnsubscribe(IrisSurfacePtr surface) {
 }
 
 IrisSurfacePtr IrisSurfaceForDrawable(DrawablePtr drawable) {
+    WindowPtr window;
+    IrisSurfacePtr surface;
+
     if (!drawable || drawable->type != DRAWABLE_WINDOW) {
         return NULL;
     }
 
-    return dixLookupPrivate(&((WindowPtr) drawable)->devPrivates,
-                            &iris_window_private_key);
+    window = (WindowPtr) drawable;
+    surface = dixLookupPrivate(&window->devPrivates, &iris_window_private_key);
+    if (surface && surface->resume_pending && !surface->revoked &&
+        IrisScreenHasSurfaceCapability(window->drawable.pScreen) &&
+        IrisScreenFinishIfInitialized(window->drawable.pScreen)) {
+        surface->resume_pending = false;
+        IrisWindowGeometryChanged(window);
+    }
+
+    return surface;
 }
 
 IrisSurfaceEpochPtr IrisSurfaceEpochRef(IrisSurfaceEpochPtr epoch) {
@@ -985,7 +1054,7 @@ void IrisSurfaceEpochEndRead(IrisSurfaceEpochPtr epoch) {
     surface = epoch->surface;
     if (state && state->read_refs == 0 && surface && surface->suspended &&
         !surface->revoked && surface->window) {
-        IrisWindowGeometryChanged(surface->window);
+        surface->resume_pending = true;
     }
 
     IrisSurfaceEpochUnref(epoch);
