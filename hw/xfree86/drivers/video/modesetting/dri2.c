@@ -624,6 +624,7 @@ ms_dri2_exchange_buffers(DrawablePtr draw, DRI2BufferPtr front,
     msPixmapPrivPtr front_pix = msGetPixmapPriv(&ms->drmmode, front_priv->pixmap);
     msPixmapPrivPtr back_pix = msGetPixmapPriv(&ms->drmmode, back_priv->pixmap);
     msPixmapPrivRec tmp_pix;
+    PixmapStorageRec *tmp_storage;
     RegionRec region;
     int tmp;
 
@@ -638,6 +639,10 @@ ms_dri2_exchange_buffers(DrawablePtr draw, DRI2BufferPtr front,
     *back_pix = tmp_pix;
 
     ms->glamor.egl_exchange_buffers(front_priv->pixmap, back_priv->pixmap);
+
+    tmp_storage = front_priv->storage;
+    front_priv->storage = back_priv->storage;
+    back_priv->storage = tmp_storage;
 
     /* Post damage on the front buffer so that listeners, such
      * as DisplayLink know take a copy and shove it over the USB.
