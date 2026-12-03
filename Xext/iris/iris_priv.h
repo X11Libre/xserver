@@ -24,14 +24,14 @@ bool IrisInit(void);
 
 IrisImageDescriptionPtr IrisImageDescriptionCreate(void *data,
                                                     IrisObjectDestroyProc destroy);
-IrisImageDescriptionPtr IrisImageDescriptionRef(IrisImageDescriptionPtr desc);
-void IrisImageDescriptionUnref(IrisImageDescriptionPtr desc);
+_X_EXPORT IrisImageDescriptionPtr IrisImageDescriptionRef(IrisImageDescriptionPtr desc);
+_X_EXPORT void IrisImageDescriptionUnref(IrisImageDescriptionPtr desc);
 
 IrisPixelFormatPtr IrisPixelFormatCreate(IrisPixelFormatMatchesPixmapProc matches,
                                          void *data,
                                          IrisObjectDestroyProc destroy);
-IrisPixelFormatPtr IrisPixelFormatRef(IrisPixelFormatPtr format);
-void IrisPixelFormatUnref(IrisPixelFormatPtr format);
+_X_EXPORT IrisPixelFormatPtr IrisPixelFormatRef(IrisPixelFormatPtr format);
+_X_EXPORT void IrisPixelFormatUnref(IrisPixelFormatPtr format);
 
 IrisContextPtr IrisContextCreate(ClientPtr owner, XID id, ScreenPtr screen);
 IrisContextPtr IrisContextLookup(ClientPtr owner, XID id);
@@ -42,23 +42,23 @@ IrisSurfacePtr IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
                                     IrisImageDescriptionPtr desc,
                                     IrisPixelFormatPtr format);
 void IrisSurfaceUnsubscribe(IrisSurfacePtr surface);
-void IrisSurfaceSuspend(IrisSurfacePtr surface);
-IrisSurfacePtr IrisSurfaceRef(IrisSurfacePtr surface);
-void IrisSurfaceUnref(IrisSurfacePtr surface);
-IrisSurfacePtr IrisSurfaceForDrawable(DrawablePtr drawable);
+_X_EXPORT void IrisSurfaceSuspend(IrisSurfacePtr surface);
+_X_EXPORT IrisSurfacePtr IrisSurfaceRef(IrisSurfacePtr surface);
+_X_EXPORT void IrisSurfaceUnref(IrisSurfacePtr surface);
+_X_EXPORT IrisSurfacePtr IrisSurfaceForDrawable(DrawablePtr drawable);
 
-IrisSurfaceEpochPtr IrisSurfaceEpochRef(IrisSurfaceEpochPtr epoch);
-void IrisSurfaceEpochUnref(IrisSurfaceEpochPtr epoch);
-bool IrisSurfaceEpochBeginRead(IrisSurfaceEpochPtr epoch);
-void IrisSurfaceEpochEndRead(IrisSurfaceEpochPtr epoch);
-bool IrisSurfaceEpochIsCurrent(IrisSurfacePtr surface,
+_X_EXPORT IrisSurfaceEpochPtr IrisSurfaceEpochRef(IrisSurfaceEpochPtr epoch);
+_X_EXPORT void IrisSurfaceEpochUnref(IrisSurfaceEpochPtr epoch);
+_X_EXPORT bool IrisSurfaceEpochBeginRead(IrisSurfaceEpochPtr epoch);
+_X_EXPORT void IrisSurfaceEpochEndRead(IrisSurfaceEpochPtr epoch);
+_X_EXPORT bool IrisSurfaceEpochIsCurrent(IrisSurfacePtr surface,
                                IrisSurfaceEpochPtr epoch);
 uint64_t IrisSurfaceEpochNumber(IrisSurfaceEpochPtr epoch);
 IrisImageDescriptionPtr IrisSurfaceEpochImageDescription(IrisSurfaceEpochPtr epoch);
 IrisPixelFormatPtr IrisSurfaceEpochPixelFormat(IrisSurfaceEpochPtr epoch);
 
 /* DRI2 buffers retain both the Surface incarnation and its captured epoch. */
-bool IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
+_X_EXPORT bool IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
                                   IrisSurfacePtr *surface_out,
                                   IrisSurfaceEpochPtr *epoch_out);
 

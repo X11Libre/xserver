@@ -249,7 +249,7 @@ proc_dri3_buffer_from_pixmap(ClientPtr client)
     }
 
     if (IrisPixmapMarkExposed(pixmap) != Success)
-        LogMessage(X_ERROR, "[DRI3] writable pixmap export raced IRIS admission\\n");
+        LogMessage(X_ERROR, "[DRI3] writable pixmap export raced IRIS admission\n");
 
     X_REPLY_FIELD_CARD32(size);
     X_REPLY_FIELD_CARD16(width);
@@ -491,7 +491,7 @@ proc_dri3_buffers_from_pixmap(ClientPtr client)
             return BadAlloc;
         }
         if (i == 0 && IrisPixmapMarkExposed(pixmap) != Success)
-            LogMessage(X_ERROR, "[DRI3] multi-plane writable export raced IRIS admission\\n");
+            LogMessage(X_ERROR, "[DRI3] multi-plane writable export raced IRIS admission\n");
     }
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
