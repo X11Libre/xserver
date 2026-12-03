@@ -230,13 +230,12 @@ PixmapStorageSetPrivate(PixmapStorageRec *storage, void *private_data,
     if (!storage)
         return FALSE;
 
-    if (storage->private_data == private_data) {
-        storage->destroy = destroy;
-        return TRUE;
-    }
+    if (storage->private_data)
+        return storage->private_data == private_data &&
+            storage->destroy == destroy;
 
-    if (storage->private_data && storage->destroy)
-        storage->destroy(storage->private_data);
+    if (!private_data)
+        return destroy == NULL;
 
     storage->private_data = private_data;
     storage->destroy = destroy;
