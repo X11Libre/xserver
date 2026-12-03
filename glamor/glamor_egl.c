@@ -3415,6 +3415,8 @@ glamor_egl_probe_dri3(glamor_egl_priv_t* glamor_egl, int *caps,
     glamor_egl->has_native_fence_sync =
         epoxy_has_egl_extension(glamor_egl->display, "EGL_ANDROID_native_fence_sync") &&
         epoxy_has_egl_extension(glamor_egl->display, "EGL_KHR_fence_sync");
+    glamor_egl->has_wait_sync = glamor_egl->has_native_fence_sync &&
+        epoxy_has_egl_extension(glamor_egl->display, "EGL_KHR_wait_sync");
 
     if (glamor_egl->fd < 0) {
         return FALSE;
