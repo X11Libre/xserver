@@ -2229,9 +2229,13 @@ DoGetImage(ClientPtr client, int format, Drawable drawable,
 int
 ProcGetImage(ClientPtr client)
 {
-    REQUEST(xGetImageReq);
-
-    REQUEST_SIZE_MATCH(xGetImageReq);
+    X_REQUEST_HEAD_STRUCT(xGetImageReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
+    X_REQUEST_FIELD_CARD32(planeMask);
 
     return DoGetImage(client, stuff->format, stuff->drawable,
                       stuff->x, stuff->y,
