@@ -29,6 +29,8 @@
 #ifndef GLAMOR_H
 #define GLAMOR_H
 
+#include <stdbool.h>
+
 #include <scrnintstr.h>
 #include <pixmapstr.h>
 #include <gcstruct.h>
