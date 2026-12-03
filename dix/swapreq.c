@@ -147,19 +147,6 @@ SProcConfigureWindow(ClientPtr client)
 }
 
 int _X_COLD
-SProcConvertSelection(ClientPtr client)
-{
-    REQUEST(xConvertSelectionReq);
-    REQUEST_SIZE_MATCH(xConvertSelectionReq);
-    swapl(&stuff->requestor);
-    swapl(&stuff->selection);
-    swapl(&stuff->target);
-    swapl(&stuff->property);
-    swapl(&stuff->time);
-    return ((*ProcVector[X_ConvertSelection]) (client));
-}
-
-int _X_COLD
 SProcUngrabButton(ClientPtr client)
 {
     REQUEST(xUngrabButtonReq);
