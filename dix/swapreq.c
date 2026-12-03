@@ -425,24 +425,6 @@ SProcCopyArea(ClientPtr client)
     return ((*ProcVector[X_CopyArea]) (client));
 }
 
-int _X_COLD
-SProcCopyPlane(ClientPtr client)
-{
-    REQUEST(xCopyPlaneReq);
-    REQUEST_SIZE_MATCH(xCopyPlaneReq);
-    swapl(&stuff->srcDrawable);
-    swapl(&stuff->dstDrawable);
-    swapl(&stuff->gc);
-    swaps(&stuff->srcX);
-    swaps(&stuff->srcY);
-    swaps(&stuff->dstX);
-    swaps(&stuff->dstY);
-    swaps(&stuff->width);
-    swaps(&stuff->height);
-    swapl(&stuff->bitPlane);
-    return ((*ProcVector[X_CopyPlane]) (client));
-}
-
 /* cannot use SProcPoly for this one, because xFillPolyReq
    is longer than xPolyPointReq, and we don't want to swap
    the difference as shorts! */
