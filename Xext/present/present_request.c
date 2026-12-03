@@ -32,13 +32,14 @@
 static int
 proc_present_query_version(ClientPtr client)
 {
-    REQUEST(xPresentQueryVersionReq);
+    X_REQUEST_HEAD_STRUCT(xPresentQueryVersionReq);
+    X_REQUEST_FIELD_CARD32(majorVersion);
+    X_REQUEST_FIELD_CARD32(minorVersion);
     xPresentQueryVersionReply reply = {
         .majorVersion = SERVER_PRESENT_MAJOR_VERSION,
         .minorVersion = SERVER_PRESENT_MINOR_VERSION
     };
 
-    REQUEST_SIZE_MATCH(xPresentQueryVersionReq);
     /* From presentproto:
      *
      * The client sends the highest supported version to the server
@@ -366,17 +367,6 @@ proc_present_dispatch(ClientPtr client)
 }
 
 static int _X_COLD
-sproc_present_query_version(ClientPtr client)
-{
-    REQUEST(xPresentQueryVersionReq);
-    REQUEST_SIZE_MATCH(xPresentQueryVersionReq);
-
-    swapl(&stuff->majorVersion);
-    swapl(&stuff->minorVersion);
-    return proc_present_query_version(client);
-}
-
-static int _X_COLD
 sproc_present_notify_msc(ClientPtr client)
 {
     REQUEST(xPresentNotifyMSCReq);
@@ -396,7 +386,7 @@ sproc_present_dispatch(ClientPtr client)
 
     switch (stuff->data) {
         case X_PresentQueryVersion:
-            return sproc_present_query_version(client);
+            return proc_present_query_version(client);
         case X_PresentPixmap:
             return proc_present_pixmap(client);
         case X_PresentNotifyMSC:
