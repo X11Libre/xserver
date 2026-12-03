@@ -5648,16 +5648,16 @@ ProcUngrabKey(ClientPtr client)
 int
 ProcGrabKey(ClientPtr client)
 {
-    WindowPtr pWin;
+    X_REQUEST_HEAD_STRUCT(xGrabKeyReq);
+    X_REQUEST_FIELD_CARD32(grabWindow);
+    X_REQUEST_FIELD_CARD16(modifiers);
 
-    REQUEST(xGrabKeyReq);
+    WindowPtr pWin;
     GrabPtr grab;
     DeviceIntPtr keybd = PickKeyboard(client);
     int rc;
     GrabParameters param;
     GrabMask mask;
-
-    REQUEST_SIZE_MATCH(xGrabKeyReq);
 
     param = (GrabParameters) {
         .grabtype = CORE,
