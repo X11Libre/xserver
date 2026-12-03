@@ -777,8 +777,9 @@ void DRI2InvalidateDrawableAll(DrawablePtr pDraw)
          * Find the top-most window using this pixmap
          */
         while (pWin->parent &&
-               pDraw->pScreen->GetWindowPixmap(pWin->parent) == pPixmap)
+               pDraw->pScreen->GetWindowPixmap(pWin->parent) == pPixmap) {
             pWin = pWin->parent;
+        }
 
         /*
          * Walk the sub-tree to invalidate all of the
@@ -818,8 +819,9 @@ static void DRI2InvalidateDrawableBuffers(DrawablePtr pDraw)
 
 static int DRI2InvalidateBuffersWalk(WindowPtr pWin, void *data)
 {
-    if (pWin->drawable.pScreen->GetWindowPixmap(pWin) != data)
+    if (pWin->drawable.pScreen->GetWindowPixmap(pWin) != data) {
         return WT_DONTWALKCHILDREN;
+    }
 
     DRI2InvalidateDrawableBuffers(&pWin->drawable);
     return WT_WALKCHILDREN;
