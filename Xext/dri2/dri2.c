@@ -766,7 +766,7 @@ DRI2InvalidateWalk(WindowPtr pWin, void *data)
     return WT_WALKCHILDREN;
 }
 
-static void
+void
 DRI2InvalidateDrawableAll(DrawablePtr pDraw)
 {
     if (pDraw->type == DRAWABLE_WINDOW) {
