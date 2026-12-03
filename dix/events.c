@@ -5469,15 +5469,33 @@ CloseDownEvents(void)
 int
 ProcSendEvent(ClientPtr client)
 {
+    X_REQUEST_HEAD_STRUCT(xSendEventReq);
+    X_REQUEST_FIELD_CARD32(destination);
+    X_REQUEST_FIELD_CARD32(eventMask);
+
+    if (client->swapped) {
+        xEvent eventT = { .u.u.type = 0 };
+        EventSwapPtr proc;
+
+        /* Generic events can have variable size, but SendEvent request holds
+           exactly 32B of event data. */
+        if (stuff->event.u.u.type == GenericEvent) {
+            client->errorValue = stuff->event.u.u.type;
+            return BadValue;
+        }
+
+        proc = EventSwapVector[stuff->event.u.u.type & 0177];
+        if (!proc || proc == NotImplemented)
+            return BadValue;
+        (*proc) (&stuff->event, &eventT);
+        stuff->event = eventT;
+    }
+
     WindowPtr pWin;
     WindowPtr effectiveFocus = NullWindow;      /* only set if dest==InputFocus */
     DeviceIntPtr dev = PickPointer(client);
     DeviceIntPtr keybd = GetMaster(dev, MASTER_KEYBOARD);
     SpritePtr pSprite = dev->spriteInfo->sprite;
-
-    REQUEST(xSendEventReq);
-
-    REQUEST_SIZE_MATCH(xSendEventReq);
 
     /* libXext and other extension libraries may set the bit indicating
      * that this event came from a SendEvent request so remove it
