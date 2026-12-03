@@ -275,6 +275,38 @@ xwl_close_screen(ScreenPtr screen)
         zwp_primary_selection_device_manager_v1_destroy(xwl_screen->primary_selection_manager);
         xwl_screen->primary_selection_manager = NULL;
     }
+    if (xwl_screen->compositor) {
+        wl_compositor_destroy(xwl_screen->compositor);
+        xwl_screen->compositor = NULL;
+    }
+    if (xwl_screen->shm) {
+        wl_shm_destroy(xwl_screen->shm);
+        xwl_screen->shm = NULL;
+    }
+    if (xwl_screen->xdg_wm_base) {
+        xdg_wm_base_destroy(xwl_screen->xdg_wm_base);
+        xwl_screen->xdg_wm_base = NULL;
+    }
+    if (xwl_screen->xdg_output_manager) {
+        zxdg_output_manager_v1_destroy(xwl_screen->xdg_output_manager);
+        xwl_screen->xdg_output_manager = NULL;
+    }
+    if (xwl_screen->viewporter) {
+        wp_viewporter_destroy(xwl_screen->viewporter);
+        xwl_screen->viewporter = NULL;
+    }
+    if (xwl_screen->xwayland_shell) {
+        xwayland_shell_v1_destroy(xwl_screen->xwayland_shell);
+        xwl_screen->xwayland_shell = NULL;
+    }
+    if (xwl_screen->tearing_control_manager) {
+        wp_tearing_control_manager_v1_destroy(xwl_screen->tearing_control_manager);
+        xwl_screen->tearing_control_manager = NULL;
+    }
+    if (xwl_screen->fractional_scale_manager) {
+        wp_fractional_scale_manager_v1_destroy(xwl_screen->fractional_scale_manager);
+        xwl_screen->fractional_scale_manager = NULL;
+    }
 
     struct xwl_drm_lease_device *device_data, *next;
     xorg_list_for_each_entry_safe(device_data, next,
