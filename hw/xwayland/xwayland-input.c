@@ -3397,6 +3397,39 @@ xwl_screen_release_tablet_manager(struct xwl_screen *xwl_screen)
     }
 }
 
+void
+xwl_screen_release_input_extensions(struct xwl_screen *xwl_screen)
+{
+    if (xwl_screen->shortcuts_inhibit) {
+        zwp_keyboard_shortcuts_inhibitor_v1_destroy(xwl_screen->shortcuts_inhibit);
+        xwl_screen->shortcuts_inhibit = NULL;
+    }
+    if (xwl_screen->shortcuts_inhibit_manager) {
+        zwp_keyboard_shortcuts_inhibit_manager_v1_destroy(xwl_screen->shortcuts_inhibit_manager);
+        xwl_screen->shortcuts_inhibit_manager = NULL;
+    }
+    if (xwl_screen->relative_pointer_manager) {
+        zwp_relative_pointer_manager_v1_destroy(xwl_screen->relative_pointer_manager);
+        xwl_screen->relative_pointer_manager = NULL;
+    }
+    if (xwl_screen->pointer_constraints) {
+        zwp_pointer_constraints_v1_destroy(xwl_screen->pointer_constraints);
+        xwl_screen->pointer_constraints = NULL;
+    }
+    if (xwl_screen->pointer_gestures) {
+        zwp_pointer_gestures_v1_destroy(xwl_screen->pointer_gestures);
+        xwl_screen->pointer_gestures = NULL;
+    }
+    if (xwl_screen->wp_grab) {
+        zwp_xwayland_keyboard_grab_manager_v1_destroy(xwl_screen->wp_grab);
+        xwl_screen->wp_grab = NULL;
+    }
+    if (xwl_screen->system_bell) {
+        xdg_system_bell_v1_destroy(xwl_screen->system_bell);
+        xwl_screen->system_bell = NULL;
+    }
+}
+
 static void
 init_relative_pointer_manager(struct xwl_screen *xwl_screen,
                               uint32_t id, uint32_t version)

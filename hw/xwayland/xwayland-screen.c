@@ -267,6 +267,7 @@ xwl_close_screen(ScreenPtr screen)
         xwl_seat_destroy(xwl_seat);
 
     xwl_screen_release_tablet_manager(xwl_screen);
+    xwl_screen_release_input_extensions(xwl_screen);
     if (xwl_screen->data_device_manager) {
         wl_data_device_manager_destroy(xwl_screen->data_device_manager);
         xwl_screen->data_device_manager = NULL;

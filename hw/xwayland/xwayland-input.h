@@ -219,5 +219,6 @@ void xwl_seat_confine_pointer(struct xwl_seat *xwl_seat,
 void xwl_seat_unconfine_pointer(struct xwl_seat *xwl_seat);
 
 void xwl_screen_release_tablet_manager(struct xwl_screen *xwl_screen);
+void xwl_screen_release_input_extensions(struct xwl_screen *xwl_screen);
 
 #endif /* XWAYLAND_INPUT_H */
