@@ -325,6 +325,9 @@ AllocatePixmap(ScreenPtr pScreen, int pixDataSize)
 void
 FreePixmap(PixmapPtr pPixmap)
 {
+    if (pixmap_storage_key.initialized)
+        pixmap_storage_pixmap_destroy(NULL, pPixmap->drawable.pScreen, pPixmap);
+
     dixFiniPrivates(pPixmap, PRIVATE_PIXMAP);
     free(pPixmap);
 }
