@@ -949,11 +949,9 @@ ProcQueryTree(ClientPtr client)
         .nChildren = numChildren,
     };
 
-    if (client->swapped) {
-        swapl(&reply.root);
-        swapl(&reply.parent);
-        swaps(&reply.nChildren);
-    }
+    X_REPLY_FIELD_CARD32(root);
+    X_REPLY_FIELD_CARD32(parent);
+    X_REPLY_FIELD_CARD16(nChildren);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
