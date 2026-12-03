@@ -100,6 +100,7 @@ static uint64_t iris_next_context_incarnation = 1;
 typedef struct _IrisScreenOpsRec {
     ScreenPtr screen;
     Bool (*finish_if_initialized)(ScreenPtr);
+    uint32_t capabilities;
     struct _IrisScreenOpsRec *next;
 } IrisScreenOpsRec, *IrisScreenOpsPtr;
 
@@ -433,6 +434,7 @@ IrisScreenRegisterQueueDrain(ScreenPtr screen, Bool (*finish)(ScreenPtr))
     for (ops = iris_screen_ops; ops; ops = ops->next) {
         if (ops->screen == screen) {
             ops->finish_if_initialized = finish;
+            ops->capabilities |= IRIS_SURFACE_CAP_QUEUE_DRAIN;
             return true;
         }
     }
@@ -443,6 +445,7 @@ IrisScreenRegisterQueueDrain(ScreenPtr screen, Bool (*finish)(ScreenPtr))
 
     ops->screen = screen;
     ops->finish_if_initialized = finish;
+    ops->capabilities = IRIS_SURFACE_CAP_QUEUE_DRAIN;
     ops->next = iris_screen_ops;
     iris_screen_ops = ops;
     return true;
@@ -475,6 +478,45 @@ IrisScreenFinishIfInitialized(ScreenPtr screen)
     }
 
     return false;
+}
+
+bool
+IrisScreenSetSurfaceCapabilities(ScreenPtr screen, uint32_t capabilities)
+{
+    IrisScreenOpsPtr ops;
+
+    for (ops = iris_screen_ops; ops; ops = ops->next) {
+        if (ops->screen == screen) {
+            if ((capabilities & IRIS_SURFACE_CAP_QUEUE_DRAIN) &&
+                !ops->finish_if_initialized)
+                return false;
+
+            ops->capabilities = capabilities;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+uint32_t
+IrisScreenSurfaceCapabilities(ScreenPtr screen)
+{
+    IrisScreenOpsPtr ops;
+
+    for (ops = iris_screen_ops; ops; ops = ops->next) {
+        if (ops->screen == screen)
+            return ops->capabilities;
+    }
+
+    return 0;
+}
+
+bool
+IrisScreenHasSurfaceCapability(ScreenPtr screen)
+{
+    return (IrisScreenSurfaceCapabilities(screen) & IRIS_SURFACE_CAP_REQUIRED) ==
+        IRIS_SURFACE_CAP_REQUIRED;
 }
 
 bool
@@ -775,6 +817,7 @@ IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
         !window->viewable || window->redirectDraw == RedirectDrawNone ||
         !CompositeWindowManualRedirectOwner(owner, window) ||
         dixLookupPrivate(&window->devPrivates, &iris_window_private_key) ||
+        !IrisScreenHasSurfaceCapability(window->drawable.pScreen) ||
         !IrisScreenFinishIfInitialized(window->drawable.pScreen))
         return NULL;
 
