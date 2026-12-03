@@ -308,8 +308,15 @@ static IrisSurfaceEpochPtr iris_surface_epoch_create(IrisSurfacePtr surface, Pix
         return NULL;
     }
 
+    epoch->surface = IrisSurfaceRef(surface);
+    if (!epoch->surface) {
+        iris_association_unref(epoch->association);
+        free(epoch);
+        PixmapStorageUnref(storage);
+        return NULL;
+    }
+
     epoch->refcnt = 1;
-    epoch->surface = surface;
     epoch->number = ++surface->next_epoch;
     epoch->pixmap = pixmap;
     epoch->width = pixmap->drawable.width;
@@ -934,11 +941,14 @@ void IrisSurfaceEpochUnref(IrisSurfaceEpochPtr epoch) {
         return;
     }
 
+    IrisSurfacePtr surface = epoch->surface;
+
     iris_storage_retire_epoch(epoch);
     iris_association_unref(epoch->association);
     dixDestroyPixmap(epoch->pixmap, 0);
     PixmapStorageUnref(epoch->storage);
     free(epoch);
+    IrisSurfaceUnref(surface);
 }
 
 bool IrisSurfaceEpochBeginRead(IrisSurfaceEpochPtr epoch) {
@@ -961,6 +971,7 @@ bool IrisSurfaceEpochBeginRead(IrisSurfaceEpochPtr epoch) {
 
 void IrisSurfaceEpochEndRead(IrisSurfaceEpochPtr epoch) {
     IrisPixmapStorageStatePtr state;
+    IrisSurfacePtr surface;
 
     if (!epoch) {
         return;
@@ -971,11 +982,18 @@ void IrisSurfaceEpochEndRead(IrisSurfaceEpochPtr epoch) {
         state->read_refs--;
     }
 
+    surface = epoch->surface;
+    if (state && state->read_refs == 0 && surface && surface->suspended &&
+        !surface->revoked && surface->window) {
+        IrisWindowGeometryChanged(surface->window);
+    }
+
     IrisSurfaceEpochUnref(epoch);
 }
 
 bool IrisSurfaceEpochIsCurrent(IrisSurfacePtr surface, IrisSurfaceEpochPtr epoch) {
-    return surface && epoch && !surface->revoked && !surface->suspended &&
+    return surface && epoch && epoch->surface == surface &&
+        !surface->revoked && !surface->suspended &&
         surface->current_epoch == epoch && !epoch->retired &&
         PixmapStorageGet(epoch->pixmap) == epoch->storage;
 }
