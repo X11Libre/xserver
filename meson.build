@@ -3,7 +3,7 @@ project('xserver', 'c',
             'buildtype=debugoptimized',
             'c_std=gnu99',
         ],
-        version: '25.1.12-rc1',
+        version: '25.1.12-rc2',
         meson_version: '>= 0.61.0',
 )
 release_date = '2026-11-20'
