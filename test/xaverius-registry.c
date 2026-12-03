@@ -2944,9 +2944,16 @@ xaverius_registry_retain_overflow(void)
     assert(res == XAVERIUS_REGISTRY_INTERNAL_ERROR);
     assert(role->caller_refcount == UINT32_MAX);  /* unchanged */
 
-    /* Release a few to bring it back down */
+    /* Restore counter and perform proper shutdown */
+    role->caller_refcount = 1;
+    /* Release the Create reference before finalization */
     assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
-    assert(role->caller_refcount == UINT32_MAX - 1);
+    assert(role->caller_refcount == 0);
+    assert(XaveriusRegistryBeginShutdown() == true);
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
 
     XaveriusRegistryFini();
 }
@@ -2962,6 +2969,7 @@ xaverius_registry_retain_overflow_registration(void)
     XaveriusDeviceBackendRegistration reg;
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
+    XaveriusRegistryResult res;
 
     create_test_lease();
 
@@ -2988,8 +2996,17 @@ xaverius_registry_retain_overflow_registration(void)
 
     /* Restore counter and clean up */
     role->caller_refcount = 1;
-    XaveriusModuleRoleFinalize(role);
-    XaveriusModuleRoleRelease(role, role->role_generation);
+    assert(XaveriusRegistryBeginShutdown() == true);
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+
+    /* Release Create reference before finalization */
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role->caller_refcount == 0);
+
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
+
     XaveriusRegistryFini();
 }
 
