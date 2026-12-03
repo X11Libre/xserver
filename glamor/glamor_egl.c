@@ -1715,6 +1715,7 @@ bool
 glamor_egl_wait_fence_fd(ScreenPtr screen, int fd)
 {
     glamor_egl_priv_t *glamor_egl = NULL;
+    glamor_screen_private *glamor_priv = NULL;
     EGLSyncKHR sync = EGL_NO_SYNC_KHR;
     int fallback_fd;
     bool waited = false;
@@ -1736,16 +1737,17 @@ glamor_egl_wait_fence_fd(ScreenPtr screen, int fd)
 
     if (screen) {
         glamor_egl = glamor_egl_get_screen_private(screen);
+        glamor_priv = glamor_get_screen_private(screen);
     }
 
-    if (glamor_egl && glamor_egl->has_native_fence_sync &&
-        glamor_egl->has_wait_sync) {
+    if (glamor_egl && glamor_priv &&
+        glamor_egl->has_native_fence_sync && glamor_egl->has_wait_sync) {
         const EGLint attribs[] = {
             EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fd,
             EGL_NONE
         };
 
-        glamor_make_current(glamor_get_screen_private(screen));
+        glamor_make_current(glamor_priv);
         sync = eglCreateSyncKHR(glamor_egl->display,
                                 EGL_SYNC_NATIVE_FENCE_ANDROID, attribs);
         if (sync != EGL_NO_SYNC_KHR) {
