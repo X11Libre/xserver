@@ -70,3 +70,11 @@ protocol request.
 
 For these issues a public issue and/or merge request should be filed in our
 GitLab: https://gitlab.freedesktop.org/xorg/xserver/
+
+## Issues requiring non-compliant hardware
+
+An issue that can only be triggered on specific hardware that does not comply
+with the relevant specifications is not considered a security issue.
+
+For these issues a public issue and/or merge request should be filed in our
+GitLab: https://gitlab.freedesktop.org/xorg/xserver/
