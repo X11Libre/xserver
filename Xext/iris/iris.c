@@ -1421,7 +1421,7 @@ uint64_t IrisSourceSnapshotEpoch(IrisSourceSnapshotPtr snapshot)
     return snapshot ? snapshot->epoch_number : 0;
 }
 
-bool IrisSourceSnapshotMarkComplete(IrisSourceSnapshotPtr snapshot)
+bool IrisSourceSnapshotIsCurrent(IrisSourceSnapshotPtr snapshot)
 {
     IrisSurfacePtr surface;
 
@@ -1429,6 +1429,23 @@ bool IrisSourceSnapshotMarkComplete(IrisSourceSnapshotPtr snapshot)
         return false;
     }
 
+    surface = snapshot->surface;
+    return surface && surface->snapshot_inflight && !surface->revoked &&
+        !surface->suspended && surface->current_epoch &&
+        surface->current_epoch->number == snapshot->epoch_number &&
+        surface->dirty_serial == snapshot->source_revision;
+}
+
+bool IrisSourceSnapshotMarkComplete(IrisSourceSnapshotPtr snapshot)
+{
+    IrisSurfacePtr surface;
+    bool current;
+
+    if (!snapshot || snapshot->finished) {
+        return false;
+    }
+
+    current = IrisSourceSnapshotIsCurrent(snapshot);
     snapshot->finished = true;
     surface = snapshot->surface;
     if (!surface) {
@@ -1436,9 +1453,7 @@ bool IrisSourceSnapshotMarkComplete(IrisSourceSnapshotPtr snapshot)
     }
 
     surface->snapshot_inflight = false;
-    if (surface->revoked || surface->suspended || !surface->current_epoch ||
-        surface->current_epoch->number != snapshot->epoch_number ||
-        surface->dirty_serial != snapshot->source_revision) {
+    if (!current) {
         return false;
     }
 
