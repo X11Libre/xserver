@@ -1595,6 +1595,9 @@ __glXQueryServerString(CARD32 name)
 
     cookie = xcb_glx_query_server_string(HostX.conn, HostX.screen, name);
     reply = xcb_glx_query_server_string_reply(HostX.conn, cookie, NULL);
+    if (!reply)
+        return NULL;
+
     str = xcb_glx_query_server_string_string(reply);
 
     /* The spec doesn't mention this, but the Xorg server replies with
@@ -1625,9 +1628,12 @@ ephyr_glamor_init(ScreenPtr screen)
         FatalError("Failed to initialize glamor\n");
         return FALSE;
     }
-    hostx_glx_exts = __glXQueryServerString(GLX_EXTENSIONS);
-    if (epoxy_extension_in_string(hostx_glx_exts,"GLX_EXT_libglvnd"))
-        glvnd_vendors = __glXQueryServerString(GLX_VENDOR_NAMES_EXT);
+    if (hostx_has_extension(&xcb_glx_id)) {
+        hostx_glx_exts = __glXQueryServerString(GLX_EXTENSIONS);
+        if (hostx_glx_exts &&
+            epoxy_extension_in_string(hostx_glx_exts, "GLX_EXT_libglvnd"))
+            glvnd_vendors = __glXQueryServerString(GLX_VENDOR_NAMES_EXT);
+    }
 
     if (glvnd_vendors) {
         HostX.glvnd_vendor = _XStrtok(glvnd_vendors, " ", saveptr);
