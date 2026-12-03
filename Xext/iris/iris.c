@@ -738,8 +738,13 @@ bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
 }
 
 int IrisPixmapCanExposeWritable(PixmapPtr pixmap) {
-    IrisPixmapStorageStatePtr state = iris_storage_state(pixmap, true);
+    IrisPixmapStorageStatePtr state;
 
+    if (!pixmap) {
+        return BadPixmap;
+    }
+
+    state = iris_storage_state(pixmap, true);
     if (!state) {
         return BadAlloc;
     }
@@ -804,9 +809,14 @@ void IrisPixmapBackingExchanged(PixmapPtr pixmap, PixmapPtr old_backing) {
 }
 
 int IrisPixmapMarkExposed(PixmapPtr pixmap) {
-    IrisPixmapStorageStatePtr state = iris_storage_state(pixmap, true);
+    IrisPixmapStorageStatePtr state;
     IrisSurfacePtr surface = NULL;
 
+    if (!pixmap) {
+        return BadPixmap;
+    }
+
+    state = iris_storage_state(pixmap, true);
     if (!state) {
         return BadAlloc;
     }
@@ -818,7 +828,7 @@ int IrisPixmapMarkExposed(PixmapPtr pixmap) {
     state->exposed = true;
     if (surface || state->read_refs != 0) {
         if (surface) {
-            IrisSurfaceSuspend(surface);
+            iris_surface_revoke(surface, true);
         }
         return BadAccess;
     }
@@ -1088,9 +1098,17 @@ bool IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
     *surface_out = NULL;
     *epoch_out = NULL;
 
+    if (!drawable || !pixmap || !surface_out || !epoch_out) {
+        return false;
+    }
+
     surface = IrisSurfaceForDrawable(drawable);
-    if (!surface || surface->revoked || !surface->current_epoch) {
+    if (!surface) {
         return true;
+    }
+
+    if (surface->revoked || surface->suspended || !surface->current_epoch) {
+        return false;
     }
 
     epoch = surface->current_epoch;
