@@ -356,10 +356,7 @@ _X_EXPORT bool IrisSourceSnapshotMarkComplete(IrisSourceSnapshotPtr snapshot);
 
 /** @brief Return the Window geometry captured with the source snapshot. */
 void IrisSourceSnapshotWindowGeometry(IrisSourceSnapshotPtr snapshot,
-                                      unsigned int *width,
-                                      unsigned int *height,
-                                      int16_t *x, int16_t *y,
-                                      uint16_t *border_width);
+                                      IrisWindowGeometryRec *geometry);
 
 /**
  * Check whether a Pixmap may be handed to an independent writable client.
