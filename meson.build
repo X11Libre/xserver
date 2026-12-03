@@ -4,7 +4,7 @@ project('xserver', 'c',
             'c_std=gnu99',
             'warning_level=1',
         ],
-        version: '25.2.4-rc1',
+        version: '25.2.4-rc2',
         meson_version: '>= 0.61.0',
 )
 release_date = '2026-11-20'
