@@ -343,19 +343,12 @@ uint64_t IrisSourceSnapshotRevision(IrisSourceSnapshotPtr snapshot);
 uint64_t IrisSourceSnapshotEpoch(IrisSourceSnapshotPtr snapshot);
 
 /**
- * Complete downstream transformation/publication of a source snapshot.
- *
- * The Surface dirty flag is cleared only if this snapshot still represents
- * the current epoch and latest source revision. Otherwise the newer revision
- * remains dirty and must be captured separately.
- *
- * @param snapshot Snapshot whose downstream work completed.
- * @return true if this snapshot cleared the current dirty revision.
- */
-/**
  * Check whether this snapshot still represents the Surface's latest revision.
  * Call before publishing a transformed result; stale snapshots remain valid
  * immutable data but must not overtake a newer source revision.
+ *
+ * @param snapshot Snapshot to check.
+ * @return true if it still matches the current epoch and source revision.
  */
 _X_EXPORT bool IrisSourceSnapshotIsCurrent(IrisSourceSnapshotPtr snapshot);
 
