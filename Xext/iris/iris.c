@@ -101,61 +101,69 @@ static uint64_t iris_next_context_incarnation = 1;
 
 typedef struct _IrisScreenOpsRec {
     ScreenPtr screen;
-    Bool (*finish_if_initialized)(ScreenPtr);
+    bool (*finish_if_initialized)(ScreenPtr);
     uint32_t capabilities;
     struct _IrisScreenOpsRec *next;
 } IrisScreenOpsRec, *IrisScreenOpsPtr;
 
 static IrisScreenOpsPtr iris_screen_ops;
 
-static ScreenPtr
-iris_logical_screen(ScreenPtr screen)
+static ScreenPtr iris_logical_screen(ScreenPtr screen)
 {
 #ifdef XINERAMA
     if (PanoramiXIsEnabled() && screenInfo.numScreens > 0)
+        {
         return screenInfo.screens[0];
+    }
 #endif
     return screen;
 }
 
-static IrisPixmapAssociationPtr
-iris_association_ref(IrisPixmapAssociationPtr association)
+static IrisPixmapAssociationPtr iris_association_ref(IrisPixmapAssociationPtr association)
 {
     if (!association)
+        {
         return NULL;
+    }
 
     assert(association->refcnt > 0);
     if (association->refcnt == UINT_MAX)
+        {
         return NULL;
+    }
 
     association->refcnt++;
     return association;
 }
 
-static void
-iris_association_unref(IrisPixmapAssociationPtr association)
+static void iris_association_unref(IrisPixmapAssociationPtr association)
 {
     if (!association)
+        {
         return;
+    }
 
     assert(association->refcnt > 0);
     if (--association->refcnt != 0)
+        {
         return;
+    }
 
     IrisImageDescriptionUnref(association->description);
     IrisPixelFormatUnref(association->format);
     free(association);
 }
 
-static IrisPixmapAssociationPtr
-iris_association_create(IrisImageDescriptionPtr desc,
+static IrisPixmapAssociationPtr iris_association_create(IrisImageDescriptionPtr desc,
                         IrisPixelFormatPtr format)
 {
     IrisPixmapAssociationPtr association;
 
     association = calloc(1, sizeof(*association));
     if (!association)
+        {
         return NULL;
+    }
 
     association->description = IrisImageDescriptionRef(desc);
     association->format = IrisPixelFormatRef(format);
@@ -170,8 +178,7 @@ iris_association_create(IrisImageDescriptionPtr desc,
     return association;
 }
 
-static void
-iris_storage_state_destroy(void *data)
+static void iris_storage_state_destroy(void *data)
 {
     IrisPixmapStorageStatePtr state = data;
 
@@ -179,26 +186,33 @@ iris_storage_state_destroy(void *data)
     free(state);
 }
 
-static IrisPixmapStorageStatePtr
-iris_storage_state(PixmapPtr pixmap, bool create)
+static IrisPixmapStorageStatePtr iris_storage_state(PixmapPtr pixmap, bool create)
 {
     PixmapStorageRec *storage;
     IrisPixmapStorageStatePtr state;
 
     if (!pixmap)
+        {
         return NULL;
+    }
 
     storage = create ? PixmapStorageCreate(pixmap) : PixmapStorageGet(pixmap);
     if (!storage)
+        {
         return NULL;
+    }
 
     state = PixmapStorageGetPrivate(storage);
     if (state || !create)
+        {
         return state;
+    }
 
     state = calloc(1, sizeof(*state));
     if (!state)
+        {
         return NULL;
+    }
 
     if (!PixmapStorageSetPrivate(storage, state, iris_storage_state_destroy)) {
         free(state);
@@ -208,45 +222,54 @@ iris_storage_state(PixmapPtr pixmap, bool create)
     return state;
 }
 
-static bool
-iris_storage_can_protect(IrisPixmapStorageStatePtr state,
+static bool iris_storage_can_protect(IrisPixmapStorageStatePtr state,
                          IrisSurfacePtr surface)
 {
     if (!state || state->exposed)
+        {
         return false;
+    }
 
     if (state->active_epoch && state->active_epoch->surface != surface)
+        {
         return false;
+    }
 
     if (state->read_refs && (!state->active_epoch ||
                              state->active_epoch->surface != surface))
+        {
         return false;
+    }
 
     return true;
 }
 
-static void
-iris_storage_retire_epoch(IrisSurfaceEpochPtr epoch)
+static void iris_storage_retire_epoch(IrisSurfaceEpochPtr epoch)
 {
     IrisPixmapStorageStatePtr state;
 
     if (!epoch || epoch->retired)
+        {
         return;
+    }
 
     state = PixmapStorageGetPrivate(epoch->storage);
     if (state && state->active_epoch == epoch)
+        {
         state->active_epoch = NULL;
+    }
 
     epoch->retired = true;
 }
 
-static void
-iris_surface_unlink_context(IrisSurfacePtr surface)
+static void iris_surface_unlink_context(IrisSurfacePtr surface)
 {
     IrisSurfacePtr *link;
 
     if (!surface->context)
+        {
         return;
+    }
 
     for (link = &surface->context->surfaces; *link; link = &(*link)->context_next) {
         if (*link == surface) {
@@ -259,37 +282,45 @@ iris_surface_unlink_context(IrisSurfacePtr surface)
     surface->context_next = NULL;
 }
 
-static void
-iris_surface_invalidate_dri2(WindowPtr window)
+static void iris_surface_invalidate_dri2(WindowPtr window)
 {
 #ifdef DRI2
     if (window)
+        {
         DRI2InvalidateDrawableBuffersAll(&window->drawable);
+    }
 #else
     (void) window;
 #endif
 }
 
-static IrisSurfaceEpochPtr
-iris_surface_epoch_create(IrisSurfacePtr surface, PixmapPtr pixmap)
+static IrisSurfaceEpochPtr iris_surface_epoch_create(IrisSurfacePtr surface, PixmapPtr pixmap)
 {
     IrisSurfaceEpochPtr epoch;
     IrisPixmapStorageStatePtr state;
     PixmapStorageRec *storage;
 
     if (!surface || !pixmap || surface->next_epoch == UINT64_MAX)
+        {
         return NULL;
+    }
 
     state = iris_storage_state(pixmap, true);
     if (!iris_storage_can_protect(state, surface))
+        {
         return NULL;
+    }
 
     if (!IrisPixmapAssociate(pixmap, surface->description, surface->format))
+        {
         return NULL;
+    }
 
     storage = PixmapStorageRef(PixmapStorageCreate(pixmap));
     if (!storage)
+        {
         return NULL;
+    }
 
     epoch = calloc(1, sizeof(*epoch));
     if (!epoch) {
@@ -317,15 +348,16 @@ iris_surface_epoch_create(IrisSurfacePtr surface, PixmapPtr pixmap)
     return epoch;
 }
 
-static bool
-iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap)
+static bool iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap)
 {
     IrisSurfaceEpochPtr epoch;
     IrisSurfaceEpochPtr old_epoch;
     IrisPixmapStorageStatePtr state;
 
     if (!surface || surface->revoked || !surface->window || !pixmap)
+        {
         return false;
+    }
 
     old_epoch = surface->current_epoch;
     if (old_epoch && old_epoch->pixmap == pixmap &&
@@ -334,7 +366,9 @@ iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap)
         old_epoch->height == pixmap->drawable.height &&
         old_epoch->window_width == surface->window->drawable.width &&
         old_epoch->window_height == surface->window->drawable.height)
+        {
         return true;
+    }
 
     epoch = iris_surface_epoch_create(surface, pixmap);
     if (!epoch) {
@@ -364,16 +398,19 @@ iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap)
     return true;
 }
 
-static void
-iris_surface_revoke(IrisSurfacePtr surface, bool invalidate)
+static void iris_surface_revoke(IrisSurfacePtr surface, bool invalidate)
 {
     IrisSurfaceEpochPtr epoch;
 
     if (!surface || surface->revoked)
+        {
         return;
+    }
 
     if (invalidate)
+        {
         iris_surface_invalidate_dri2(surface->window);
+    }
 
     epoch = surface->current_epoch;
     surface->current_epoch = NULL;
@@ -394,15 +431,16 @@ iris_surface_revoke(IrisSurfacePtr surface, bool invalidate)
     IrisSurfaceUnref(surface);
 }
 
-static int
-iris_context_resource_destroy(void *value, XID id)
+static int iris_context_resource_destroy(void *value, XID id)
 {
     IrisContextPtr context = value;
 
     (void) id;
 
     while (context->surfaces)
+        {
         iris_surface_revoke(context->surfaces, true);
+    }
 
     IrisContextPtr *link;
     for (link = &iris_contexts; *link; link = &(*link)->next) {
@@ -416,8 +454,7 @@ iris_context_resource_destroy(void *value, XID id)
     return Success;
 }
 
-static void
-iris_window_destroy(CallbackListPtr *pcbl, ScreenPtr screen, WindowPtr window)
+static void iris_window_destroy(CallbackListPtr *pcbl, ScreenPtr screen, WindowPtr window)
 {
     IrisSurfacePtr surface;
 
@@ -426,16 +463,19 @@ iris_window_destroy(CallbackListPtr *pcbl, ScreenPtr screen, WindowPtr window)
 
     surface = dixLookupPrivate(&window->devPrivates, &iris_window_private_key);
     if (surface)
+        {
         iris_surface_revoke(surface, false);
+    }
 }
 
-bool
-IrisScreenRegisterQueueDrain(ScreenPtr screen, Bool (*finish)(ScreenPtr))
+bool IrisScreenRegisterQueueDrain(ScreenPtr screen, bool (*finish)(ScreenPtr))
 {
     IrisScreenOpsPtr ops;
 
     if (!screen || !finish)
+        {
         return false;
+    }
 
     for (ops = iris_screen_ops; ops; ops = ops->next) {
         if (ops->screen == screen) {
@@ -447,7 +487,9 @@ IrisScreenRegisterQueueDrain(ScreenPtr screen, Bool (*finish)(ScreenPtr))
 
     ops = calloc(1, sizeof(*ops));
     if (!ops)
+        {
         return false;
+    }
 
     ops->screen = screen;
     ops->finish_if_initialized = finish;
@@ -457,8 +499,7 @@ IrisScreenRegisterQueueDrain(ScreenPtr screen, Bool (*finish)(ScreenPtr))
     return true;
 }
 
-void
-IrisScreenUnregisterQueueDrain(ScreenPtr screen)
+void IrisScreenUnregisterQueueDrain(ScreenPtr screen)
 {
     IrisScreenOpsPtr *link;
 
@@ -473,21 +514,21 @@ IrisScreenUnregisterQueueDrain(ScreenPtr screen)
     }
 }
 
-bool
-IrisScreenFinishIfInitialized(ScreenPtr screen)
+bool IrisScreenFinishIfInitialized(ScreenPtr screen)
 {
     IrisScreenOpsPtr ops;
 
     for (ops = iris_screen_ops; ops; ops = ops->next) {
         if (ops->screen == screen)
+            {
             return ops->finish_if_initialized(screen);
+        }
     }
 
     return false;
 }
 
-bool
-IrisScreenSetSurfaceCapabilities(ScreenPtr screen, uint32_t capabilities)
+bool IrisScreenSetSurfaceCapabilities(ScreenPtr screen, uint32_t capabilities)
 {
     IrisScreenOpsPtr ops;
 
@@ -495,7 +536,9 @@ IrisScreenSetSurfaceCapabilities(ScreenPtr screen, uint32_t capabilities)
         if (ops->screen == screen) {
             if ((capabilities & IRIS_SURFACE_CAP_QUEUE_DRAIN) &&
                 !ops->finish_if_initialized)
+                {
                 return false;
+            }
 
             ops->capabilities = capabilities;
             return true;
@@ -505,36 +548,39 @@ IrisScreenSetSurfaceCapabilities(ScreenPtr screen, uint32_t capabilities)
     return false;
 }
 
-uint32_t
-IrisScreenSurfaceCapabilities(ScreenPtr screen)
+uint32_t IrisScreenSurfaceCapabilities(ScreenPtr screen)
 {
     IrisScreenOpsPtr ops;
 
     for (ops = iris_screen_ops; ops; ops = ops->next) {
         if (ops->screen == screen)
+            {
             return ops->capabilities;
+        }
     }
 
     return 0;
 }
 
-bool
-IrisScreenHasSurfaceCapability(ScreenPtr screen)
+bool IrisScreenHasSurfaceCapability(ScreenPtr screen)
 {
     return (IrisScreenSurfaceCapabilities(screen) & IRIS_SURFACE_CAP_REQUIRED) ==
         IRIS_SURFACE_CAP_REQUIRED;
 }
 
-bool
-IrisInit(void)
+bool IrisInit(void)
 {
     if (!dixRegisterPrivateKey(&iris_window_private_key, PRIVATE_WINDOW, 0))
+        {
         return false;
+    }
 
     iris_context_resource_type =
         CreateNewResourceType(iris_context_resource_destroy, "IRISContext");
     if (!iris_context_resource_type)
+        {
         return false;
+    }
 
     DIX_FOR_EACH_GPU_SCREEN({
         dixScreenHookWindowDestroy(walkScreen, iris_window_destroy);
@@ -547,13 +593,14 @@ IrisInit(void)
     return true;
 }
 
-IrisImageDescriptionPtr
-IrisImageDescriptionCreate(void *data, IrisObjectDestroyProc destroy)
+IrisImageDescriptionPtr IrisImageDescriptionCreate(void *data, IrisObjectDestroyProc destroy)
 {
     IrisImageDescriptionPtr desc = calloc(1, sizeof(*desc));
 
     if (!desc)
+        {
         return NULL;
+    }
 
     desc->refcnt = 1;
     desc->data = data;
@@ -561,37 +608,44 @@ IrisImageDescriptionCreate(void *data, IrisObjectDestroyProc destroy)
     return desc;
 }
 
-IrisImageDescriptionPtr
-IrisImageDescriptionRef(IrisImageDescriptionPtr desc)
+IrisImageDescriptionPtr IrisImageDescriptionRef(IrisImageDescriptionPtr desc)
 {
     if (!desc)
+        {
         return NULL;
+    }
 
     assert(desc->refcnt > 0);
     if (desc->refcnt == UINT_MAX)
+        {
         return NULL;
+    }
 
     desc->refcnt++;
     return desc;
 }
 
-void
-IrisImageDescriptionUnref(IrisImageDescriptionPtr desc)
+void IrisImageDescriptionUnref(IrisImageDescriptionPtr desc)
 {
     if (!desc)
+        {
         return;
+    }
 
     assert(desc->refcnt > 0);
     if (--desc->refcnt != 0)
+        {
         return;
+    }
 
     if (desc->destroy)
+        {
         desc->destroy(desc->data);
+    }
     free(desc);
 }
 
-IrisPixelFormatPtr
-IrisPixelFormatCreate(IrisPixelFormatMatchesPixmapProc matches,
+IrisPixelFormatPtr IrisPixelFormatCreate(IrisPixelFormatMatchesPixmapProc matches,
                       void *data, IrisObjectDestroyProc destroy)
 {
     IrisPixelFormatPtr format = calloc(1, sizeof(*format));
@@ -608,37 +662,44 @@ IrisPixelFormatCreate(IrisPixelFormatMatchesPixmapProc matches,
     return format;
 }
 
-IrisPixelFormatPtr
-IrisPixelFormatRef(IrisPixelFormatPtr format)
+IrisPixelFormatPtr IrisPixelFormatRef(IrisPixelFormatPtr format)
 {
     if (!format)
+        {
         return NULL;
+    }
 
     assert(format->refcnt > 0);
     if (format->refcnt == UINT_MAX)
+        {
         return NULL;
+    }
 
     format->refcnt++;
     return format;
 }
 
-void
-IrisPixelFormatUnref(IrisPixelFormatPtr format)
+void IrisPixelFormatUnref(IrisPixelFormatPtr format)
 {
     if (!format)
+        {
         return;
+    }
 
     assert(format->refcnt > 0);
     if (--format->refcnt != 0)
+        {
         return;
+    }
 
     if (format->destroy)
+        {
         format->destroy(format->data);
+    }
     free(format);
 }
 
-bool
-IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
+bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
                     IrisPixelFormatPtr format)
 {
     IrisPixmapStorageStatePtr state;
@@ -646,62 +707,82 @@ IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
 
     if (!pixmap || !desc || !format || !format->matches ||
         !format->matches(pixmap, format->data))
+        {
         return false;
+    }
 
     state = iris_storage_state(pixmap, true);
     if (!state)
+        {
         return false;
+    }
 
     if (state->association &&
         state->association->description == desc &&
         state->association->format == format)
+        {
         return true;
+    }
 
     if (state->active_epoch)
+        {
         return false;
+    }
 
     association = iris_association_create(desc, format);
     if (!association)
+        {
         return false;
+    }
 
     iris_association_unref(state->association);
     state->association = association;
     return true;
 }
 
-int
-IrisPixmapCanExposeWritable(PixmapPtr pixmap)
+int IrisPixmapCanExposeWritable(PixmapPtr pixmap)
 {
     IrisPixmapStorageStatePtr state = iris_storage_state(pixmap, true);
 
     if (!state)
+        {
         return BadAlloc;
+    }
     if (state->active_epoch || state->read_refs != 0)
+        {
         return BadAccess;
+    }
 
     return Success;
 }
 
-bool
-IrisPixmapBackingWillExchange(PixmapPtr pixmap)
+bool IrisPixmapBackingWillExchange(PixmapPtr pixmap)
 {
     IrisPixmapStorageStatePtr state = iris_storage_state(pixmap, false);
 
     if (!state)
+        {
         return true;
+    }
 
     if (!state->active_epoch && state->read_refs == 0)
+        {
         return true;
+    }
 
     if (!IrisScreenFinishIfInitialized(pixmap->drawable.pScreen))
+        {
         return false;
+    }
 
     if (state->active_epoch) {
         IrisSurfaceEpochPtr epoch = state->active_epoch;
         IrisSurfacePtr surface = epoch->surface;
 
         if (!surface || surface->current_epoch != epoch || surface->revoked)
+            {
             return false;
+        }
 
         iris_surface_invalidate_dri2(surface->window);
     }
@@ -709,15 +790,16 @@ IrisPixmapBackingWillExchange(PixmapPtr pixmap)
     return true;
 }
 
-void
-IrisPixmapBackingExchanged(PixmapPtr pixmap, PixmapPtr old_backing)
+void IrisPixmapBackingExchanged(PixmapPtr pixmap, PixmapPtr old_backing)
 {
     IrisPixmapStorageStatePtr old_state = iris_storage_state(old_backing, false);
     IrisSurfaceEpochPtr old_epoch;
     IrisSurfacePtr surface;
 
     if (!old_state)
+        {
         return;
+    }
 
     old_epoch = old_state->active_epoch;
     if (old_epoch && old_epoch->surface &&
@@ -734,46 +816,56 @@ IrisPixmapBackingExchanged(PixmapPtr pixmap, PixmapPtr old_backing)
     }
 }
 
-int
-IrisPixmapMarkExposed(PixmapPtr pixmap)
+int IrisPixmapMarkExposed(PixmapPtr pixmap)
 {
     IrisPixmapStorageStatePtr state = iris_storage_state(pixmap, true);
     IrisSurfacePtr surface = NULL;
 
     if (!state)
+        {
         return BadAlloc;
+    }
 
     if (state->active_epoch)
+        {
         surface = state->active_epoch->surface;
+    }
 
     state->exposed = true;
     if (surface || state->read_refs != 0) {
         if (surface)
+            {
             IrisSurfaceSuspend(surface);
+        }
         return BadAccess;
     }
 
     return Success;
 }
 
-IrisContextPtr
-IrisContextCreate(ClientPtr owner, XID id, ScreenPtr screen)
+IrisContextPtr IrisContextCreate(ClientPtr owner, XID id, ScreenPtr screen)
 {
     IrisContextPtr context;
 
     if (!owner || !id || !screen || !iris_context_resource_type ||
         iris_next_context_incarnation == UINT64_MAX)
+        {
         return NULL;
+    }
 
     screen = iris_logical_screen(screen);
     for (context = iris_contexts; context; context = context->next) {
         if (context->screen == screen)
+            {
             return NULL;
+        }
     }
 
     context = calloc(1, sizeof(*context));
     if (!context)
+        {
         return NULL;
+    }
 
     context->id = id;
     context->owner = owner;
@@ -790,28 +882,29 @@ IrisContextCreate(ClientPtr owner, XID id, ScreenPtr screen)
     return context;
 }
 
-IrisContextPtr
-IrisContextLookup(ClientPtr owner, XID id)
+IrisContextPtr IrisContextLookup(ClientPtr owner, XID id)
 {
     IrisContextPtr context = NULL;
 
     if (dixLookupResourceByType((void **) &context, id,
                                 iris_context_resource_type, owner,
                                 DixReadAccess) != Success)
+        {
         return NULL;
+    }
 
     return context;
 }
 
-void
-IrisContextDestroy(IrisContextPtr context)
+void IrisContextDestroy(IrisContextPtr context)
 {
     if (context && context->id)
+        {
         FreeResource(context->id, X11_RESTYPE_NONE);
+    }
 }
 
-IrisSurfacePtr
-IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
+IrisSurfacePtr IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
                      WindowPtr window, IrisImageDescriptionPtr desc,
                      IrisPixelFormatPtr format)
 {
@@ -825,15 +918,21 @@ IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
         dixLookupPrivate(&window->devPrivates, &iris_window_private_key) ||
         !IrisScreenHasSurfaceCapability(window->drawable.pScreen) ||
         !IrisScreenFinishIfInitialized(window->drawable.pScreen))
+        {
         return NULL;
+    }
 
     pixmap = window->drawable.pScreen->GetWindowPixmap(window);
     if (!pixmap)
+        {
         return NULL;
+    }
 
     surface = calloc(1, sizeof(*surface));
     if (!surface)
+        {
         return NULL;
+    }
 
     surface->description = IrisImageDescriptionRef(desc);
     surface->format = IrisPixelFormatRef(format);
@@ -862,29 +961,35 @@ IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
     return surface;
 }
 
-IrisSurfacePtr
-IrisSurfaceRef(IrisSurfacePtr surface)
+IrisSurfacePtr IrisSurfaceRef(IrisSurfacePtr surface)
 {
     if (!surface)
+        {
         return NULL;
+    }
 
     assert(surface->refcnt > 0);
     if (surface->refcnt == UINT_MAX)
+        {
         return NULL;
+    }
 
     surface->refcnt++;
     return surface;
 }
 
-void
-IrisSurfaceUnref(IrisSurfacePtr surface)
+void IrisSurfaceUnref(IrisSurfacePtr surface)
 {
     if (!surface)
+        {
         return;
+    }
 
     assert(surface->refcnt > 0);
     if (--surface->refcnt != 0)
+        {
         return;
+    }
 
     assert(surface->current_epoch == NULL);
     IrisImageDescriptionUnref(surface->description);
@@ -892,45 +997,51 @@ IrisSurfaceUnref(IrisSurfacePtr surface)
     free(surface);
 }
 
-void
-IrisSurfaceUnsubscribe(IrisSurfacePtr surface)
+void IrisSurfaceUnsubscribe(IrisSurfacePtr surface)
 {
     iris_surface_revoke(surface, true);
 }
 
-IrisSurfacePtr
-IrisSurfaceForDrawable(DrawablePtr drawable)
+IrisSurfacePtr IrisSurfaceForDrawable(DrawablePtr drawable)
 {
     if (!drawable || drawable->type != DRAWABLE_WINDOW)
+        {
         return NULL;
+    }
 
     return dixLookupPrivate(&((WindowPtr) drawable)->devPrivates,
                             &iris_window_private_key);
 }
 
-IrisSurfaceEpochPtr
-IrisSurfaceEpochRef(IrisSurfaceEpochPtr epoch)
+IrisSurfaceEpochPtr IrisSurfaceEpochRef(IrisSurfaceEpochPtr epoch)
 {
     if (!epoch)
+        {
         return NULL;
+    }
 
     assert(epoch->refcnt > 0);
     if (epoch->refcnt == UINT_MAX)
+        {
         return NULL;
+    }
 
     epoch->refcnt++;
     return epoch;
 }
 
-void
-IrisSurfaceEpochUnref(IrisSurfaceEpochPtr epoch)
+void IrisSurfaceEpochUnref(IrisSurfaceEpochPtr epoch)
 {
     if (!epoch)
+        {
         return;
+    }
 
     assert(epoch->refcnt > 0);
     if (--epoch->refcnt != 0)
+        {
         return;
+    }
 
     iris_storage_retire_epoch(epoch);
     iris_association_unref(epoch->association);
@@ -939,67 +1050,68 @@ IrisSurfaceEpochUnref(IrisSurfaceEpochPtr epoch)
     free(epoch);
 }
 
-bool
-IrisSurfaceEpochBeginRead(IrisSurfaceEpochPtr epoch)
+bool IrisSurfaceEpochBeginRead(IrisSurfaceEpochPtr epoch)
 {
     IrisPixmapStorageStatePtr state;
 
     if (!epoch || epoch->retired)
+        {
         return false;
+    }
 
     state = PixmapStorageGetPrivate(epoch->storage);
     if (!state || state->active_epoch != epoch ||
         PixmapStorageGet(epoch->pixmap) != epoch->storage ||
         state->read_refs == UINT_MAX || !IrisSurfaceEpochRef(epoch))
+        {
         return false;
+    }
 
     state->read_refs++;
     return true;
 }
 
-void
-IrisSurfaceEpochEndRead(IrisSurfaceEpochPtr epoch)
+void IrisSurfaceEpochEndRead(IrisSurfaceEpochPtr epoch)
 {
     IrisPixmapStorageStatePtr state;
 
     if (!epoch)
+        {
         return;
+    }
 
     state = PixmapStorageGetPrivate(epoch->storage);
     if (state && state->read_refs > 0)
+        {
         state->read_refs--;
+    }
 
     IrisSurfaceEpochUnref(epoch);
 }
 
-bool
-IrisSurfaceEpochIsCurrent(IrisSurfacePtr surface, IrisSurfaceEpochPtr epoch)
+bool IrisSurfaceEpochIsCurrent(IrisSurfacePtr surface, IrisSurfaceEpochPtr epoch)
 {
     return surface && epoch && !surface->revoked && !surface->suspended &&
         surface->current_epoch == epoch && !epoch->retired &&
         PixmapStorageGet(epoch->pixmap) == epoch->storage;
 }
 
-uint64_t
-IrisSurfaceEpochNumber(IrisSurfaceEpochPtr epoch)
+uint64_t IrisSurfaceEpochNumber(IrisSurfaceEpochPtr epoch)
 {
     return epoch ? epoch->number : 0;
 }
 
-IrisImageDescriptionPtr
-IrisSurfaceEpochImageDescription(IrisSurfaceEpochPtr epoch)
+IrisImageDescriptionPtr IrisSurfaceEpochImageDescription(IrisSurfaceEpochPtr epoch)
 {
     return epoch && epoch->association ? epoch->association->description : NULL;
 }
 
-IrisPixelFormatPtr
-IrisSurfaceEpochPixelFormat(IrisSurfaceEpochPtr epoch)
+IrisPixelFormatPtr IrisSurfaceEpochPixelFormat(IrisSurfaceEpochPtr epoch)
 {
     return epoch && epoch->association ? epoch->association->format : NULL;
 }
 
-bool
-IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
+bool IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
                              IrisSurfacePtr *surface_out,
                              IrisSurfaceEpochPtr *epoch_out)
 {
@@ -1011,7 +1123,9 @@ IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
 
     surface = IrisSurfaceForDrawable(drawable);
     if (!surface || surface->revoked || !surface->current_epoch)
+        {
         return true;
+    }
 
     epoch = surface->current_epoch;
     /*
@@ -1021,11 +1135,15 @@ IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
      */
     if (pixmap->drawable.bitsPerPixel > 32 ||
         epoch->pixmap->drawable.bitsPerPixel > 32)
+        {
         return false;
+    }
 
     if (!IrisPixmapAssociate(pixmap, epoch->association->description,
                              epoch->association->format))
+        {
         return false;
+    }
 
     *surface_out = IrisSurfaceRef(surface);
     *epoch_out = IrisSurfaceEpochRef(epoch);
@@ -1040,8 +1158,7 @@ IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
     return true;
 }
 
-void
-IrisWindowBackingChanged(WindowPtr window, PixmapPtr old_pixmap,
+void IrisWindowBackingChanged(WindowPtr window, PixmapPtr old_pixmap,
                          PixmapPtr new_pixmap)
 {
     IrisSurfacePtr surface = dixLookupPrivate(&window->devPrivates,
@@ -1050,7 +1167,9 @@ IrisWindowBackingChanged(WindowPtr window, PixmapPtr old_pixmap,
     (void) old_pixmap;
 
     if (!surface || surface->revoked)
+        {
         return;
+    }
 
     if (!window->viewable || window->redirectDraw == RedirectDrawNone) {
         IrisSurfaceSuspend(surface);
@@ -1060,15 +1179,16 @@ IrisWindowBackingChanged(WindowPtr window, PixmapPtr old_pixmap,
     iris_surface_rebind(surface, new_pixmap);
 }
 
-void
-IrisWindowGeometryChanged(WindowPtr window)
+void IrisWindowGeometryChanged(WindowPtr window)
 {
     IrisSurfacePtr surface = dixLookupPrivate(&window->devPrivates,
                                                &iris_window_private_key);
     PixmapPtr pixmap;
 
     if (!surface || surface->revoked)
+        {
         return;
+    }
 
     if (!window->viewable || window->redirectDraw == RedirectDrawNone) {
         IrisSurfaceSuspend(surface);
@@ -1077,42 +1197,46 @@ IrisWindowGeometryChanged(WindowPtr window)
 
     pixmap = window->drawable.pScreen->GetWindowPixmap(window);
     if (pixmap)
+        {
         iris_surface_rebind(surface, pixmap);
+    }
 }
 
-void
-IrisWindowUnrealizing(WindowPtr window)
+void IrisWindowUnrealizing(WindowPtr window)
 {
     IrisSurfacePtr surface = dixLookupPrivate(&window->devPrivates,
                                                &iris_window_private_key);
 
     if (surface)
+        {
         IrisSurfaceSuspend(surface);
+    }
 }
 
-void
-IrisWindowRealized(WindowPtr window)
+void IrisWindowRealized(WindowPtr window)
 {
     IrisWindowGeometryChanged(window);
 }
 
-void
-IrisWindowManualRedirectLost(WindowPtr window)
+void IrisWindowManualRedirectLost(WindowPtr window)
 {
     IrisSurfacePtr surface = dixLookupPrivate(&window->devPrivates,
                                                &iris_window_private_key);
 
     if (surface)
+        {
         IrisSurfaceUnsubscribe(surface);
+    }
 }
 
-void
-IrisSurfaceSuspend(IrisSurfacePtr surface)
+void IrisSurfaceSuspend(IrisSurfacePtr surface)
 {
     IrisSurfaceEpochPtr epoch;
 
     if (!surface || surface->revoked || surface->suspended)
+        {
         return;
+    }
 
     iris_surface_invalidate_dri2(surface->window);
     epoch = surface->current_epoch;
