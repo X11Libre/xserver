@@ -41,6 +41,7 @@ IrisSurfacePtr IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
                                     IrisImageDescriptionPtr desc,
                                     IrisPixelFormatPtr format);
 void IrisSurfaceUnsubscribe(IrisSurfacePtr surface);
+void IrisSurfaceSuspend(IrisSurfacePtr surface);
 IrisSurfacePtr IrisSurfaceRef(IrisSurfacePtr surface);
 void IrisSurfaceUnref(IrisSurfacePtr surface);
 IrisSurfacePtr IrisSurfaceForDrawable(DrawablePtr drawable);
