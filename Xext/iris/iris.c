@@ -1447,30 +1447,17 @@ bool IrisSourceSnapshotMarkComplete(IrisSourceSnapshotPtr snapshot)
 }
 
 void IrisSourceSnapshotWindowGeometry(IrisSourceSnapshotPtr snapshot,
-                                      unsigned int *width,
-                                      unsigned int *height,
-                                      int16_t *x, int16_t *y,
-                                      uint16_t *border_width)
+                                      IrisWindowGeometryRec *geometry)
 {
-    if (!snapshot) {
+    if (!snapshot || !geometry) {
         return;
     }
 
-    if (width) {
-        *width = snapshot->window_width;
-    }
-    if (height) {
-        *height = snapshot->window_height;
-    }
-    if (x) {
-        *x = snapshot->window_x;
-    }
-    if (y) {
-        *y = snapshot->window_y;
-    }
-    if (border_width) {
-        *border_width = snapshot->border_width;
-    }
+    geometry->width = snapshot->window_width;
+    geometry->height = snapshot->window_height;
+    geometry->x = snapshot->window_x;
+    geometry->y = snapshot->window_y;
+    geometry->border_width = snapshot->border_width;
 }
 
 uint64_t IrisSurfaceEpochNumber(IrisSurfaceEpochPtr epoch) {
