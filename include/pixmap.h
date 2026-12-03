@@ -50,6 +50,7 @@ SOFTWARE.
 #include "misc.h"
 #include "screenint.h"
 #include "regionstr.h"
+#include <stdint.h>
 #include <X11/extensions/randr.h>
 /* types for Drawable */
 #define DRAWABLE_WINDOW 0
@@ -102,6 +103,24 @@ extern _X_EXPORT PixmapPtr GetScratchPixmapHeader(ScreenPtr pScreen,
                                                   void *pPixData);
 
 extern _X_EXPORT void FreeScratchPixmapHeader(PixmapPtr /*pPixmap */ );
+
+/* Refcounted identity for the backing storage currently attached to a Pixmap. */
+typedef struct _PixmapStorageRec PixmapStorageRec;
+typedef void (*PixmapStoragePrivateDestroyProc)(void *private_data);
+
+extern _X_EXPORT Bool PixmapStorageInit(void);
+extern _X_EXPORT PixmapStorageRec *PixmapStorageGet(PixmapPtr pixmap);
+extern _X_EXPORT PixmapStorageRec *PixmapStorageCreate(PixmapPtr pixmap);
+extern _X_EXPORT PixmapStorageRec *PixmapStorageRef(PixmapStorageRec *storage);
+extern _X_EXPORT void PixmapStorageUnref(PixmapStorageRec *storage);
+extern _X_EXPORT Bool PixmapStorageReplace(PixmapPtr pixmap);
+extern _X_EXPORT Bool PixmapStorageShare(PixmapPtr source, PixmapPtr target);
+extern _X_EXPORT void PixmapStorageExchange(PixmapPtr a, PixmapPtr b);
+extern _X_EXPORT void *PixmapStorageGetPrivate(PixmapStorageRec *storage);
+extern _X_EXPORT Bool PixmapStorageSetPrivate(PixmapStorageRec *storage,
+                                               void *private_data,
+                                               PixmapStoragePrivateDestroyProc destroy);
+extern _X_EXPORT uint64_t PixmapStorageGeneration(PixmapStorageRec *storage);
 
 extern _X_EXPORT Bool PixmapScreenInit(ScreenPtr /*pScreen */ );
 

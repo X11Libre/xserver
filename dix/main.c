@@ -98,6 +98,7 @@ Equipment Corporation.
 #include "dix/server_priv.h"
 #include "include/extinit.h"
 #include "include/misc.h"
+#include "include/pixmap.h"
 #include "os/audit_priv.h"
 #include "os/auth.h"
 #include "os/client_priv.h"
@@ -170,6 +171,9 @@ dix_main(int argc, char *argv[], char *envp[])
 
     /* Initialize privates before first allocation */
     dixResetPrivates();
+
+    if (!PixmapStorageInit())
+        FatalError("failed to register pixmap storage private");
 
     /* Initialize server client devPrivates, to be reallocated as
      * more client privates are registered

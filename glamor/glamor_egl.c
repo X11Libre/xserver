@@ -61,6 +61,7 @@
 #include "os/bug_priv.h"
 
 #include "glamor.h"
+#include "include/pixmap.h"
 #include "glamor_egl.h"
 #include "glamor_egl_ext.h"
 #include "glamor_egl_priv.h"
@@ -1762,6 +1763,7 @@ glamor_egl_exchange_buffers(PixmapPtr front, PixmapPtr back)
     BUG_RETURN(!back_priv);
     BUG_RETURN(!front_priv);
 
+    PixmapStorageExchange(front, back);
     glamor_pixmap_exchange_fbos(front, back);
 
     temp_img = back_priv->image;
