@@ -195,7 +195,7 @@ typedef struct _modesettingRec {
         struct gbm_device *(*egl_get_gbm_device)(ScreenPtr);
         Bool (*egl_init2)(ScrnInfoPtr, int, int*, int);
         void (*finish)(ScreenPtr);
-        Bool (*finish_if_initialized)(ScreenPtr);
+        bool (*finish_if_initialized)(ScreenPtr);
         struct gbm_bo *(*gbm_bo_from_pixmap)(ScreenPtr, PixmapPtr);
         Bool (*init)(ScreenPtr, unsigned int);
         int (*name_from_pixmap)(PixmapPtr, CARD16 *, CARD32 *);

@@ -42,7 +42,7 @@ enum IrisSurfaceCapability {
 bool IrisInit(void);
 
 _X_EXPORT bool IrisScreenRegisterQueueDrain(ScreenPtr screen,
-                                  Bool (*finish)(ScreenPtr));
+                                  bool (*finish)(ScreenPtr));
 _X_EXPORT void IrisScreenUnregisterQueueDrain(ScreenPtr screen);
 _X_EXPORT bool IrisScreenFinishIfInitialized(ScreenPtr screen);
 _X_EXPORT bool IrisScreenSetSurfaceCapabilities(ScreenPtr screen,
