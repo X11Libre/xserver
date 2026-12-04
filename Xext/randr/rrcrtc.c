@@ -1658,9 +1658,7 @@ ProcRRGetCrtcGamma(ClientPtr client)
         .size = crtc->gammaSize
     };
 
-    if (client->swapped) {
-        swaps(&reply.size);
-    }
+    X_REPLY_FIELD_CARD16(size);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
