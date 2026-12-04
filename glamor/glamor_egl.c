@@ -66,6 +66,7 @@
 #include "glamor_egl.h"
 #include "glamor_egl_ext.h"
 #include "glamor_egl_priv.h"
+#include "Xext/iris/iris_priv.h"
 
 #ifdef DRI3
 #include "dri3.h"
