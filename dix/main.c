@@ -176,6 +176,9 @@ dix_main(int argc, char *argv[], char *envp[])
     if (!PixmapStorageInit())
         FatalError("failed to register pixmap storage private");
 
+    if (!IrisPrivateInit())
+        FatalError("failed to register IRIS private keys");
+
     /* Initialize server client devPrivates, to be reallocated as
      * more client privates are registered
      */

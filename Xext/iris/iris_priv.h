@@ -63,7 +63,14 @@ enum IrisSurfaceCapability {
      IRIS_SURFACE_CAP_CONSUMER_RELEASE | IRIS_SURFACE_CAP_PHYSICAL_LIFETIME)
 
 /**
- * Initialize private IRIS state and register Window lifecycle hooks.
+ * Register IRIS DIX private keys before DDX screen initialization.
+ *
+ * @return true on success.
+ */
+bool IrisPrivateInit(void);
+
+/**
+ * Initialize IRIS resources and register Window lifecycle hooks.
  *
  * @return true on success.
  */
