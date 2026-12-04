@@ -1802,13 +1802,6 @@ done:
     return TRUE;
 }
 
-/**
- * Complete a backend-owned snapshot after processing and publication.
- *
- * A successful but stale result leaves the Surface dirty and schedules the
- * newest revision. A failed result leaves it dirty for a later Damage event.
- * This consumes the backend's snapshot reference.
- */
 /* Snapshot completion and generation publication are separate operations. */
 
 void IrisSourceSnapshotWindowGeometry(IrisSourceSnapshotPtr snapshot,

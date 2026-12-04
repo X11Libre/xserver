@@ -96,7 +96,8 @@ _X_EXPORT bool IrisScreenRegisterQueueDrain(ScreenPtr screen,
  * IrisSourceSnapshotAbort(). All calls run on the X server thread. Quiesce
  * must complete/cancel all jobs, release consumer generations and prevent new
  * jobs before returning true. On false, the processor must neither retain nor
- * complete the snapshot.
+ * complete the snapshot. On true, it owns one snapshot reference and must
+ * release it with IrisSourceSnapshotUnref() after publishing or aborting.
  */
 _X_EXPORT bool IrisScreenRegisterSnapshotProcessor(
     ScreenPtr screen, bool (*process)(IrisSourceSnapshotPtr),
@@ -404,7 +405,10 @@ _X_EXPORT IrisFrameGenerationPtr IrisSourceSnapshotPublish(
     IrisSourceSnapshotPtr snapshot, void *buffer,
     IrisObjectDestroyProc destroy);
 
-/** @brief Abandon a backend-owned snapshot without publishing an output. */
+/**
+ * Abandon a backend-owned snapshot without publishing an output.
+ * The caller still owns its snapshot reference and must unref it.
+ */
 _X_EXPORT void IrisSourceSnapshotAbort(IrisSourceSnapshotPtr snapshot);
 
 /** @brief Retain an immutable output generation. */
@@ -434,8 +438,8 @@ _X_EXPORT IrisPixelFormatPtr IrisFrameGenerationPixelFormat(
     IrisFrameGenerationPtr generation);
 
 /** @brief Return the geometry captured for this generation. */
-void IrisFrameGenerationWindowGeometry(IrisFrameGenerationPtr generation,
-                                       IrisWindowGeometryRec *geometry);
+_X_EXPORT void IrisFrameGenerationWindowGeometry(
+    IrisFrameGenerationPtr generation, IrisWindowGeometryRec *geometry);
 
 /** @brief Return an owned reference to the Surface's latest generation. */
 _X_EXPORT IrisFrameGenerationPtr IrisSurfaceCurrentGeneration(
