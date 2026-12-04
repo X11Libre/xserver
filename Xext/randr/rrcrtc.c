@@ -1502,21 +1502,19 @@ ProcRRGetPanning(ClientPtr client)
         reply.border_bottom = border[3];
     }
 
-    if (client->swapped) {
-        swapl(&reply.timestamp);
-        swaps(&reply.left);
-        swaps(&reply.top);
-        swaps(&reply.width);
-        swaps(&reply.height);
-        swaps(&reply.track_left);
-        swaps(&reply.track_top);
-        swaps(&reply.track_width);
-        swaps(&reply.track_height);
-        swaps(&reply.border_left);
-        swaps(&reply.border_top);
-        swaps(&reply.border_right);
-        swaps(&reply.border_bottom);
-    }
+    X_REPLY_FIELD_CARD32(timestamp);
+    X_REPLY_FIELD_CARD16(left);
+    X_REPLY_FIELD_CARD16(top);
+    X_REPLY_FIELD_CARD16(width);
+    X_REPLY_FIELD_CARD16(height);
+    X_REPLY_FIELD_CARD16(track_left);
+    X_REPLY_FIELD_CARD16(track_top);
+    X_REPLY_FIELD_CARD16(track_width);
+    X_REPLY_FIELD_CARD16(track_height);
+    X_REPLY_FIELD_CARD16(border_left);
+    X_REPLY_FIELD_CARD16(border_top);
+    X_REPLY_FIELD_CARD16(border_right);
+    X_REPLY_FIELD_CARD16(border_bottom);
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
 
