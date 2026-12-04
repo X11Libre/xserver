@@ -944,8 +944,7 @@ bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
     }
 
     if (format->packed &&
-        (((IrisPackedPixelFormatRec *) format->data)->alpha_width == 0) !=
-        (alpha_mode == IRIS_ALPHA_NONE)) {
+        !IrisPackedPixelFormatValidateAlphaMode(format->data, alpha_mode)) {
         return false;
     }
 
