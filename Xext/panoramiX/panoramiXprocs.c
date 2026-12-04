@@ -2116,10 +2116,7 @@ PanoramiXGetImage(ClientPtr client)
         .depth = pDraw->depth,
     };
 
-    if (client->swapped) {
-        swaps(&reply.sequenceNumber);
-        swapl(&reply.visual);
-    }
+    X_REPLY_FIELD_CARD32(visual);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
