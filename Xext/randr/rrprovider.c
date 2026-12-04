@@ -80,8 +80,7 @@ ProcRRGetProviders (ClientPtr client)
         xRRGetProvidersReply reply = {
             .timestamp = currentTime.milliseconds,
         };
-        if (client->swapped)
-            swapl(&reply.timestamp);
+        X_REPLY_FIELD_CARD32(timestamp);
         return X_SEND_REPLY_SIMPLE(client, reply);
     }
 
@@ -98,10 +97,8 @@ ProcRRGetProviders (ClientPtr client)
         .nProviders = count_providers,
     };
 
-    if (client->swapped) {
-        swapl(&reply.timestamp);
-        swaps(&reply.nProviders);
-    }
+    X_REPLY_FIELD_CARD32(timestamp);
+    X_REPLY_FIELD_CARD16(nProviders);
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
 
