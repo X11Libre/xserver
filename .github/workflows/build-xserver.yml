@@ -1,0 +1,1189 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+name: Build X servers
+
+permissions:
+    contents: write
+
+env:
+    MESON_BUILDDIR:  "__BUILD"
+    X11_PREFIX:      /home/runner/x11
+    X11_BUILD_DIR:   /home/runner/work/xserver/xserver/WORK/sources/3rdparty
+    GOXPROTO_REF:    v0.0.8
+
+on:
+    push:
+    pull_request:
+
+# If a ref is pushed again (or a PR gets a new commit) while its previous run is
+# still in flight, cancel the stale run — only the newest commit needs building.
+# Keyed by ref, so each branch/PR is independent.
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    xserver-build-ubuntu-no-gbm:
+        env:
+            MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dgbm=false -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
+            LIBGL_ALWAYS_SOFTWARE: 1
+            GALLIUM_DRIVER: llvmpipe
+            PIGLIT_PLATFORM: x11_egl
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v4
+
+            - uses: ./.github/actions/ubuntu-install-pkg
+
+            - name: prepare build environment
+              run: |
+                MACHINE=`gcc -dumpmachine`
+                echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
+                echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+                sudo chown root /bin/tar && sudo chmod u+s /bin/tar
+
+            - name: X11 prereq cache
+              uses: actions/cache@v5
+              with:
+                path: |
+                    ${{ env.X11_PREFIX }}
+                    ${{ env.X11_BUILD_DIR }}/xts
+                    ${{ env.X11_BUILD_DIR }}/piglit
+                    ${{ env.X11_BUILD_DIR }}/goxproto
+                key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/ubuntu/install-prereq.sh', '.github/scripts/conf.sh') }}
+
+            - name: build and test
+              run:  .github/scripts/ubuntu/run-xserver-build-and-test.sh
+
+            - name: archive build logs
+              uses: actions/upload-artifact@v4
+              with:
+                  name: build-logs
+                  path: |
+                      __BUILD/meson-logs/*
+                      __BUILD/test/piglit-results/*
+
+    xserver-build-ubuntu:
+        env:
+            MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
+            LIBGL_ALWAYS_SOFTWARE: 1
+            GALLIUM_DRIVER: llvmpipe
+            PIGLIT_PLATFORM: x11_egl
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v6
+
+            - uses: ./.github/actions/ubuntu-install-pkg
+
+            - name: prepare build environment
+              run: |
+                MACHINE=`gcc -dumpmachine`
+                echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
+                echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+
+            - name: X11 prereq cache
+              uses: actions/cache@v5
+              with:
+                path: |
+                    ${{ env.X11_PREFIX }}
+                    ${{ env.X11_BUILD_DIR }}/xts
+                    ${{ env.X11_BUILD_DIR }}/piglit
+                    ${{ env.X11_BUILD_DIR }}/goxproto
+                key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/ubuntu/install-prereq.sh', '.github/scripts/conf.sh') }}
+
+            - name: build and test
+              run:  .github/scripts/ubuntu/run-xserver-build-and-test.sh
+
+            - name: archive build logs
+              uses: actions/upload-artifact@v4
+              with:
+                  name: build-logs
+                  path: |
+                      __BUILD/meson-logs/*
+                      __BUILD/test/piglit-results/*
+
+            # X-NAMESPACE conformance: exercise the management extension end to
+            # end against the Xvfb we just built (namespace is on by default),
+            # using the TAP test tool + runner from go-x11proto.
+            - name: check out go-x11proto (conformance tests)
+              uses: actions/checkout@v4
+              with:
+                  repository: X11Libre/go-x11proto
+                  ref: ${{ env.GOXPROTO_REF }}
+                  path: go-x11proto
+
+            - name: install Go toolchain
+              uses: actions/setup-go@v5
+              with:
+                  go-version-file: go-x11proto/go.mod
+
+            - name: X-NAMESPACE conformance test (Xvfb)
+              env:
+                  XNS_XSERVER: ${{ github.workspace }}/__BUILD/hw/vfb/Xvfb
+                  XNS_TEST_FLAGS: -v
+              run: |
+                  export LD_LIBRARY_PATH="$X11_PREFIX/lib/$MACHINE:$X11_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+                  ./go-x11proto/contrib/xnamespace/run-xnamespace-test.sh
+
+            # The nested servers (Xephyr, Xnest) need a parent X display; reuse
+            # the Xvfb we just built as that parent. Xfbdev is skipped: it needs
+            # a real /dev/fb0, which CI runners don't have.
+            - name: X-NAMESPACE conformance test (Xephyr, Xnest)
+              env:
+                  XNS_TEST_FLAGS: -v
+              run: |
+                  export LD_LIBRARY_PATH="$X11_PREFIX/lib/$MACHINE:$X11_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+                  build="$PWD/__BUILD"
+                  runner=./go-x11proto/contrib/xnamespace/run-xnamespace-test.sh
+
+                  # bring up the parent display (-ac so the nested servers may
+                  # connect without an auth cookie) and wait for its socket.
+                  "$build/hw/vfb/Xvfb" :99 -ac -screen 0 1280x1024x24 \
+                      >/tmp/xvfb-parent.log 2>&1 &
+                  parent=$!
+                  trap 'kill "$parent" 2>/dev/null || true' EXIT
+                  for _ in $(seq 1 100); do
+                      [ -S /tmp/.X11-unix/X99 ] && break
+                      kill -0 "$parent" 2>/dev/null || {
+                          echo "parent Xvfb exited before becoming ready:" >&2
+                          cat /tmp/xvfb-parent.log >&2; exit 1; }
+                      sleep 0.1
+                  done
+                  export DISPLAY=:99
+
+                  # each nested server takes its own geometry syntax; the runner
+                  # supplies -displayfd/-namespace/+byteswappedclients itself.
+                  rc=0
+                  echo "::group::Xephyr"
+                  XNS_XSERVER="$build/hw/kdrive/ephyr/Xephyr" \
+                  XNS_XSERVER_ARGS="-screen 1280x1024x24" \
+                      "$runner" || rc=1
+                  echo "::endgroup::"
+                  echo "::group::Xnest"
+                  XNS_XSERVER="$build/hw/xnest/Xnest" \
+                  XNS_XSERVER_ARGS="-geometry 1280x1024" \
+                      "$runner" || rc=1
+                  echo "::endgroup::"
+                  exit "$rc"
+
+    # Decides whether the driver jobs run: compares the staged SDK headers,
+    # Xorg and the library modules of the base and head commits (warnings,
+    # green) and turns red when that comparison itself breaks. Tags skip it;
+    # the driver jobs always run for tags.
+    abi-changes-check:
+        runs-on: ubuntu-latest
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        outputs:
+            abi_changed: ${{ steps.detect.outputs.abi_changed }}
+        env:
+            BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 0
+
+            - name: stage cache keys
+              id: keys
+              run: |
+                  prefix="abi-stage-$ImageOS-$(sha256sum abi/build-server.sh | cut -c1-16)"
+                  echo "base=$prefix-$BASE_SHA" >> "$GITHUB_OUTPUT"
+                  echo "head=$prefix-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+            - uses: ./.github/actions/ubuntu-install-pkg
+
+            - name: prepare build environment
+              run: |
+                MACHINE=`gcc -dumpmachine`
+                echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+
+            - name: X11 prereq cache
+              uses: actions/cache/restore@v5
+              with:
+                path: |
+                    ${{ env.X11_PREFIX }}
+                    ${{ env.X11_BUILD_DIR }}/xts
+                    ${{ env.X11_BUILD_DIR }}/piglit
+                    ${{ env.X11_BUILD_DIR }}/goxproto
+                key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/ubuntu/install-prereq.sh', '.github/scripts/conf.sh') }}
+
+            - name: X11 prereqs
+              run: .github/scripts/ubuntu/install-prereq.sh
+
+            - name: install libabigail
+              run: sudo apt-get install -y abigail-tools
+
+            # A stage is cached as one tar file at a fixed path (the cache
+            # version includes the path), packed and unpacked here so that
+            # no stored permissions are applied.
+            - name: restore the base stage
+              id: base-cache
+              uses: actions/cache/restore@v5
+              with:
+                  path: abi-cache/stage.tar
+                  key: ${{ steps.keys.outputs.base }}
+
+            - name: unpack the base stage
+              if: steps.base-cache.outputs.cache-hit == 'true'
+              run: |
+                  mkdir -p abi-work/base
+                  tar -xf abi-cache/stage.tar -C abi-work/base \
+                      --no-same-permissions --no-same-owner
+
+            - name: compare base and head
+              id: detect
+              run: .github/scripts/abi-detect.sh abi-work "$BASE_SHA" "$GITHUB_SHA"
+
+            - name: pack the base stage
+              id: pack-base
+              if: always() && steps.detect.outputs.base_staged == 'true' && steps.base-cache.outputs.cache-hit != 'true'
+              run: |
+                  mkdir -p abi-cache
+                  tar -cf abi-cache/stage.tar -C abi-work/base --mode=u+rwX root
+
+            - name: save the base stage
+              if: always() && steps.pack-base.outcome == 'success'
+              uses: actions/cache/save@v5
+              with:
+                  path: abi-cache/stage.tar
+                  key: ${{ steps.keys.outputs.base }}
+
+            - name: pack the head stage
+              id: pack-head
+              if: always() && steps.detect.outputs.head_staged == 'true'
+              run: |
+                  mkdir -p abi-cache
+                  tar -cf abi-cache/stage.tar -C abi-work/head --mode=u+rwX root
+
+            - name: save the head stage
+              if: always() && steps.pack-head.outcome == 'success'
+              uses: actions/cache/save@v5
+              with:
+                  path: abi-cache/stage.tar
+                  key: ${{ steps.keys.outputs.head }}
+
+            - name: keep the reports
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: abi-detect
+                  path: abi-work/reports
+                  if-no-files-found: ignore
+
+    xserver-build-ubuntu-debug:
+        env:
+            MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
+            LIBGL_ALWAYS_SOFTWARE: 1
+            GALLIUM_DRIVER: llvmpipe
+            PIGLIT_PLATFORM: x11_egl
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v6
+
+            - uses: ./.github/actions/ubuntu-install-pkg
+
+            - name: prepare build environment
+              run: |
+                MACHINE=`gcc -dumpmachine`
+                echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
+                echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+
+            - name: X11 prereq cache
+              uses: actions/cache@v5
+              with:
+                path: |
+                    ${{ env.X11_PREFIX }}
+                    ${{ env.X11_BUILD_DIR }}/xts
+                    ${{ env.X11_BUILD_DIR }}/piglit
+                key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/ubuntu/install-prereq.sh', '.github/scripts/conf.sh') }}
+
+            - name: build and test
+              run:  .github/scripts/ubuntu/run-xserver-build-and-test.sh
+
+            - name: archive build logs
+              uses: actions/upload-artifact@v4
+              with:
+                  name: build-logs-debug
+                  path: |
+                      __BUILD/meson-logs/*
+                      __BUILD/test/piglit-results/*
+
+    xserver-unit-asan:
+        # Run the real XTEST request-path regression under ASan. The ordinary
+        # unit suite only observes BadValue; ASan catches the historical
+        # one-element stack write past valuators[MAX_VALUATORS].
+        env:
+            MESON_BUILDDIR: "__BUILD-asan"
+            MESON_ARGS: --buildtype=debug -Db_sanitize=address -Dprefix=/usr -Dwerror=true -Dxcsecurity=true -Dgbm=false -Dxorg=true -Dxvfb=false -Dxnest=false -Dxephyr=false -Dxfbdev=false -Dtest_xephyr_gles=false
+            ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+            XLIBRE_TEST: xtest_test
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v6
+
+            - uses: ./.github/actions/ubuntu-install-pkg
+
+            - name: prepare build environment
+              run: |
+                MACHINE=`gcc -dumpmachine`
+                echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
+                echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+
+            - name: X11 prereq cache
+              uses: actions/cache@v5
+              with:
+                  path: |
+                      ${{ env.X11_PREFIX }}
+                  key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/ubuntu/install-prereq.sh', '.github/scripts/conf.sh') }}
+
+            - name: install X11 prerequisites
+              run: .github/scripts/ubuntu/install-prereq.sh
+
+            - name: build unit-test binary with AddressSanitizer
+              run: .github/scripts/meson-build.sh --skip-test
+
+            - name: run XTEST request-path test under AddressSanitizer
+              run: meson test -C "$MESON_BUILDDIR" unit --no-rebuild --print-errorlogs
+
+            - name: archive ASan build logs
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: unit-asan-logs
+                  path: ${{ env.MESON_BUILDDIR }}/meson-logs/*
+
+    xserver-build-ubuntu-valgrind:
+        # Dedicated lane for the pyxtest suite under valgrind memcheck
+        # (out-of-bounds reads/writes, use-after-free, uninitialised-value
+        # use). Kept separate from xserver-build-ubuntu* because valgrind is
+        # slow and this only needs Xvfb, not the full DDX/XTS/piglit matrix.
+        env:
+            MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxorg=false -Dxvfb=true -Dxnest=false -Dxephyr=false -Dwerror=true
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v6
+
+            - uses: ./.github/actions/ubuntu-install-pkg
+
+            - name: Install valgrind (separate from install-pkg to work around Ubuntu mirror races on libc6-dbg)
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y valgrind
+
+            - name: prepare build environment
+              run: |
+                MACHINE=`gcc -dumpmachine`
+                echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
+                echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+
+            - name: X11 prereq cache
+              uses: actions/cache@v5
+              with:
+                path: |
+                    ${{ env.X11_PREFIX }}
+                key: ${{ runner.name }}-x11-deps-xorgproto-${{ hashFiles('.github/scripts/ubuntu/run-pyxtest-valgrind.sh', '.github/scripts/conf.sh') }}
+
+            - name: build and run pyxtest under valgrind
+              run:  .github/scripts/ubuntu/run-pyxtest-valgrind.sh
+
+            - name: archive build logs
+              uses: actions/upload-artifact@v4
+              with:
+                  name: build-logs-valgrind
+                  path: |
+                      __BUILD/meson-logs/*
+
+            - name: archive valgrind reports
+              # Upload even when the pytest step above failed - a failing
+              # run is exactly when the report is most needed, and it's
+              # what triggered writing this step's `if` in the first place.
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: valgrind-logs
+                  path: |
+                      valgrind-logs/*
+                  if-no-files-found: ignore
+
+    ubuntu-deps-image:
+        # Content-addressed base image (apt deps + from-source prereqs baked in),
+        # consumed by build-sdk-image below. The tag is a hash of the image's
+        # build inputs (Dockerfile + the install scripts + conf.sh/util.sh), and
+        # we build only if that tag is missing — an unchanged image is reused on
+        # ANY branch (a few-second existence check, no ~15min rebuild); a branch
+        # that changes the deps automatically gets its own image, so the SDK it
+        # builds is never stale. :latest is only moved by master. Replaces the
+        # standalone ubuntu-deps-image.yml. Gated like build-sdk-image since the
+        # SDK is its only consumer.
+        runs-on: ubuntu-latest
+        needs: abi-changes-check
+        if: >-
+            !cancelled() &&
+            (needs.abi-changes-check.outputs.abi_changed == 'true' ||
+             needs.abi-changes-check.result == 'failure' ||
+             startsWith(github.ref, 'refs/tags/'))
+        permissions:
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: |
+                  echo "tag=$(cat .github/docker/ubuntu/Dockerfile \
+                                   .github/scripts/ubuntu/install-pkg.sh \
+                                   .github/scripts/ubuntu/install-prereq.sh \
+                                   .github/scripts/conf.sh \
+                                   .github/scripts/util.sh \
+                               | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Build ubuntu deps image if missing
+              run: |
+                  set -eux
+                  img="ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/xserver-ubuntu-build"
+                  tag="${{ steps.tag.outputs.tag }}"
+                  if docker manifest inspect "$img:$tag" >/dev/null 2>&1; then
+                      echo "image $img:$tag already exists — reusing"
+                  else
+                      docker build -t "$img:$tag" -f .github/docker/ubuntu/Dockerfile .
+                      docker push "$img:$tag"
+                      if [ "${{ github.ref }}" = "refs/heads/master" ]; then
+                          docker tag "$img:$tag" "$img:latest"
+                          docker push "$img:latest"
+                      fi
+                  fi
+
+    build-sdk-image:
+        # Build the X-server + SDK from this commit and push it to GHCR as
+        # xserver-sdk:<sha>; the driver builds below run in that image. Replaces
+        # the old drivers-prepare-ubuntu + actions/cache, whose SDK cache could
+        # be evicted under load before the queued driver jobs restored it (then
+        # the whole pipeline had to be re-run by hand). A registry image is not
+        # subject to that LRU eviction.
+        runs-on: ubuntu-latest
+        needs:
+            - abi-changes-check
+            - ubuntu-deps-image
+        if: >-
+            !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
+            (needs.abi-changes-check.outputs.abi_changed == 'true' ||
+             needs.abi-changes-check.result == 'failure' ||
+             startsWith(github.ref, 'refs/tags/'))
+        permissions:
+            contents: read
+            packages: write
+        env:
+            FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        outputs:
+            image: ${{ steps.sdk.outputs.image }}
+            artifact: ${{ steps.sdk.outputs.artifact }}
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v6
+
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+            - name: Build and push SDK image (xserver-sdk:<sha>)
+              id: sdk
+              run: |
+                  set -eux
+                  owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
+                  base="ghcr.io/$owner/xserver-ubuntu-build:${{ needs.ubuntu-deps-image.outputs.tag }}"
+                  img="ghcr.io/$owner/xserver-sdk"
+                  docker build --build-arg BASE="$base" -t "$img:${GITHUB_SHA}" -f .github/docker/sdk/Dockerfile .
+                  if [ "$FORK_PR" = true ]; then
+                      cid=$(docker create "$img:${GITHUB_SHA}")
+                      docker cp "$cid:/opt/x11" - > "$RUNNER_TEMP/xserver-sdk.tar"
+                      docker rm "$cid"
+                      echo "image=$base" >> "$GITHUB_OUTPUT"
+                      echo "artifact=true" >> "$GITHUB_OUTPUT"
+                  else
+                      docker push "$img:${GITHUB_SHA}"
+                      echo "image=$img:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+                      echo "artifact=false" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - name: Keep the SDK for the driver jobs (fork PRs)
+              if: steps.sdk.outputs.artifact == 'true'
+              uses: actions/upload-artifact@v4
+              with:
+                  name: xserver-sdk
+                  path: ${{ runner.temp }}/xserver-sdk.tar
+                  retention-days: 1
+
+    drivers-build-ubuntu:
+        needs:
+            - build-sdk-image
+            - abi-changes-check
+        if: >-
+            !cancelled() && needs.build-sdk-image.result == 'success' &&
+            (needs.abi-changes-check.outputs.abi_changed == 'true' ||
+             needs.abi-changes-check.result == 'failure' ||
+             startsWith(github.ref, 'refs/tags/'))
+        runs-on: ubuntu-latest
+        # The SDK + prereqs live at /opt/x11 in the image; override the
+        # workflow-level X11_PREFIX (which points at the host /home/runner path)
+        # so conf.sh derives PKG_CONFIG_PATH from the in-image prefix.
+        env:
+            X11_PREFIX: /opt/x11
+            X11_BUILD_DIR: /opt/x11-build
+        # Run in the per-commit SDK image: the xserver SDK + all build deps are
+        # baked in under /opt/x11, so each driver job only compiles the driver
+        # (no apt, no prereq build, no cache restore). The image is public, so it
+        # pulls anonymously — no credentials / packages permission needed.
+        container:
+            image: ${{ needs.build-sdk-image.outputs.image }}
+        strategy:
+            fail-fast: false
+            matrix:
+                driver:
+                    - input-elographics:25.0.0
+                    - input-evdev:25.0.0
+                    - input-joystick:25.0.0
+                    - input-keyboard:25.0.0
+                    - input-libinput:25.0.0
+                    - input-mouse:25.0.0
+                    - input-synaptics:25.0.0
+                    - input-vmmouse:25.0.0
+                    - input-void:25.0.0
+                    - input-wacom:25.0.0
+                    - video-amdgpu:25.0.0
+                    - video-apm:25.0.1
+                    - video-ark:25.0.0
+                    - video-ast:25.0.1
+                    - video-ati:25.0.0
+                    - video-chips:25.0.0
+                    - video-cirrus:25.0.0
+                    - video-dummy:25.0.0
+                    - video-fbdev:25.0.0
+                    - video-freedreno:25.0.0
+                    - video-geode:25.0.0
+                    - video-i128:25.0.0
+                    - video-i740:25.0.0
+                    - video-intel:25.0.3
+                    - video-mach64:25.0.0
+                    - video-mga:25.0.0
+                    - video-neomagic:25.0.0
+                    - video-nested:25.0.0
+                    - video-nouveau:25.0.0
+                    - video-nv:25.0.0
+                    - video-omap:25.0.1
+                    - video-qxl:25.0.0
+                    - video-r128:25.0.0
+                    - video-rendition:25.0.0
+                    - video-s3virge:25.0.0
+                    - video-savage:25.0.0
+                    - video-siliconmotion:25.0.0
+                    - video-sis:25.0.0
+                    - video-sisusb:25.0.0
+                    - video-suncg14:25.0.0
+                    - video-suncg3:25.0.0
+                    - video-suncg6:25.0.0
+                    - video-sunffb:25.0.0
+                    - video-suntcx:25.0.0
+                    - video-sunleo:25.0.0
+                    - video-tdfx:25.0.0
+                    - video-trident:25.0.0
+                    - video-vesa:25.0.0
+                    - video-vmware:25.0.0
+                    - video-v4l:25.0.1
+                    - video-vbox:25.0.0
+                    - video-voodoo:25.0.0
+                    - video-xgi:25.0.2
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v4
+
+            - name: Fetch the SDK (fork PRs)
+              if: needs.build-sdk-image.outputs.artifact == 'true'
+              uses: actions/download-artifact@v4
+              with:
+                  name: xserver-sdk
+                  path: sdk-artifact
+
+            - name: Install the SDK (fork PRs)
+              if: needs.build-sdk-image.outputs.artifact == 'true'
+              run: tar -xf sdk-artifact/xserver-sdk.tar -C /opt
+
+            - name: compile driver ${{ matrix.driver }}
+              run: .github/scripts/ubuntu/compile-driver-single.sh ${{ matrix.driver }}
+
+    xserver-build-mingw32-ubuntu:
+        runs-on: ubuntu-latest
+        env:
+            MESON_ARGS: -Dprefix=/home/runner/x11 --cross-file=.github/scripts/mingw32/cross-i686-w64-mingw32.txt -Dwerror=true -Dglx=false -Dlisten_tcp=true -Dxvmc=true -Dxv=true -Dxvfb=true -Dxnest=true -Dxephyr=true -Dxfbdev=false
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v6
+
+            - uses: ./.github/actions/ubuntu-install-pkg
+
+            - name: prepare build environment
+              run: |
+                MACHINE=`gcc -dumpmachine`
+                echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
+                echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+
+            - name: X11 prereq cache
+              uses: actions/cache@v5
+              with:
+                path: |
+                    ${{ env.X11_PREFIX }}
+                    ${{ env.X11_BUILD_DIR }}/xts
+                    ${{ env.X11_BUILD_DIR }}/piglit
+                key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/mingw32/cross-prereqs-build.sh', '.github/scripts/conf.sh') }}
+
+            - name: install crosscompiler
+              run: sudo apt-get install -y mingw-w64-tools gcc-mingw-w64 gcc-mingw-w64-i686 libz-mingw-w64-dev
+
+            - name: cross prereq
+              run: sudo .github/scripts/mingw32/cross-prereqs-build.sh i686-w64-mingw32
+
+            - name: build
+              run: .github/scripts/meson-build.sh --run-install
+
+    xserver-build-macos:
+        # skip the redundant same-repo PR rebuild (see ubuntu-install-pkg + ubuntu-apt-cache.yml)
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
+        env:
+            MESON_ARGS: -Dprefix=/tmp -Dglx=false -Dxnest=false -Dxfbdev=false
+            X11_PREFIX: /Users/runner/x11
+            X11_BUILD_DIR: /Users/runner/build-deps
+        runs-on: macos-latest
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v6
+
+            - name: prepare build environment
+              run: |
+                echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+
+            - name: homebrew cache
+              uses: actions/cache@v5
+              with:
+                path: /Users/runner/Library/Caches/Homebrew
+                key: ${{ runner.os }}-homebrew-cache-${{ hashFiles('.github/scripts/macos/install-pkg.sh') }}
+                restore-keys: ${{ runner.os }}-homebrew-cache-
+
+            - name: pkg install
+              run:  .github/scripts/macos/install-pkg.sh
+
+            - name: X11 prereq cache
+              uses: actions/cache@v5
+              with:
+                path: |
+                    ${{ env.X11_PREFIX }}
+                key: ${{ runner.os }}-x11-deps-${{ hashFiles('.github/scripts/macos/install-prereq.sh', '.github/scripts/conf.sh') }}
+
+            - name: generic prereq
+              run:  .github/scripts/macos/install-prereq.sh
+
+            - name: build
+              run:  .github/scripts/meson-build.sh
+
+            - name: tests (may fail)
+              continue-on-error: true
+              run:  meson test -C "${{ env.MESON_BUILDDIR }}" --print-errorlogs -j1 || true
+              env:
+                  XTEST_DIR:  ${{ env.X11_BUILD_DIR }}/xts
+                  PIGLIT_DIR: ${{ env.X11_BUILD_DIR }}/piglit
+
+            - name: archive build logs
+              uses: actions/upload-artifact@v4
+              with:
+                  name: build-logs-macos
+                  path: |
+                      __BUILD/meson-logs/*
+                      __BUILD/test/piglit-results/*
+
+            - name: ddx build check
+              run:  .github/scripts/check-ddx-build.sh
+            - name: manpage check
+              run:  .github/scripts/manpages-check
+
+    xserver-build-freebsd:
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        env:
+            MYTOKEN : ${{ secrets.MYTOKEN }}
+            MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=false
+        steps:
+            - uses: actions/checkout@v6
+            - uses: ./.github/actions/ubuntu-pkg-cache
+
+            # VM boot / image provisioning flakes transiently; retry the whole
+            # VM step up to 3x, tearing down the leftover domain between tries
+            # (see .github/actions/libvirt-cleanup). Only the last attempt is
+            # allowed to fail the job; a success short-circuits the rest.
+            - name: run in freebsd VM (attempt 1)
+              id: freebsd-1
+              continue-on-error: true
+              uses: vmactions/freebsd-vm@v1
+              with:
+                  envs: 'MYTOKEN MESON_ARGS'
+                  usesh: true
+                  release: "14.3"
+                  run:     ./.github/scripts/freebsd/run-xserver-build.sh
+
+            - name: cleanup stale VM before retry
+              if: steps.freebsd-1.outcome == 'failure'
+              uses: ./.github/actions/libvirt-cleanup
+              with:
+                  guest: freebsd
+
+            - name: run in freebsd VM (attempt 2)
+              id: freebsd-2
+              if: steps.freebsd-1.outcome == 'failure'
+              continue-on-error: true
+              uses: vmactions/freebsd-vm@v1
+              with:
+                  envs: 'MYTOKEN MESON_ARGS'
+                  usesh: true
+                  release: "14.3"
+                  run:     ./.github/scripts/freebsd/run-xserver-build.sh
+
+            - name: cleanup stale VM before final retry
+              if: steps.freebsd-1.outcome == 'failure' && steps.freebsd-2.outcome == 'failure'
+              uses: ./.github/actions/libvirt-cleanup
+              with:
+                  guest: freebsd
+
+            - name: run in freebsd VM (attempt 3)
+              if: steps.freebsd-1.outcome == 'failure' && steps.freebsd-2.outcome == 'failure'
+              uses: vmactions/freebsd-vm@v1
+              with:
+                  envs: 'MYTOKEN MESON_ARGS'
+                  usesh: true
+                  release: "14.3"
+                  run:     ./.github/scripts/freebsd/run-xserver-build.sh
+
+    xserver-build-dragonflybsd:
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        env:
+            MESON_ARGS: -Dwerror=true -Dxephyr=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=false
+        steps:
+            - uses: actions/checkout@v6
+            - uses: ./.github/actions/ubuntu-pkg-cache
+
+            # VM boot / image provisioning flakes transiently; retry the whole
+            # VM step up to 3x, tearing down the leftover domain between tries
+            # (see .github/actions/libvirt-cleanup). Without that teardown the
+            # retry collides with attempt 1's leftover VM
+            # ("Guest name 'dragonflybsd' is already in use") and times out.
+            - name: run in DragonFlyBSD VM (attempt 1)
+              id: dfly-1
+              continue-on-error: true
+              uses: vmactions/dragonflybsd-vm@v1.3.4
+              with:
+                  envs: 'MESON_ARGS'
+                  usesh: true
+                  release: "6.4.2"
+                  run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
+
+            - name: cleanup stale VM before retry
+              if: steps.dfly-1.outcome == 'failure'
+              uses: ./.github/actions/libvirt-cleanup
+              with:
+                  guest: dragonflybsd
+
+            - name: run in DragonFlyBSD VM (attempt 2)
+              id: dfly-2
+              if: steps.dfly-1.outcome == 'failure'
+              continue-on-error: true
+              uses: vmactions/dragonflybsd-vm@v1.3.4
+              with:
+                  envs: 'MESON_ARGS'
+                  usesh: true
+                  release: "6.4.2"
+                  run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
+
+            - name: cleanup stale VM before final retry
+              if: steps.dfly-1.outcome == 'failure' && steps.dfly-2.outcome == 'failure'
+              uses: ./.github/actions/libvirt-cleanup
+              with:
+                  guest: dragonflybsd
+
+            - name: run in DragonFlyBSD VM (attempt 3)
+              if: steps.dfly-1.outcome == 'failure' && steps.dfly-2.outcome == 'failure'
+              uses: vmactions/dragonflybsd-vm@v1.3.4
+              with:
+                  envs: 'MESON_ARGS'
+                  usesh: true
+                  release: "6.4.2"
+                  run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
+
+    xserver-build-netbsd:
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        env:
+            MESON_ARGS: -Dwerror=true -Dxephyr=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=false
+            LDFLAGS: "-Wl,--no-fatal-warnings"
+        steps:
+            - uses: actions/checkout@v6
+            - uses: ./.github/actions/ubuntu-pkg-cache
+
+            # VM boot / image provisioning flakes transiently; retry the whole
+            # VM step up to 3x, tearing down the leftover domain between tries
+            # (see .github/actions/libvirt-cleanup).
+            - name: run in netbsd VM (attempt 1)
+              id: netbsd-1
+              continue-on-error: true
+              uses: vmactions/netbsd-vm@v1.5.0
+              with:
+                  envs: 'MESON_ARGS LDFLAGS'
+                  usesh: true
+                  release: '11.0'
+                  run:     ./.github/scripts/netbsd/run-xserver-build.sh
+
+            - name: cleanup stale VM before retry
+              if: steps.netbsd-1.outcome == 'failure'
+              uses: ./.github/actions/libvirt-cleanup
+              with:
+                  guest: netbsd
+
+            - name: run in netbsd VM (attempt 2)
+              id: netbsd-2
+              if: steps.netbsd-1.outcome == 'failure'
+              continue-on-error: true
+              uses: vmactions/netbsd-vm@v1.5.0
+              with:
+                  envs: 'MESON_ARGS LDFLAGS'
+                  usesh: true
+                  release: '11.0'
+                  run:     ./.github/scripts/netbsd/run-xserver-build.sh
+
+            - name: cleanup stale VM before final retry
+              if: steps.netbsd-1.outcome == 'failure' && steps.netbsd-2.outcome == 'failure'
+              uses: ./.github/actions/libvirt-cleanup
+              with:
+                  guest: netbsd
+
+            - name: run in netbsd VM (attempt 3)
+              if: steps.netbsd-1.outcome == 'failure' && steps.netbsd-2.outcome == 'failure'
+              uses: vmactions/netbsd-vm@v1.5.0
+              with:
+                  envs: 'MESON_ARGS LDFLAGS'
+                  usesh: true
+                  release: '11.0'
+                  run:     ./.github/scripts/netbsd/run-xserver-build.sh
+
+    # illumos / Solaris build, run in an OpenIndiana VM (vmactions, same
+    # mechanism as the BSD jobs above). Exercises the Solaris-specific os/ code
+    # paths (procfs/psinfo, the sunos meson branch) that no other CI covers.
+    # OpenIndiana packages the full X stack incl. Mesa, so GLX stays enabled.
+    xserver-build-solaris:
+        runs-on: ubuntu-latest
+        env:
+            MESON_ARGS: -Dwerror=true -Dxvfb=true -Dxnest=true -Dxorg=false -Dxephyr=false -Dxfbdev=false -Ddrm=false -Ddri1=false -Ddri2=true -Ddri3=true
+        steps:
+            - uses: actions/checkout@v6
+            - uses: ./.github/actions/ubuntu-pkg-cache
+            - name: run in OpenIndiana (illumos) VM
+              id: vm
+              uses: vmactions/openindiana-vm@v1
+              with:
+                  # -build release ships build-essential pre-baked, so the heavy
+                  # developer/gcc-14 download is avoided (pkg install is a no-op).
+                  release: "202604-build"
+                  envs: 'MESON_ARGS'
+                  usesh: true
+                  run:     ./.github/scripts/solaris/run-xserver-build.sh
+
+    # OpenBSD build, run in an OpenBSD VM (vmactions, same mechanism as the
+    # other BSD jobs). OpenBSD ships X.Org (xenocara) in base, so only build
+    # tooling is installed; X libs (incl. Mesa) come from /usr/X11R6. glx stays
+    # enabled (indirect/software GLX against the base Mesa); dri2/dri3 stay off
+    # (direct rendering needs a working DRM/KMS, n/a in the headless VM).
+    xserver-build-openbsd:
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        env:
+            MESON_ARGS: -Dwerror=true -Dxvfb=true -Dxnest=true -Dxorg=false -Dxephyr=false -Dxfbdev=false -Ddri2=false -Ddri3=false
+        steps:
+            - uses: actions/checkout@v6
+            - uses: ./.github/actions/ubuntu-pkg-cache
+
+            # VM boot / image provisioning flakes transiently; retry the whole
+            # VM step up to 3x, tearing down the leftover domain between tries
+            # (see .github/actions/libvirt-cleanup). Only the last attempt is
+            # allowed to fail the job; a success short-circuits the rest.
+            - name: run in OpenBSD VM (attempt 1)
+              id: openbsd-1
+              continue-on-error: true
+              uses: vmactions/openbsd-vm@v1
+              with:
+                  envs: 'MESON_ARGS'
+                  usesh: true
+                  run:     ./.github/scripts/openbsd/run-xserver-build.sh
+
+            - name: cleanup stale VM before retry
+              if: steps.openbsd-1.outcome == 'failure'
+              uses: ./.github/actions/libvirt-cleanup
+              with:
+                  guest: openbsd
+
+            - name: run in OpenBSD VM (attempt 2)
+              id: openbsd-2
+              if: steps.openbsd-1.outcome == 'failure'
+              continue-on-error: true
+              uses: vmactions/openbsd-vm@v1
+              with:
+                  envs: 'MESON_ARGS'
+                  usesh: true
+                  run:     ./.github/scripts/openbsd/run-xserver-build.sh
+
+            - name: cleanup stale VM before final retry
+              if: steps.openbsd-1.outcome == 'failure' && steps.openbsd-2.outcome == 'failure'
+              uses: ./.github/actions/libvirt-cleanup
+              with:
+                  guest: openbsd
+
+            - name: run in OpenBSD VM (attempt 3)
+              if: steps.openbsd-1.outcome == 'failure' && steps.openbsd-2.outcome == 'failure'
+              uses: vmactions/openbsd-vm@v1
+              with:
+                  envs: 'MESON_ARGS'
+                  usesh: true
+                  run:     ./.github/scripts/openbsd/run-xserver-build.sh
+
+    xserver-build-hurd:
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        env:
+            REPO: ${{ github.repository }}
+            SHA: ${{ github.sha }}
+        steps:
+            - uses: actions/checkout@v6
+            - name: Install QEMU
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y qemu-system-x86 qemu-utils openssh-client
+            - name: Boot GNU/Hurd VM and build (Xvfb + Xnest)
+              run: ./.github/scripts/hurd/run-vm-build.sh
+
+    xserver-build-alpine:
+        runs-on: ubuntu-latest
+        container:
+            image: alpine:latest
+        env:
+            # werror stays off here: on musl, libbsd's <bsd/sys/cdefs.h> pulls the
+            # system <sys/cdefs.h>, which emits a #warning ("non-standard ...
+            # deprecated") that -Werror (-Werror=cpp) turns fatal in every TU using
+            # libbsd. That's a musl/libbsd toolchain quirk, not an xserver warning, so
+            # it can't be fixed in-tree (unlike solaris/gentoo/openbsd, now tightened).
+            MESON_ARGS: -Dprefix=/usr -Dxcsecurity=true -Dxorg=true -Dxephyr=true -Dxvfb=true -Dxnest=true -Dxfbdev=false -Dsystemd_logind=false -Dwerror=false
+        steps:
+            # actions/checkout is a JS action; GitHub's bundled Node is
+            # glibc-linked, so musl-based Alpine needs gcompat to run it.
+            - name: prepare JS-action runtime
+              run: apk add --no-cache git gcompat libstdc++ nodejs
+            - name: Check out repository code
+              uses: actions/checkout@v6
+            - name: build
+              run: ./.github/scripts/alpine/run-xserver-build.sh
+
+    gentoo-deps-image:
+        # Content-addressed deps image: tag = hash of the gentoo Dockerfile, and
+        # build only if that tag is missing. An unchanged image is reused on ANY
+        # branch (a few-second existence check, no 22min rebuild); a branch that
+        # edits the Dockerfile automatically gets a fresh image — no waste and no
+        # staleness. :latest is only moved by master.
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: echo "tag=$(sha256sum .github/docker/gentoo/Dockerfile | cut -c1-16)" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Build gentoo deps image if missing
+              run: |
+                  set -eux
+                  img="ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/xserver-gentoo-deps"
+                  tag="${{ steps.tag.outputs.tag }}"
+                  if docker manifest inspect "$img:$tag" >/dev/null 2>&1; then
+                      echo "image $img:$tag already exists — reusing"
+                  else
+                      docker build -t "$img:$tag" -f .github/docker/gentoo/Dockerfile .github/docker/gentoo
+                      docker push "$img:$tag"
+                      if [ "${{ github.ref }}" = "refs/heads/master" ]; then
+                          docker tag "$img:$tag" "$img:latest"
+                          docker push "$img:latest"
+                      fi
+                  fi
+
+    xserver-build-gentoo:
+        runs-on: ubuntu-latest
+        needs: gentoo-deps-image
+        # Deps image built/reused by gentoo-deps-image above, addressed by
+        # content hash so this always runs against matching deps. Only runs
+        # meson (~5 min) instead of emerging 115 packages (~20 min).
+        container:
+            image: ghcr.io/x11libre/xserver-gentoo-deps:${{ needs.gentoo-deps-image.outputs.tag }}
+        env:
+            MESON_ARGS: -Dprefix=/usr -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxephyr=true -Dxvfb=true -Dxnest=true -Dxfbdev=false -Dsystemd_logind=false
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v6
+            - name: build
+              run: ./.github/scripts/gentoo/run-xserver-build.sh
+
+    xserver-build-rhel:
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                rhelver: ['9', '10']
+        container:
+            # AlmaLinux is an ABI-identical RHEL rebuild; it stands in for
+            # RHEL here since the real UBI images can't enable CRB without
+            # an entitlement on public runners.
+            image: almalinux:${{ matrix.rhelver }}
+        env:
+            MESON_ARGS: -Dprefix=/usr -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxephyr=true -Dxvfb=true -Dxnest=true -Dxfbdev=false -Dsystemd_logind=false
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v6
+            - name: build
+              run: ./.github/scripts/rhel/run-xserver-build.sh
+
+    xserver-build-cygwin:
+        # skip the redundant same-repo PR rebuild (see ubuntu-install-pkg + ubuntu-apt-cache.yml)
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
+        runs-on: windows-latest
+        steps:
+            - name: Cygwin packages cache
+              uses: actions/cache@v5
+              with:
+                path: D:\cygwin-packages
+                key: ${{ runner.os }}-packages
+                restore-keys: ${{ runner.os }}-packages
+            - uses: cygwin/cygwin-install-action@master
+              with:
+                  # FIXME: temporary workaround for cygwin mirror problem
+                  # https://github.com/cygwin/cygwin-install-action/issues/39
+                  check-installer-sig: false
+                  platform: x86_64
+                  site: |
+                    https://mirror.wisegs.com/cygwin/
+                    https://mirrors.sonic.net/cygwin/
+                    https://mirror.cpsc.ucalgary.ca/mirror/cygwin.com/
+                    https://muug.ca/mirror/cygwin/
+                    https://mirror.csclub.uwaterloo.ca/cygwin/
+                    https://cygwin.mirror.gtcomm.net/
+                    http://cygwin.mirror.rafal.ca/
+
+                  packages: >-
+                   binutils, bison, ccache, flex, gcc-core, meson, ninja,
+                   pkg-config, python39, python39-lxml, windowsdriproto, xorgproto,
+                   libepoxy-devel, libfontenc-devel, libfreetype-devel,
+                   libGL-devel, libnettle-devel, libpixman1-devel,
+                   libtirpc-devel, libXRes-devel, libXaw-devel, libXdmcp-devel,
+                   libXext-devel, libXfont2-devel, libXi-devel,
+                   libXinerama-devel, libXmu-devel, libXpm-devel,
+                   libXrender-devel, libXtst-devel, libxcb-composite-devel,
+                   libxcb-ewmh-devel, libxcb-icccm-devel, libxcb-image-devel,
+                   libxcb-keysyms-devel, libxcb-randr-devel,
+                   libxcb-render-devel, libxcb-render-util-devel,
+                   libxcb-shape-devel, libxcb-util-devel, libxcb-xkb-devel,
+                   libxcvt-devel, libxkbfile-devel, font-util,
+                   khronos-opengl-registry, python312-lxml, xkbcomp-devel,
+                   xkeyboard-config, git
+
+            - name: Cygwin ccache cache
+              uses: actions/cache@v5
+              with:
+                path: D:\cygwin\home\runneradmin\.ccache
+                key: ${{ runner.os }}-ccache
+                restore-keys: ${{ runner.os }}-ccache
+            - run: git config --global --add safe.directory /cygdrive/d/a/xserver/xserver
+            - uses: actions/checkout@v4
+              with:
+                  set-safe-directory: false
+            - name: set PATH
+              run: echo "PATH=/usr/bin:$(cygpath '$SYSTEMROOT')/system32" >> "$GITHUB_ENV"
+            - name: build
+              run: bash ./.github/scripts/Cygwin/build.sh
+            - name: test
+              run: bash -c 'ninja -C build test'
+
+    xserver-build-arch:
+        # skip the redundant same-repo PR rebuild (see ubuntu-install-pkg + ubuntu-apt-cache.yml)
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v6
+            with: # needed for `git describe` to work
+                fetch-tags: true
+                fetch-depth: 0
+          - name: determine pkg version from git
+            run:  git describe | sed -e 's~^xlibre-xserver-~~; s~-[0-9a-z]*$~~' | tr '-' '.' > .github/arch/GIT_VERSION
+          - name: build arch package
+            uses: callmetango/archlinux-build-package-action@v0.6.0
+            with:
+                path: .github/arch
+                makepkg-opts: -cfse --noconfirm
+          - name: upload-artifacts
+            uses: actions/upload-artifact@v7
+            with:
+                name: arch-binpkg
+                path: |
+                    ./.github/arch/xlibre-xserver-*.tar.zst
+
+    check-sign-off:
+        name: Check Signed-Off-By
+        permissions:
+            pull-requests: write
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        env:
+            FORCE_COLOR: 1
+            runs-on: ubuntu-latest
+        steps:
+          - uses: live627/check-pr-signoff-action@v1
+            with:
+                token: ${{ secrets.GITHUB_TOKEN }}
+
+    release:
+        name: Release pushed tag
+        runs-on: ubuntu-latest
+        if: ${{ startsWith(github.ref, 'refs/tags/xlibre-xserver-') }}
+        needs:
+            - xserver-build-alpine
+            - xserver-build-ubuntu
+            - xserver-build-ubuntu-debug
+            - drivers-build-ubuntu
+            - xserver-build-mingw32-ubuntu
+            - xserver-build-macos
+            - xserver-build-freebsd
+            - xserver-build-dragonflybsd
+            - xserver-build-netbsd
+            - xserver-build-arch
+            - xserver-build-gentoo
+            - xserver-build-rhel
+        steps:
+            - name: Checkout
+              uses: actions/checkout@v6
+            - name: Create release
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  tag: ${{ github.ref_name }}
+              run: .github/scripts/github/make-release
