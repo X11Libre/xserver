@@ -2560,9 +2560,7 @@ ProcListInstalledColormaps(ClientPtr client)
         .nColormaps = nummaps,
     };
 
-    if (client->swapped) {
-        swaps(&reply.nColormaps);
-    }
+    X_REPLY_FIELD_CARD16(nColormaps);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
