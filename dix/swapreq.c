@@ -278,16 +278,6 @@ SProcWarpPointer(ClientPtr client)
 }
 
 int _X_COLD
-SProcSetInputFocus(ClientPtr client)
-{
-    REQUEST(xSetInputFocusReq);
-    REQUEST_SIZE_MATCH(xSetInputFocusReq);
-    swapl(&stuff->focus);
-    swapl(&stuff->time);
-    return ((*ProcVector[X_SetInputFocus]) (client));
-}
-
-int _X_COLD
 SProcOpenFont(ClientPtr client)
 {
     REQUEST(xOpenFontReq);
