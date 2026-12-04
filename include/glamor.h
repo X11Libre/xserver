@@ -49,9 +49,10 @@ typedef struct _GlamorHDRBufferRec *GlamorHDRBufferPtr;
 /**
  * Allocate an opaque RGBA16F render target.
  *
- * The target is not an X Pixmap. Allocation and framebuffer completeness are
- * checked against the current GL context; unsupported formats fail closed.
- * The buffer must be destroyed before the owning GLAMOR Screen is closed.
+ * The target is not an X Pixmap. It stores RGBA16F samples; the HDR pipeline
+ * uses linear BT.2020/D65 premultiplied values. Allocation and framebuffer
+ * completeness are checked against the current GL context; unsupported
+ * formats fail closed. Destroy it before the owning GLAMOR Screen is closed.
  */
 _X_EXPORT GlamorHDRBufferPtr glamor_hdr_buffer_create(ScreenPtr screen,
                                                        int width, int height);
