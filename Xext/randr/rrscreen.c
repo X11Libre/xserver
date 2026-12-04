@@ -695,8 +695,6 @@ ProcRRGetScreenInfo(ClientPtr client)
     int rc;
     ScreenPtr pScreen;
     rrScrPrivPtr pScrPriv;
-    CARD8 *extra = NULL;
-    unsigned long extraLen = 0;
     RROutputPtr output;
 
     rc = dixLookupWindow(&pWin, stuff->window, client, DixGetAttrAccess);
@@ -724,11 +722,8 @@ ProcRRGetScreenInfo(ClientPtr client)
         };
     }
     else {
-        int i, j;
-        CARD8 *data8;
         Bool has_rate = RRClientKnowsRates(client);
         RR10DataPtr pData;
-        RRScreenSizePtr pSize;
 
         pData = RR10GetData(pScreen, output);
         if (!pData)
@@ -746,71 +741,40 @@ ProcRRGetScreenInfo(ClientPtr client)
             .rate = pData->refresh
         };
 
-        extraLen = reply.nSizes * sizeof(xScreenSizes);
-        if (has_rate)
-            extraLen += reply.nrateEnts * sizeof(CARD16);
+        for (int i = 0; i < pData->nsize; i++) {
+            RRScreenSizePtr pSize = &pData->sizes[i];
 
-        if (!extraLen)
-            goto finish; // no extra payload
+            x_rpcbuf_write_CARD16(&rpcbuf, pSize->width);
+            x_rpcbuf_write_CARD16(&rpcbuf, pSize->height);
+            x_rpcbuf_write_CARD16(&rpcbuf, pSize->mmWidth);
+            x_rpcbuf_write_CARD16(&rpcbuf, pSize->mmHeight);
+        }
 
-        extra = x_rpcbuf_reserve(&rpcbuf, extraLen);
-        if (!extra) {
-            free(pData);
+        if (has_rate) {
+            for (int i = 0; i < pData->nsize; i++) {
+                RRScreenSizePtr pSize = &pData->sizes[i];
+
+                x_rpcbuf_write_CARD16(&rpcbuf, pSize->nRates);
+                for (int j = 0; j < pSize->nRates; j++) {
+                    x_rpcbuf_write_CARD16(&rpcbuf, pSize->pRates[j].rate);
+                }
+            }
+        }
+
+        free(pData);
+        x_rpcbuf_pad(&rpcbuf);
+        if (rpcbuf.error) {
             return BadAlloc;
         }
-
-        /*
-         * First comes the size information
-         */
-        xScreenSizes *size = (xScreenSizes *) extra;
-        CARD16 *rates = (CARD16 *) (size + reply.nSizes);
-        for (i = 0; i < pData->nsize; i++) {
-            pSize = &pData->sizes[i];
-            size->widthInPixels = pSize->width;
-            size->heightInPixels = pSize->height;
-            size->widthInMillimeters = pSize->mmWidth;
-            size->heightInMillimeters = pSize->mmHeight;
-            if (client->swapped) {
-                swaps(&size->widthInPixels);
-                swaps(&size->heightInPixels);
-                swaps(&size->widthInMillimeters);
-                swaps(&size->heightInMillimeters);
-            }
-            size++;
-            if (has_rate) {
-                *rates = pSize->nRates;
-                if (client->swapped) {
-                    swaps(rates);
-                }
-                rates++;
-                for (j = 0; j < pSize->nRates; j++) {
-                    *rates = pSize->pRates[j].rate;
-                    if (client->swapped) {
-                        swaps(rates);
-                    }
-                    rates++;
-                }
-            }
-        }
-
-        data8 = (CARD8 *) rates;
-
-        if (data8 - (CARD8 *) extra != extraLen)
-            FatalError("RRGetScreenInfo bad extra len %ld != %ld\n",
-                       (unsigned long) (data8 - (CARD8 *) extra), extraLen);
-
-finish:
-        free(pData);
     }
-    if (client->swapped) {
-        swapl(&reply.timestamp);
-        swapl(&reply.configTimestamp);
-        swaps(&reply.rotation);
-        swaps(&reply.nSizes);
-        swaps(&reply.sizeID);
-        swaps(&reply.rate);
-        swaps(&reply.nrateEnts);
-    }
+
+    X_REPLY_FIELD_CARD32(timestamp);
+    X_REPLY_FIELD_CARD32(configTimestamp);
+    X_REPLY_FIELD_CARD16(rotation);
+    X_REPLY_FIELD_CARD16(nSizes);
+    X_REPLY_FIELD_CARD16(sizeID);
+    X_REPLY_FIELD_CARD16(rate);
+    X_REPLY_FIELD_CARD16(nrateEnts);
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
 
