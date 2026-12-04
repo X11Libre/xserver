@@ -1030,11 +1030,9 @@ ProcRRSetScreenConfig(ClientPtr client)
         /* .subpixelOrder = ?? */
     };
 
-    if (client->swapped) {
-        swapl(&reply.newTimestamp);
-        swapl(&reply.newConfigTimestamp);
-        swapl(&reply.root);
-    }
+    X_REPLY_FIELD_CARD32(newTimestamp);
+    X_REPLY_FIELD_CARD32(newConfigTimestamp);
+    X_REPLY_FIELD_CARD32(root);
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
 
