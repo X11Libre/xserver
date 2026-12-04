@@ -4936,11 +4936,11 @@ SetInputFocus(ClientPtr client,
 int
 ProcSetInputFocus(ClientPtr client)
 {
+    X_REQUEST_HEAD_STRUCT(xSetInputFocusReq);
+    X_REQUEST_FIELD_CARD32(focus);
+    X_REQUEST_FIELD_CARD32(time);
+
     DeviceIntPtr kbd = PickKeyboard(client);
-
-    REQUEST(xSetInputFocusReq);
-
-    REQUEST_SIZE_MATCH(xSetInputFocusReq);
 
     return SetInputFocus(client, kbd, stuff->focus,
                          stuff->revertTo, stuff->time, FALSE);
