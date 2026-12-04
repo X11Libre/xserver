@@ -1561,7 +1561,8 @@ bool IrisSourceSnapshotProducerComplete(IrisSourceSnapshotPtr snapshot,
     }
 
     if (!success) {
-        iris_source_snapshot_finish(snapshot, false);
+        iris_source_snapshot_finish(snapshot,
+                                    !IrisSourceSnapshotIsCurrent(snapshot));
         return false;
     }
 
@@ -1634,7 +1635,8 @@ void IrisSourceSnapshotAbort(IrisSourceSnapshotPtr snapshot)
         return;
     }
 
-    iris_source_snapshot_finish(snapshot, false);
+    iris_source_snapshot_finish(snapshot,
+                                !IrisSourceSnapshotIsCurrent(snapshot));
 }
 
 IrisFrameGenerationPtr IrisFrameGenerationRef(
