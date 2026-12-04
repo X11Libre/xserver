@@ -51,6 +51,7 @@
 
 #include "compint.h"
 #include "compositeext_intern.h"
+#include "compositeext_priv.h"
 #include "Xext/iris/iris_priv.h"
 
 static Bool
