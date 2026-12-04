@@ -56,6 +56,14 @@ bool IrisColorDescriptionValidate(const IrisColorDescriptionRec *description)
             return false;
         }
 
+        switch (description->component_range) {
+        case IRIS_COMPONENT_RANGE_FULL:
+        case IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING:
+            break;
+        default:
+            return false;
+        }
+
         switch (description->transfer) {
         case IRIS_TRANSFER_LINEAR:
         case IRIS_TRANSFER_SRGB:
@@ -68,6 +76,7 @@ bool IrisColorDescriptionValidate(const IrisColorDescriptionRec *description)
         if ((description->intent != IRIS_COLORIMETRIC_ABSOLUTE_XYZ &&
              description->intent != IRIS_COLORIMETRIC_ADAPTED_PCS) ||
             description->transfer != IRIS_TRANSFER_LINEAR ||
+            description->component_range != IRIS_COMPONENT_RANGE_FULL ||
             !isfinite(description->xyz_scale_nits) ||
             description->xyz_scale_nits <= 0.0) {
             return false;
@@ -144,6 +153,24 @@ bool IrisPackedPixelFormatValidate(const IrisPackedPixelFormatRec *format)
 
     alpha_mask = iris_component_mask(format->alpha_offset, format->alpha_width);
     return !(alpha_mask & (red_mask | green_mask | blue_mask));
+}
+
+bool IrisPackedPixelFormatValidateColorDescription(
+    const IrisPackedPixelFormatRec *format,
+    const IrisColorDescriptionRec *description)
+{
+    if (!IrisPackedPixelFormatValidate(format) ||
+        !IrisColorDescriptionValidate(description)) {
+        return false;
+    }
+
+    if (description->component_range == IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING) {
+        return format->red_width >= 8 &&
+            format->red_width == format->green_width &&
+            format->red_width == format->blue_width;
+    }
+
+    return true;
 }
 
 bool IrisPackedPixelFormatValidateAlphaMode(const IrisPackedPixelFormatRec *format,
