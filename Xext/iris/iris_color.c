@@ -59,10 +59,8 @@ bool IrisColorDescriptionValidate(const IrisColorDescriptionRec *description)
         switch (description->transfer) {
         case IRIS_TRANSFER_LINEAR:
         case IRIS_TRANSFER_SRGB:
-            return isfinite(description->reference_white_nits) &&
-                description->reference_white_nits > 0.0;
         case IRIS_TRANSFER_PQ:
-            return description->reference_white_nits == 0.0;
+            return true;
         default:
             return false;
         }
@@ -70,7 +68,6 @@ bool IrisColorDescriptionValidate(const IrisColorDescriptionRec *description)
         if ((description->intent != IRIS_COLORIMETRIC_ABSOLUTE_XYZ &&
              description->intent != IRIS_COLORIMETRIC_ADAPTED_PCS) ||
             description->transfer != IRIS_TRANSFER_LINEAR ||
-            description->reference_white_nits != 0.0 ||
             !isfinite(description->xyz_scale_nits) ||
             description->xyz_scale_nits <= 0.0) {
             return false;
@@ -82,6 +79,12 @@ bool IrisColorDescriptionValidate(const IrisColorDescriptionRec *description)
     default:
         return false;
     }
+}
+
+bool IrisRenderingPolicyValidate(const IrisRenderingPolicyRec *policy)
+{
+    return policy && isfinite(policy->relative_white_nits) &&
+        policy->relative_white_nits > 0.0;
 }
 
 /** Build a channel mask after the caller has checked its bounds. */

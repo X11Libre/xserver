@@ -44,11 +44,12 @@ typedef struct {
 /**
  * Immutable parametric source description.
  *
- * For RGB, reference_white_nits is required for LINEAR and SRGB and must be
- * zero for PQ, whose decoded values already represent absolute luminance.
- * For XYZ, xyz_scale_nits converts the stored XYZ values to cd/m²; the
- * declared white point is descriptive and does not request chromatic
- * adaptation. Unused fields must be zero.
+ * RGB descriptions define source encoding only. Relative-light RGB is mapped
+ * to absolute luminance by the rendering policy, not by this description.
+ * PQ decoding already produces absolute luminance. For XYZ, xyz_scale_nits
+ * converts the stored XYZ values to cd/m²; the declared white point is
+ * descriptive and does not request chromatic adaptation. Unused fields must
+ * be zero.
  */
 typedef struct {
     enum IrisColorModel model;
@@ -58,9 +59,20 @@ typedef struct {
     IrisChromaticityRec green;
     IrisChromaticityRec blue;
     IrisChromaticityRec white;
-    double reference_white_nits;
     double xyz_scale_nits;
 } IrisColorDescriptionRec;
+
+/**
+ * Rendering policy for relative-light source encodings.
+ *
+ * relative_white_nits maps neutral relative-light source white to absolute
+ * luminance before conversion to the common working-space scale. It is a
+ * session/rendering policy, never part of an Image Description. Absolute
+ * PQ and XYZ sources bypass this mapping.
+ */
+typedef struct {
+    double relative_white_nits;
+} IrisRenderingPolicyRec;
 
 /** Alpha representation is independent of the packed pixel channel layout. */
 enum IrisAlphaMode {
@@ -92,6 +104,9 @@ typedef struct {
 
 /** Validate a parametric Color Description without modifying it. */
 bool IrisColorDescriptionValidate(const IrisColorDescriptionRec *description);
+
+/** Validate a relative-light rendering policy without modifying it. */
+bool IrisRenderingPolicyValidate(const IrisRenderingPolicyRec *policy);
 
 /** Validate a packed UNORM format without modifying it. */
 bool IrisPackedPixelFormatValidate(const IrisPackedPixelFormatRec *format);
