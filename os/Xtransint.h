@@ -122,7 +122,12 @@ struct _XtransConnInfo {
     int		addrlen;
     char	*peeraddr;
     int		peeraddrlen;
-    struct _XtransConnFd        *recv_fds;
+#if XTRANS_SEND_FDS
+    int *recv_fds;
+    size_t recv_fd_capacity;
+    size_t recv_fd_head;
+    size_t recv_fd_count;
+#endif
     struct _XtransConnFd        *send_fds;
 };
 

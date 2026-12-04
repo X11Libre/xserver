@@ -1169,19 +1169,62 @@ appendFd(struct _XtransConnFd **prev, int fd, int do_close)
     *prev = new;
 }
 
-static int
-removeFd(struct _XtransConnFd **prev)
+/* Close all descriptors still pending in the receive queue. */
+static void discardRecvFds(XtransConnInfo ciptr)
 {
-    struct _XtransConnFd *cf;
-    int fd;
+    for (size_t i = 0; i < ciptr->recv_fd_count; i++) {
+        size_t slot =
+            (ciptr->recv_fd_head + i) % ciptr->recv_fd_capacity;
+        ossock_close(ciptr->recv_fds[slot]);
+    }
+    ciptr->recv_fd_head = 0;
+    ciptr->recv_fd_count = 0;
+}
 
-    if ((cf = *prev)) {
-        *prev = cf->next;
-        fd = cf->fd;
-        free(cf);
-    } else
-        fd = -1;
-    return fd;
+/*
+ * Grow the receive queue geometrically.  realloc() preserves the old
+ * allocation on failure; after success, move the wrapped portion behind
+ * the old end so that the queued descriptors become contiguous in FIFO
+ * order starting at recv_fd_head.
+ */
+static int growRecvFds(XtransConnInfo ciptr, size_t required)
+{
+    size_t old_capacity = ciptr->recv_fd_capacity;
+    size_t new_capacity = old_capacity ? old_capacity : 16;
+
+    if (required <= old_capacity) {
+        return 0;
+    }
+
+    while (new_capacity < required) {
+        if (new_capacity > (size_t)-1 / 2) {
+            errno = ENOMEM;
+            return -1;
+        }
+        new_capacity *= 2;
+    }
+
+    if (new_capacity > (size_t)-1 / sizeof(int)) {
+        errno = ENOMEM;
+        return -1;
+    }
+
+    int *new_fds = realloc(ciptr->recv_fds,
+                           new_capacity * sizeof(int));
+    if (!new_fds) {
+        return -1;
+    }
+
+    if (old_capacity &&
+        ciptr->recv_fd_count > old_capacity - ciptr->recv_fd_head) {
+        size_t wrapped = ciptr->recv_fd_count -
+                         (old_capacity - ciptr->recv_fd_head);
+        memmove(new_fds + old_capacity, new_fds, wrapped * sizeof(int));
+    }
+
+    ciptr->recv_fds = new_fds;
+    ciptr->recv_fd_capacity = new_capacity;
+    return 0;
 }
 
 static void
@@ -1203,8 +1246,11 @@ cleanupFds(XtransConnInfo ciptr)
 {
     /* Clean up the send list but don't close the fds */
     discardFd(&ciptr->send_fds, NULL, 0);
-    /* Clean up the recv list and *do* close the fds */
-    discardFd(&ciptr->recv_fds, NULL, 1);
+    /* Close queued received FDs and release the dynamically sized queue. */
+    discardRecvFds(ciptr);
+    free(ciptr->recv_fds);
+    ciptr->recv_fds = NULL;
+    ciptr->recv_fd_capacity = 0;
 }
 
 static int
@@ -1221,7 +1267,17 @@ nFd(struct _XtransConnFd **prev)
 static int _XSERVTransSocketRecvFd (XtransConnInfo ciptr)
 {
     prmsg (2, "SocketRecvFd(%d)\n", ciptr->fd);
-    return removeFd(&ciptr->recv_fds);
+    if (ciptr->recv_fd_count == 0)
+        return -1;
+
+    int fd = ciptr->recv_fds[ciptr->recv_fd_head];
+    ciptr->recv_fd_head =
+        (ciptr->recv_fd_head + 1) % ciptr->recv_fd_capacity;
+    ciptr->recv_fd_count--;
+    if (ciptr->recv_fd_count == 0)
+        ciptr->recv_fd_head = 0;
+
+    return fd;
 }
 
 static int _XSERVTransSocketSendFd (
@@ -1285,16 +1341,61 @@ static int _XSERVTransSocketRead (
 
         size = recvmsg(ciptr->fd, &msg, 0);
         if (size >= 0) {
-            struct cmsghdr *hdr;
+            size_t received_fd_count = 0;
 
-            for (hdr = CMSG_FIRSTHDR(&msg); hdr; hdr = CMSG_NXTHDR(&msg, hdr)) {
+            /*
+             * Count this read's descriptors before changing the queue, so
+             * the complete recvmsg batch is either accepted or rejected.
+             */
+            for (struct cmsghdr *hdr = CMSG_FIRSTHDR(&msg); hdr;
+                 hdr = CMSG_NXTHDR(&msg, hdr)) {
+                if (hdr->cmsg_level == SOL_SOCKET && hdr->cmsg_type == SCM_RIGHTS) {
+                    received_fd_count +=
+                        (hdr->cmsg_len - CMSG_LEN(0)) / sizeof(int);
+                }
+            }
+
+            if (received_fd_count > (size_t)-1 - ciptr->recv_fd_count ||
+                (received_fd_count &&
+                 growRecvFds(ciptr, ciptr->recv_fd_count + received_fd_count) < 0)) {
+                /* Neither the old queue nor this recvmsg batch is usable. */
+                /* Close the complete SCM_RIGHTS batch from this read. */
+                for (struct cmsghdr *hdr = CMSG_FIRSTHDR(&msg); hdr;
+                     hdr = CMSG_NXTHDR(&msg, hdr)) {
+                    if (hdr->cmsg_level == SOL_SOCKET &&
+                        hdr->cmsg_type == SCM_RIGHTS &&
+                        hdr->cmsg_len >= CMSG_LEN(0)) {
+                        int nfd = (hdr->cmsg_len - CMSG_LEN(0)) / sizeof (int);
+                        int *fd = (int *) CMSG_DATA(hdr);
+
+                        for (int i = 0; i < nfd; i++) {
+                            ossock_close(fd[i]);
+                        }
+                    }
+                }
+                prmsg(1,
+                      "SocketRead(%d): received FD queue allocation failed "
+                      "(queued=%d, capacity=%d); closing connection\n",
+                      ciptr->fd, (int) ciptr->recv_fd_count,
+                      (int) ciptr->recv_fd_capacity);
+                discardRecvFds(ciptr);
+                errno = ENOMEM;
+                return -1;
+            }
+
+            for (struct cmsghdr *hdr = CMSG_FIRSTHDR(&msg); hdr;
+                 hdr = CMSG_NXTHDR(&msg, hdr)) {
                 if (hdr->cmsg_level == SOL_SOCKET && hdr->cmsg_type == SCM_RIGHTS) {
                     int nfd = (hdr->cmsg_len - CMSG_LEN(0)) / sizeof (int);
-                    int i;
                     int *fd = (int *) CMSG_DATA(hdr);
 
-                    for (i = 0; i < nfd; i++)
-                        appendFd(&ciptr->recv_fds, fd[i], 0);
+                    for (int i = 0; i < nfd; i++) {
+                        size_t slot =
+                            (ciptr->recv_fd_head + ciptr->recv_fd_count) %
+                            ciptr->recv_fd_capacity;
+                        ciptr->recv_fds[slot] = fd[i];
+                        ciptr->recv_fd_count++;
+                    }
                 }
             }
         }
