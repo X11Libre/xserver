@@ -1447,9 +1447,7 @@ ProcRRSetCrtcConfig(ClientPtr client)
         .newTimestamp = pScrPriv->lastSetTime.milliseconds
     };
 
-    if (client->swapped) {
-        swapl(&reply.newTimestamp);
-    }
+    X_REPLY_FIELD_CARD32(newTimestamp);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
