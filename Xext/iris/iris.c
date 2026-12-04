@@ -938,8 +938,7 @@ bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
         return false;
     }
 
-    state = iris_storage_state(pixmap, true);
-    if (!state) {
+    if (desc->parametric && !IrisColorDescriptionValidate(desc->data)) {
         return false;
     }
 
@@ -950,6 +949,11 @@ bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
 
     if (desc->parametric && format->packed &&
         !IrisPackedPixelFormatValidateColorDescription(format->data, desc->data)) {
+        return false;
+    }
+
+    state = iris_storage_state(pixmap, true);
+    if (!state) {
         return false;
     }
 
