@@ -4977,9 +4977,7 @@ ProcGetInputFocus(ClientPtr client)
     else
         reply.focus = focus->win->drawable.id;
 
-    if (client->swapped) {
-        swapl(&reply.focus);
-    }
+    X_REPLY_FIELD_CARD32(focus);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
