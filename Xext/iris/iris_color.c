@@ -109,9 +109,7 @@ bool IrisPackedPixelFormatValidate(const IrisPackedPixelFormatRec *format)
         format->bits_per_pixel > 32 || format->red_width == 0 ||
         format->green_width == 0 || format->blue_width == 0 ||
         format->red_width > 32 || format->green_width > 32 ||
-        format->blue_width > 32 || format->alpha_width > 32 ||
-        format->alpha_mode < IRIS_ALPHA_NONE ||
-        format->alpha_mode > IRIS_ALPHA_PREMULTIPLIED_LINEAR) {
+        format->blue_width > 32 || format->alpha_width > 32) {
         return false;
     }
 
@@ -133,13 +131,11 @@ bool IrisPackedPixelFormatValidate(const IrisPackedPixelFormatRec *format)
     }
 
     if (format->alpha_width == 0) {
-        return format->alpha_offset == 0 &&
-            format->alpha_mode == IRIS_ALPHA_NONE;
+        return format->alpha_offset == 0;
     }
 
     alpha_end = format->alpha_offset + format->alpha_width;
-    if (format->alpha_mode == IRIS_ALPHA_NONE ||
-        alpha_end > format->bits_per_pixel) {
+    if (alpha_end > format->bits_per_pixel) {
         return false;
     }
 

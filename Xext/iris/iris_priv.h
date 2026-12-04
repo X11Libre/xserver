@@ -202,11 +202,12 @@ IrisPixelFormatPtr IrisPixelFormatCreate(IrisPixelFormatMatchesPixmapProc matche
                                          IrisObjectDestroyProc destroy);
 
 /**
- * Create an immutable packed UNORM PixelFormat with explicit channel and
- * alpha semantics.
+ * Create an immutable packed UNORM PixelFormat with explicit channel layout.
  *
  * @param matches Callback validating the format against the actual Pixmap.
- * @param format Explicit packed channel layout.
+ * @param format Explicit packed channel layout; alpha presence is encoded
+ *        by alpha_width, while alpha interpretation belongs to the Pixmap
+ *        association.
  * @return New object with one owned reference, or NULL if invalid/allocation fails.
  */
 _X_EXPORT IrisPixelFormatPtr IrisPixelFormatCreatePacked(
@@ -262,12 +263,14 @@ void IrisContextDestroy(IrisContextPtr context);
  * @param window Manually redirected Window.
  * @param desc Immutable ImageDescription.
  * @param format Immutable, explicitly validated PixelFormat.
+ * @param alpha_mode Alpha interpretation for this Pixmap association.
  * @return Borrowed Surface pointer, or NULL if admission fails.
  */
 IrisSurfacePtr IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
                                     WindowPtr window,
                                     IrisImageDescriptionPtr desc,
-                                    IrisPixelFormatPtr format);
+                                    IrisPixelFormatPtr format,
+                                    enum IrisAlphaMode alpha_mode);
 
 /**
  * Revoke a Surface subscription and drop the Window-private reference.
@@ -353,6 +356,9 @@ IrisImageDescriptionPtr IrisSurfaceEpochImageDescription(IrisSurfaceEpochPtr epo
  */
 IrisPixelFormatPtr IrisSurfaceEpochPixelFormat(IrisSurfaceEpochPtr epoch);
 
+/** @brief Return the alpha interpretation of an epoch's storage association. */
+enum IrisAlphaMode IrisSurfaceEpochAlphaMode(IrisSurfaceEpochPtr epoch);
+
 /**
  * Capture Surface and epoch references in a DRI2 buffer private.
  *
@@ -393,6 +399,9 @@ IrisImageDescriptionPtr IrisSourceSnapshotImageDescription(IrisSourceSnapshotPtr
 
 /** @brief Return the snapshot's borrowed PixelFormat. */
 IrisPixelFormatPtr IrisSourceSnapshotPixelFormat(IrisSourceSnapshotPtr snapshot);
+
+/** @brief Return the alpha interpretation captured by a source snapshot. */
+enum IrisAlphaMode IrisSourceSnapshotAlphaMode(IrisSourceSnapshotPtr snapshot);
 
 /** @brief Return the source dirty serial captured by this snapshot. */
 uint64_t IrisSourceSnapshotRevision(IrisSourceSnapshotPtr snapshot);
@@ -470,6 +479,10 @@ _X_EXPORT IrisImageDescriptionPtr IrisFrameGenerationImageDescription(
 _X_EXPORT IrisPixelFormatPtr IrisFrameGenerationPixelFormat(
     IrisFrameGenerationPtr generation);
 
+/** @brief Return the alpha interpretation retained by a frame generation. */
+_X_EXPORT enum IrisAlphaMode IrisFrameGenerationAlphaMode(
+    IrisFrameGenerationPtr generation);
+
 /** @brief Return the geometry captured for this generation. */
 _X_EXPORT void IrisFrameGenerationWindowGeometry(
     IrisFrameGenerationPtr generation, IrisWindowGeometryRec *geometry);
@@ -527,10 +540,12 @@ _X_EXPORT void IrisPixmapBackingExchanged(PixmapPtr pixmap,
  * @param pixmap Pixmap whose backing is associated.
  * @param desc ImageDescription to retain.
  * @param format PixelFormat to retain.
+ * @param alpha_mode Alpha interpretation, independent of PixelFormat layout.
  * @return true if the association was installed or already matched.
  */
 bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
-                         IrisPixelFormatPtr format);
+                         IrisPixelFormatPtr format,
+                         enum IrisAlphaMode alpha_mode);
 
 /**
  * Composite hook after a Window's backing Pixmap changes.
