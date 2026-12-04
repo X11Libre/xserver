@@ -1152,11 +1152,9 @@ ProcTranslateCoords(ClientPtr client)
         reply.dstY = y - pDst->drawable.y;
     }
 
-    if (client->swapped) {
-        swapl(&reply.child);
-        swaps(&reply.dstX);
-        swaps(&reply.dstY);
-    }
+    X_REPLY_FIELD_CARD32(child);
+    X_REPLY_FIELD_CARD16(dstX);
+    X_REPLY_FIELD_CARD16(dstY);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
