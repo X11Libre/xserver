@@ -708,9 +708,7 @@ ProcListProperties(ClientPtr client)
         .nProperties = numProps
     };
 
-    if (client->swapped) {
-        swaps(&reply.nProperties);
-    }
+    X_REPLY_FIELD_CARD16(nProperties);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
