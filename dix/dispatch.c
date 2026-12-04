@@ -3109,10 +3109,8 @@ ProcQueryBestSize(ClientPtr client)
         .height = stuff->height
     };
 
-    if (client->swapped) {
-        swaps(&reply.width);
-        swaps(&reply.height);
-    }
+    X_REPLY_FIELD_CARD16(width);
+    X_REPLY_FIELD_CARD16(height);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
