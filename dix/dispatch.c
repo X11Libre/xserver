@@ -1296,15 +1296,13 @@ ProcQueryTextExtents(ClientPtr client)
         .overallRight = info.overallRight
     };
 
-    if (client->swapped) {
-        swaps(&reply.fontAscent);
-        swaps(&reply.fontDescent);
-        swaps(&reply.overallAscent);
-        swaps(&reply.overallDescent);
-        swapl(&reply.overallWidth);
-        swapl(&reply.overallLeft);
-        swapl(&reply.overallRight);
-    }
+    X_REPLY_FIELD_CARD16(fontAscent);
+    X_REPLY_FIELD_CARD16(fontDescent);
+    X_REPLY_FIELD_CARD16(overallAscent);
+    X_REPLY_FIELD_CARD16(overallDescent);
+    X_REPLY_FIELD_CARD32(overallWidth);
+    X_REPLY_FIELD_CARD32(overallLeft);
+    X_REPLY_FIELD_CARD32(overallRight);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
