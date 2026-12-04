@@ -3379,9 +3379,7 @@ ProcGetFontPath(ClientPtr client)
         .nPaths = FillFontPath(&rpcbuf)
     };
 
-    if (client->swapped) {
-        swaps(&reply.nPaths);
-    }
+    X_REPLY_FIELD_CARD16(nPaths);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
