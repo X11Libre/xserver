@@ -112,7 +112,7 @@ typedef Bool (*RootlessCreateFrameProc)
 
 /*
  * Destroy a frame.
- *  Drawing is stopped and all updates are flushed before this is called.
+ *  The caller must stop drawing and flush all updates before it calls this.
  *
  *  wid         Frame id
  */
@@ -121,7 +121,7 @@ typedef void (*RootlessDestroyFrameProc)
 
 /*
  * Move a frame on screen.
- *  Drawing is stopped and all updates are flushed before this is called.
+ *  The caller must stop drawing and flush all updates before it calls this.
  *
  *  wid         Frame id
  *  pScreen     Screen to move the new frame to
@@ -132,7 +132,7 @@ typedef void (*RootlessMoveFrameProc)
 
 /*
  * Resize and move a frame.
- *  Drawing is stopped and all updates are flushed before this is called.
+ *  The caller must stop drawing and flush all updates before it calls this.
  *
  *  wid         Frame id
  *  pScreen     Screen to move the new frame to
@@ -150,8 +150,8 @@ typedef void (*RootlessResizeFrameProc)
 
 /*
  * Change frame ordering (AKA stacking, layering).
- *  Drawing is stopped before this is called. Unmapped frames are mapped by
- *  setting their ordering.
+ *  The caller must stop drawing before it calls this. Unmapped frames are
+ *  mapped by setting their ordering.
  *
  *  wid         Frame id
  *  nextWid     Frame id of frame that is now above this one or NULL if this
@@ -162,7 +162,7 @@ typedef void (*RootlessRestackFrameProc)
 
 /*
  * Change frame's shape.
- *  Drawing is stopped before this is called.
+ *  The caller must stop drawing before it calls this.
  *
  *  wid         Frame id
  *  pNewShape   New shape for the frame (in frame-local coordinates)
@@ -203,7 +203,7 @@ typedef void (*RootlessStopDrawingProc)
 
 /*
  * Flush drawing updates to the screen.
- *  Drawing is stopped before this is called.
+ *  The caller must stop drawing before it calls this.
  *
  *  wid         Frame id
  *  pDamage     Region containing all the changed pixels in frame-local
