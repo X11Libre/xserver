@@ -2905,14 +2905,12 @@ ProcLookupColor(ClientPtr client)
                                 &reply.screenBlue,
                                 pcmp->pVisual);
 
-    if (client->swapped) {
-        swaps(&reply.exactRed);
-        swaps(&reply.exactGreen);
-        swaps(&reply.exactBlue);
-        swaps(&reply.screenRed);
-        swaps(&reply.screenGreen);
-        swaps(&reply.screenBlue);
-    }
+    X_REPLY_FIELD_CARD16(exactRed);
+    X_REPLY_FIELD_CARD16(exactGreen);
+    X_REPLY_FIELD_CARD16(exactBlue);
+    X_REPLY_FIELD_CARD16(screenRed);
+    X_REPLY_FIELD_CARD16(screenGreen);
+    X_REPLY_FIELD_CARD16(screenBlue);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
