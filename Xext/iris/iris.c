@@ -948,6 +948,11 @@ bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
         return false;
     }
 
+    if (desc->parametric && format->packed &&
+        !IrisPackedPixelFormatValidateColorDescription(format->data, desc->data)) {
+        return false;
+    }
+
     if (state->association &&
         state->association->description == desc &&
         state->association->format == format &&
