@@ -38,6 +38,7 @@
 
 struct _IrisImageDescriptionRec {
     unsigned int refcnt;
+    bool parametric;
     void *data;
     IrisObjectDestroyProc destroy;
 };
@@ -45,6 +46,7 @@ struct _IrisImageDescriptionRec {
 struct _IrisPixelFormatRec {
     unsigned int refcnt;
     IrisPixelFormatMatchesPixmapProc matches;
+    bool packed;
     void *data;
     IrisObjectDestroyProc destroy;
 };
@@ -775,6 +777,38 @@ IrisImageDescriptionPtr IrisImageDescriptionCreate(void *data, IrisObjectDestroy
     return desc;
 }
 
+IrisImageDescriptionPtr IrisImageDescriptionCreateParametric(
+    const IrisColorDescriptionRec *description)
+{
+    IrisColorDescriptionRec *copy;
+    IrisImageDescriptionPtr desc;
+
+    if (!IrisColorDescriptionValidate(description)) {
+        return NULL;
+    }
+
+    copy = malloc(sizeof(*copy));
+    if (!copy) {
+        return NULL;
+    }
+    *copy = *description;
+
+    desc = IrisImageDescriptionCreate(copy, free);
+    if (!desc) {
+        free(copy);
+        return NULL;
+    }
+
+    desc->parametric = true;
+    return desc;
+}
+
+const IrisColorDescriptionRec *IrisImageDescriptionGetParametric(
+    IrisImageDescriptionPtr desc)
+{
+    return desc && desc->parametric ? desc->data : NULL;
+}
+
 IrisImageDescriptionPtr IrisImageDescriptionRef(IrisImageDescriptionPtr desc) {
     if (!desc) {
         return NULL;
@@ -819,6 +853,39 @@ IrisPixelFormatPtr IrisPixelFormatCreate(IrisPixelFormatMatchesPixmapProc matche
     format->data = data;
     format->destroy = destroy;
     return format;
+}
+
+IrisPixelFormatPtr IrisPixelFormatCreatePacked(
+    IrisPixelFormatMatchesPixmapProc matches,
+    const IrisPackedPixelFormatRec *format)
+{
+    IrisPackedPixelFormatRec *copy;
+    IrisPixelFormatPtr object;
+
+    if (!matches || !IrisPackedPixelFormatValidate(format)) {
+        return NULL;
+    }
+
+    copy = malloc(sizeof(*copy));
+    if (!copy) {
+        return NULL;
+    }
+    *copy = *format;
+
+    object = IrisPixelFormatCreate(matches, copy, free);
+    if (!object) {
+        free(copy);
+        return NULL;
+    }
+
+    object->packed = true;
+    return object;
+}
+
+const IrisPackedPixelFormatRec *IrisPixelFormatGetPacked(
+    IrisPixelFormatPtr format)
+{
+    return format && format->packed ? format->data : NULL;
 }
 
 IrisPixelFormatPtr IrisPixelFormatRef(IrisPixelFormatPtr format) {

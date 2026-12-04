@@ -10,6 +10,7 @@
 
 #include "include/xlibre_ptrtypes.h"
 #include "include/pixmap.h"
+#include "Xext/iris/iris_color.h"
 
 typedef struct _IrisContextRec *IrisContextPtr;
 typedef struct _IrisSurfaceRec *IrisSurfacePtr;
@@ -165,6 +166,19 @@ _X_EXPORT bool IrisScreenHasSurfaceCapability(ScreenPtr screen);
 IrisImageDescriptionPtr IrisImageDescriptionCreate(void *data,
                                                     IrisObjectDestroyProc destroy);
 
+/**
+ * Create an immutable, validated parametric Color Description.
+ *
+ * @param description Complete source color semantics.
+ * @return New object with one owned reference, or NULL if invalid/allocation fails.
+ */
+_X_EXPORT IrisImageDescriptionPtr IrisImageDescriptionCreateParametric(
+    const IrisColorDescriptionRec *description);
+
+/** @brief Return the borrowed parametric description, or NULL for opaque data. */
+_X_EXPORT const IrisColorDescriptionRec *IrisImageDescriptionGetParametric(
+    IrisImageDescriptionPtr desc);
+
 /** @brief Retain an ImageDescription; returns NULL on refcount overflow. */
 _X_EXPORT IrisImageDescriptionPtr IrisImageDescriptionRef(IrisImageDescriptionPtr desc);
 
@@ -186,6 +200,22 @@ _X_EXPORT void IrisImageDescriptionUnref(IrisImageDescriptionPtr desc);
 IrisPixelFormatPtr IrisPixelFormatCreate(IrisPixelFormatMatchesPixmapProc matches,
                                          void *data,
                                          IrisObjectDestroyProc destroy);
+
+/**
+ * Create an immutable packed UNORM PixelFormat with explicit channel and
+ * alpha semantics.
+ *
+ * @param matches Callback validating the format against the actual Pixmap.
+ * @param format Explicit packed channel layout.
+ * @return New object with one owned reference, or NULL if invalid/allocation fails.
+ */
+_X_EXPORT IrisPixelFormatPtr IrisPixelFormatCreatePacked(
+    IrisPixelFormatMatchesPixmapProc matches,
+    const IrisPackedPixelFormatRec *format);
+
+/** @brief Return the borrowed packed format, or NULL for opaque data. */
+_X_EXPORT const IrisPackedPixelFormatRec *IrisPixelFormatGetPacked(
+    IrisPixelFormatPtr format);
 
 /** @brief Retain a PixelFormat; returns NULL on refcount overflow. */
 _X_EXPORT IrisPixelFormatPtr IrisPixelFormatRef(IrisPixelFormatPtr format);
