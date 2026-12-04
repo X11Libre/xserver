@@ -2487,10 +2487,12 @@ CloseScreen(ScreenPtr pScreen)
     modesettingPtr ms = modesettingPTR(pScrn);
     modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
 
+    if (!IrisScreenUnregisterQueueDrain(pScreen)) {
+        FatalError("Failed to quiesce IRIS before screen teardown");
+    }
+
     /* Clear mask of assigned crtc's in this generation */
     ms_ent->assigned_crtcs = 0;
-
-    IrisScreenUnregisterQueueDrain(pScreen);
 
 #ifdef GLAMOR
     if (ms->drmmode.dri2_enable) {
