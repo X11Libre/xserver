@@ -997,9 +997,7 @@ ProcInternAtom(ClientPtr client)
         .atom = atom
     };
 
-    if (client->swapped) {
-        swapl(&reply.atom);
-    }
+    X_REPLY_FIELD_CARD32(atom);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
