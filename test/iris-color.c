@@ -18,7 +18,6 @@ static IrisColorDescriptionRec valid_srgb(void)
         .green = { 0.30, 0.60 },
         .blue = { 0.15, 0.06 },
         .white = { 0.3127, 0.3290 },
-        .reference_white_nits = 203.0,
     };
 }
 
@@ -32,10 +31,9 @@ static void test_color_description(void)
     assert(IrisColorDescriptionValidate(&description));
 
     description.transfer = IRIS_TRANSFER_PQ;
-    description.reference_white_nits = 0.0;
     assert(IrisColorDescriptionValidate(&description));
 
-    description.reference_white_nits = 203.0;
+    description.xyz_scale_nits = 1.0;
     assert(!IrisColorDescriptionValidate(&description));
 
     description = valid_srgb();
@@ -57,6 +55,25 @@ static void test_color_description(void)
 
     description.intent = IRIS_COLORIMETRIC_RELATIVE_RGB;
     assert(!IrisColorDescriptionValidate(&description));
+}
+
+static void test_rendering_policy(void)
+{
+    IrisRenderingPolicyRec policy = { .relative_white_nits = 203.0 };
+
+    assert(IrisRenderingPolicyValidate(&policy));
+
+    policy.relative_white_nits = 80.0;
+    assert(IrisRenderingPolicyValidate(&policy));
+
+    policy.relative_white_nits = 0.0;
+    assert(!IrisRenderingPolicyValidate(&policy));
+
+    policy.relative_white_nits = INFINITY;
+    assert(!IrisRenderingPolicyValidate(&policy));
+
+    policy.relative_white_nits = NAN;
+    assert(!IrisRenderingPolicyValidate(&policy));
 }
 
 static void test_packed_pixel_format(void)
@@ -127,6 +144,7 @@ static void test_packed_pixel_format(void)
 int main(void)
 {
     test_color_description();
+    test_rendering_policy();
     test_packed_pixel_format();
     return 0;
 }
