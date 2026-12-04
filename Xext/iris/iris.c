@@ -90,6 +90,7 @@ struct _IrisSurfaceRec {
     bool dirty;
     bool snapshot_inflight;
     bool work_queued;
+    IrisFrameGenerationPtr generation;
     IrisImageDescriptionPtr description;
     IrisPixelFormatPtr format;
     uint64_t next_epoch;
@@ -125,6 +126,7 @@ struct _IrisSourceSnapshotRec {
     int16_t window_x;
     int16_t window_y;
     uint16_t border_width;
+    bool producer_complete;
     bool finished;
 };
 
@@ -139,10 +141,23 @@ typedef struct _IrisScreenOpsRec {
     bool (*process_snapshot)(IrisSourceSnapshotPtr);
     bool (*quiesce)(ScreenPtr);
     unsigned int pending_jobs;
+    unsigned int live_generations;
     unsigned int callbacks_active;
     bool unregistering;
     uint32_t capabilities;
 } IrisScreenOpsRec;
+
+struct _IrisFrameGenerationRec {
+    unsigned int refcnt;
+    IrisScreenOpsPtr ops;
+    void *buffer;
+    IrisObjectDestroyProc destroy;
+    IrisImageDescriptionPtr description;
+    IrisPixelFormatPtr format;
+    uint64_t source_revision;
+    uint64_t epoch_number;
+    IrisWindowGeometryRec geometry;
+};
 
 static IrisScreenOpsPtr iris_screen_ops_for_screen(ScreenPtr screen)
 {
@@ -152,6 +167,7 @@ static IrisScreenOpsPtr iris_screen_ops_for_screen(ScreenPtr screen)
 }
 
 static void iris_surface_schedule(IrisSurfacePtr surface);
+static void iris_surface_drop_generation(IrisSurfacePtr surface);
 static Bool iris_surface_work_proc(ClientPtr client, void *closure);
 
 static void iris_suspend_screen_surfaces(ScreenPtr screen)
@@ -479,6 +495,7 @@ static bool iris_surface_rebind(IrisSurfacePtr surface, PixmapPtr pixmap) {
 
     /* Old DRI2 attachments must be gone before the new epoch is admitted. */
     iris_surface_invalidate_dri2(surface->window);
+    iris_surface_drop_generation(surface);
 
     state = PixmapStorageGetPrivate(epoch->storage);
     if (!iris_storage_can_protect(state, surface)) {
@@ -512,6 +529,7 @@ static void iris_surface_revoke(IrisSurfacePtr surface, bool invalidate) {
     if (invalidate) {
         iris_surface_invalidate_dri2(surface->window);
     }
+    iris_surface_drop_generation(surface);
 
     if (surface->damage) {
         DamagePtr damage = surface->damage;
@@ -584,7 +602,8 @@ bool IrisScreenRegisterQueueDrain(ScreenPtr screen, bool (*finish)(ScreenPtr))
     ops = iris_screen_ops_for_screen(screen);
     if (ops) {
         if (ops->unregistering || ops->process_snapshot ||
-            ops->pending_jobs != 0 || ops->callbacks_active != 0) {
+            ops->pending_jobs != 0 || ops->live_generations != 0 ||
+            ops->callbacks_active != 0) {
             return false;
         }
 
@@ -609,10 +628,12 @@ bool IrisScreenRegisterQueueDrain(ScreenPtr screen, bool (*finish)(ScreenPtr))
  * Register the backend snapshot processor for a Screen.
  *
  * The callback receives ownership of a snapshot when it returns true. It must
- * then call IrisSourceSnapshotComplete() exactly once, on the X server thread,
- * after processing and publication have completed. The quiesce callback must
- * synchronously complete or cancel every outstanding job and prevent new jobs.
- * On false the processor must neither retain nor complete the snapshot.
+ * call IrisSourceSnapshotProducerComplete() after GPU production has completed,
+ * then publish the result with IrisSourceSnapshotPublish() or abandon it with
+ * IrisSourceSnapshotAbort(). All calls must run on the X server thread. The
+ * quiesce callback must synchronously complete or cancel every outstanding job,
+ * release consumer generations, and prevent new jobs. On false the processor
+ * must neither retain nor complete the snapshot.
  */
 bool IrisScreenRegisterSnapshotProcessor(ScreenPtr screen,
                                          bool (*process)(IrisSourceSnapshotPtr),
@@ -627,7 +648,7 @@ bool IrisScreenRegisterSnapshotProcessor(ScreenPtr screen,
     ops = iris_screen_ops_for_screen(screen);
     if (!ops || ops->unregistering || !ops->finish_if_initialized ||
         ops->process_snapshot || ops->pending_jobs != 0 ||
-        ops->callbacks_active != 0) {
+        ops->live_generations != 0 || ops->callbacks_active != 0) {
         return false;
     }
 
@@ -652,13 +673,12 @@ bool IrisScreenUnregisterQueueDrain(ScreenPtr screen)
 
     ops->unregistering = true;
     ops->capabilities = 0;
-    if (ops->pending_jobs != 0 &&
+    iris_suspend_screen_surfaces(screen);
+    if ((ops->pending_jobs != 0 || ops->live_generations != 0) &&
         (!ops->quiesce || !ops->quiesce(screen) ||
-         ops->pending_jobs != 0)) {
+         ops->pending_jobs != 0 || ops->live_generations != 0)) {
         return false;
     }
-
-    iris_suspend_screen_surfaces(screen);
     dixSetPrivate(&screen->devPrivates, &iris_screen_ops_private_key, NULL);
     free(ops);
     return true;
@@ -690,9 +710,9 @@ bool IrisScreenSetSurfaceCapabilities(ScreenPtr screen, uint32_t capabilities)
         IRIS_SURFACE_CAP_REQUIRED) {
         ops->capabilities = 0;
         iris_suspend_screen_surfaces(screen);
-        if (ops->pending_jobs != 0 &&
+        if ((ops->pending_jobs != 0 || ops->live_generations != 0) &&
             (!ops->quiesce || !ops->quiesce(screen) ||
-             ops->pending_jobs != 0)) {
+             ops->pending_jobs != 0 || ops->live_generations != 0)) {
             return false;
         }
     }
@@ -1122,6 +1142,7 @@ void IrisSurfaceUnref(IrisSurfacePtr surface) {
     }
 
     assert(surface->current_epoch == NULL);
+    assert(surface->generation == NULL);
     IrisImageDescriptionUnref(surface->description);
     IrisPixelFormatUnref(surface->format);
     free(surface);
@@ -1434,6 +1455,19 @@ IrisSourceSnapshotPtr IrisSourceSnapshotRef(IrisSourceSnapshotPtr snapshot)
     return snapshot;
 }
 
+static void iris_surface_drop_generation(IrisSurfacePtr surface)
+{
+    IrisFrameGenerationPtr generation;
+
+    if (!surface) {
+        return;
+    }
+
+    generation = surface->generation;
+    surface->generation = NULL;
+    IrisFrameGenerationUnref(generation);
+}
+
 void IrisSourceSnapshotUnref(IrisSourceSnapshotPtr snapshot)
 {
     if (!snapshot) {
@@ -1498,29 +1532,189 @@ bool IrisSourceSnapshotIsCurrent(IrisSourceSnapshotPtr snapshot)
         surface->dirty_serial == snapshot->source_revision;
 }
 
-bool IrisSourceSnapshotMarkComplete(IrisSourceSnapshotPtr snapshot)
+static void iris_source_snapshot_finish(IrisSourceSnapshotPtr snapshot,
+                                        bool retry)
 {
-    IrisSurfacePtr surface;
-    bool current;
+    IrisSurfacePtr surface = snapshot->surface;
+    IrisScreenOpsPtr ops = snapshot->ops;
 
-    if (!snapshot || snapshot->finished) {
-        return false;
-    }
-
-    current = IrisSourceSnapshotIsCurrent(snapshot);
     snapshot->finished = true;
-    surface = snapshot->surface;
-    if (!surface) {
+    snapshot->ops = NULL;
+    if (ops) {
+        assert(ops->pending_jobs > 0);
+        ops->pending_jobs--;
+    }
+    if (surface) {
+        surface->snapshot_inflight = false;
+        if (retry && surface->dirty) {
+            iris_surface_schedule(surface);
+        }
+    }
+}
+
+bool IrisSourceSnapshotProducerComplete(IrisSourceSnapshotPtr snapshot,
+                                         bool success)
+{
+    if (!snapshot || snapshot->finished || snapshot->producer_complete ||
+        !snapshot->ops) {
         return false;
     }
 
-    surface->snapshot_inflight = false;
-    if (!current) {
+    if (!success) {
+        iris_source_snapshot_finish(snapshot, false);
         return false;
     }
 
-    surface->dirty = false;
+    snapshot->producer_complete = true;
     return true;
+}
+
+IrisFrameGenerationPtr IrisSourceSnapshotPublish(
+    IrisSourceSnapshotPtr snapshot, void *buffer,
+    IrisObjectDestroyProc destroy)
+{
+    IrisFrameGenerationPtr generation;
+    IrisFrameGenerationPtr old_generation;
+    IrisSurfacePtr surface;
+
+    if (!snapshot || snapshot->finished || !snapshot->producer_complete ||
+        !snapshot->ops || !buffer || !destroy) {
+        return NULL;
+    }
+
+    surface = snapshot->surface;
+    if (!IrisSourceSnapshotIsCurrent(snapshot)) {
+        iris_source_snapshot_finish(snapshot, true);
+        return NULL;
+    }
+
+    if (snapshot->ops->live_generations == UINT_MAX) {
+        return NULL;
+    }
+
+    generation = calloc(1, sizeof(*generation));
+    if (!generation) {
+        return NULL;
+    }
+
+    generation->description = IrisImageDescriptionRef(snapshot->description);
+    generation->format = IrisPixelFormatRef(snapshot->format);
+    if (!generation->description || !generation->format) {
+        IrisImageDescriptionUnref(generation->description);
+        IrisPixelFormatUnref(generation->format);
+        free(generation);
+        return NULL;
+    }
+
+    generation->refcnt = 1;
+    generation->ops = snapshot->ops;
+    generation->buffer = buffer;
+    generation->destroy = destroy;
+    generation->source_revision = snapshot->source_revision;
+    generation->epoch_number = snapshot->epoch_number;
+    generation->geometry.width = snapshot->window_width;
+    generation->geometry.height = snapshot->window_height;
+    generation->geometry.x = snapshot->window_x;
+    generation->geometry.y = snapshot->window_y;
+    generation->geometry.border_width = snapshot->border_width;
+    generation->ops->live_generations++;
+
+    old_generation = surface->generation;
+    surface->generation = generation;
+    surface->dirty = false;
+    iris_source_snapshot_finish(snapshot, false);
+    IrisFrameGenerationUnref(old_generation);
+
+    return IrisFrameGenerationRef(generation);
+}
+
+void IrisSourceSnapshotAbort(IrisSourceSnapshotPtr snapshot)
+{
+    if (!snapshot || snapshot->finished) {
+        return;
+    }
+
+    iris_source_snapshot_finish(snapshot, false);
+}
+
+IrisFrameGenerationPtr IrisFrameGenerationRef(
+    IrisFrameGenerationPtr generation)
+{
+    if (!generation) {
+        return NULL;
+    }
+
+    assert(generation->refcnt > 0);
+    if (generation->refcnt == UINT_MAX) {
+        return NULL;
+    }
+
+    generation->refcnt++;
+    return generation;
+}
+
+void IrisFrameGenerationUnref(IrisFrameGenerationPtr generation)
+{
+    IrisScreenOpsPtr ops;
+
+    if (!generation) {
+        return;
+    }
+
+    assert(generation->refcnt > 0);
+    if (--generation->refcnt != 0) {
+        return;
+    }
+
+    ops = generation->ops;
+    generation->destroy(generation->buffer);
+    IrisImageDescriptionUnref(generation->description);
+    IrisPixelFormatUnref(generation->format);
+    assert(ops && ops->live_generations > 0);
+    ops->live_generations--;
+    free(generation);
+}
+
+void *IrisFrameGenerationBuffer(IrisFrameGenerationPtr generation)
+{
+    return generation ? generation->buffer : NULL;
+}
+
+uint64_t IrisFrameGenerationRevision(IrisFrameGenerationPtr generation)
+{
+    return generation ? generation->source_revision : 0;
+}
+
+uint64_t IrisFrameGenerationEpoch(IrisFrameGenerationPtr generation)
+{
+    return generation ? generation->epoch_number : 0;
+}
+
+IrisImageDescriptionPtr IrisFrameGenerationImageDescription(
+    IrisFrameGenerationPtr generation)
+{
+    return generation ? generation->description : NULL;
+}
+
+IrisPixelFormatPtr IrisFrameGenerationPixelFormat(
+    IrisFrameGenerationPtr generation)
+{
+    return generation ? generation->format : NULL;
+}
+
+void IrisFrameGenerationWindowGeometry(IrisFrameGenerationPtr generation,
+                                        IrisWindowGeometryRec *geometry)
+{
+    if (!generation || !geometry) {
+        return;
+    }
+
+    *geometry = generation->geometry;
+}
+
+IrisFrameGenerationPtr IrisSurfaceCurrentGeneration(IrisSurfacePtr surface)
+{
+    return surface ? IrisFrameGenerationRef(surface->generation) : NULL;
 }
 
 /*
@@ -1615,36 +1809,7 @@ done:
  * newest revision. A failed result leaves it dirty for a later Damage event.
  * This consumes the backend's snapshot reference.
  */
-void IrisSourceSnapshotComplete(IrisSourceSnapshotPtr snapshot, bool success)
-{
-    IrisSurfacePtr surface;
-    bool current = false;
-
-    if (!snapshot) {
-        return;
-    }
-
-    assert(snapshot->ops);
-    if (!snapshot->ops || snapshot->ops->pending_jobs == 0) {
-        assert(snapshot->ops && snapshot->ops->pending_jobs > 0);
-        return;
-    }
-
-    snapshot->ops->pending_jobs--;
-    snapshot->ops = NULL;
-    surface = IrisSurfaceRef(snapshot->surface);
-    if (success) {
-        current = IrisSourceSnapshotMarkComplete(snapshot);
-    }
-
-    IrisSourceSnapshotUnref(snapshot);
-    if (surface) {
-        if (success && !current) {
-            iris_surface_schedule(surface);
-        }
-        IrisSurfaceUnref(surface);
-    }
-}
+/* Snapshot completion and generation publication are separate operations. */
 
 void IrisSourceSnapshotWindowGeometry(IrisSourceSnapshotPtr snapshot,
                                       IrisWindowGeometryRec *geometry)
@@ -1792,6 +1957,7 @@ void IrisSurfaceSuspend(IrisSurfacePtr surface) {
     }
 
     iris_surface_invalidate_dri2(surface->window);
+    iris_surface_drop_generation(surface);
     epoch = surface->current_epoch;
     surface->current_epoch = NULL;
     if (epoch) {

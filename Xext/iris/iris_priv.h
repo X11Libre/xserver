@@ -17,6 +17,7 @@ typedef struct _IrisSurfaceEpochRec *IrisSurfaceEpochPtr;
 typedef struct _IrisImageDescriptionRec *IrisImageDescriptionPtr;
 typedef struct _IrisPixelFormatRec *IrisPixelFormatPtr;
 typedef struct _IrisSourceSnapshotRec *IrisSourceSnapshotPtr;
+typedef struct _IrisFrameGenerationRec *IrisFrameGenerationPtr;
 
 typedef struct {
     unsigned int width;
@@ -89,11 +90,13 @@ _X_EXPORT bool IrisScreenRegisterQueueDrain(ScreenPtr screen,
 /**
  * Register the backend processor for immutable source snapshots.
  *
- * The callback takes ownership of its snapshot on true and must complete it
- * exactly once via IrisSourceSnapshotComplete(), on the X server thread.
- * The quiesce callback must synchronously complete or cancel every outstanding
- * job and prevent new jobs before returning true. On false, the processor must
- * neither retain the snapshot nor complete it.
+ * The callback takes ownership of its snapshot on true. It must call
+ * IrisSourceSnapshotProducerComplete() after GPU production, then publish the
+ * result with IrisSourceSnapshotPublish() or abandon it with
+ * IrisSourceSnapshotAbort(). All calls run on the X server thread. Quiesce
+ * must complete/cancel all jobs, release consumer generations and prevent new
+ * jobs before returning true. On false, the processor must neither retain nor
+ * complete the snapshot.
  */
 _X_EXPORT bool IrisScreenRegisterSnapshotProcessor(
     ScreenPtr screen, bool (*process)(IrisSourceSnapshotPtr),
@@ -376,25 +379,67 @@ uint64_t IrisSourceSnapshotEpoch(IrisSourceSnapshotPtr snapshot);
 _X_EXPORT bool IrisSourceSnapshotIsCurrent(IrisSourceSnapshotPtr snapshot);
 
 /**
- * Complete downstream transformation/publication of a source snapshot.
+ * Mark producer work complete after its output buffer is ready for publication.
+ * This does not publish the output or clear the Surface dirty revision.
  *
- * The Surface dirty flag is cleared only if this snapshot still represents
- * the current epoch and latest source revision. Otherwise the newer revision
- * remains dirty and must be captured separately.
- *
- * @param snapshot Snapshot whose downstream work completed.
- * @return true if this snapshot cleared the current dirty revision.
+ * @param snapshot Backend-owned snapshot.
+ * @param success Whether producer processing completed successfully.
+ * @return true when producer completion was recorded.
  */
-_X_EXPORT bool IrisSourceSnapshotMarkComplete(IrisSourceSnapshotPtr snapshot);
+_X_EXPORT bool IrisSourceSnapshotProducerComplete(
+    IrisSourceSnapshotPtr snapshot, bool success);
 
 /**
- * Complete processing/publication of a backend-owned snapshot and release it.
+ * Publish a completed output buffer as a new immutable Surface generation.
+ * Ownership of buffer transfers only when a non-NULL generation is returned.
+ * On a stale snapshot, the job is retired and the newest revision is scheduled.
+ * On allocation failure, the snapshot remains active and must be aborted.
  *
- * @param snapshot Snapshot reference transferred to the backend processor.
- * @param success Whether processing and publication completed successfully.
+ * @param snapshot Producer-complete snapshot.
+ * @param buffer Opaque backend-owned output buffer.
+ * @param destroy Callback releasing buffer on the X server thread.
+ * @return An owned generation reference, or NULL.
  */
-_X_EXPORT void IrisSourceSnapshotComplete(IrisSourceSnapshotPtr snapshot,
-                                          bool success);
+_X_EXPORT IrisFrameGenerationPtr IrisSourceSnapshotPublish(
+    IrisSourceSnapshotPtr snapshot, void *buffer,
+    IrisObjectDestroyProc destroy);
+
+/** @brief Abandon a backend-owned snapshot without publishing an output. */
+_X_EXPORT void IrisSourceSnapshotAbort(IrisSourceSnapshotPtr snapshot);
+
+/** @brief Retain an immutable output generation. */
+_X_EXPORT IrisFrameGenerationPtr IrisFrameGenerationRef(
+    IrisFrameGenerationPtr generation);
+
+/** @brief Release an output generation on the X server thread. */
+_X_EXPORT void IrisFrameGenerationUnref(IrisFrameGenerationPtr generation);
+
+/** @brief Return the borrowed opaque backend buffer for a generation. */
+_X_EXPORT void *IrisFrameGenerationBuffer(IrisFrameGenerationPtr generation);
+
+/** @brief Return the generation's source revision. */
+_X_EXPORT uint64_t IrisFrameGenerationRevision(
+    IrisFrameGenerationPtr generation);
+
+/** @brief Return the generation's Surface epoch. */
+_X_EXPORT uint64_t IrisFrameGenerationEpoch(
+    IrisFrameGenerationPtr generation);
+
+/** @brief Return the generation's borrowed ImageDescription. */
+_X_EXPORT IrisImageDescriptionPtr IrisFrameGenerationImageDescription(
+    IrisFrameGenerationPtr generation);
+
+/** @brief Return the generation's borrowed PixelFormat. */
+_X_EXPORT IrisPixelFormatPtr IrisFrameGenerationPixelFormat(
+    IrisFrameGenerationPtr generation);
+
+/** @brief Return the geometry captured for this generation. */
+void IrisFrameGenerationWindowGeometry(IrisFrameGenerationPtr generation,
+                                       IrisWindowGeometryRec *geometry);
+
+/** @brief Return an owned reference to the Surface's latest generation. */
+_X_EXPORT IrisFrameGenerationPtr IrisSurfaceCurrentGeneration(
+    IrisSurfacePtr surface);
 
 /** @brief Return the Window geometry captured with the source snapshot. */
 void IrisSourceSnapshotWindowGeometry(IrisSourceSnapshotPtr snapshot,
