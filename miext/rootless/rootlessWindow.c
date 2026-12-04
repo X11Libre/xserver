@@ -185,6 +185,12 @@ RootlessCreateWindow(WindowPtr pWin)
 static void
 RootlessDestroyFrame(WindowPtr pWin, RootlessWindowPtr winRec)
 {
+    /* The implementation cannot destroy a frame that is locked for drawing. The block handler releases the lock only
+     * after damage arms a redisplay, and a frame locked after its window was unrealized (see RootlessSourceValidate())
+     * queues no damage.
+     */
+    RootlessStopDrawingFrame(winRec, FALSE);
+
     SCREENREC(pWin->drawable.pScreen)->imp->DestroyFrame(winRec->wid);
     free(winRec);
     SETWINREC(pWin, NULL);
