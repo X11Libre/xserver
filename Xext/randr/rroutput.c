@@ -639,9 +639,7 @@ ProcRRGetOutputPrimary(ClientPtr client)
         .output = primary ? primary->id : None
     };
 
-    if (client->swapped) {
-        swapl(&reply.output);
-    }
+    X_REPLY_FIELD_CARD32(output);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
