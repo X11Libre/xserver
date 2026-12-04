@@ -79,6 +79,12 @@ rendercheck = find_program('rendercheck', required:false)
 
 subdir('info')
 
+if build_xsixel
+    test('SIXEL display and input', find_program('python3'),
+         args: [files('scripts/xsixel.py'), xsixel_server],
+         suite: 'xsixel', is_parallel: false)
+endif
+
 if get_option('xvfb')
     xvfb_args = [
         xvfb_server.full_path(),

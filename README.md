@@ -17,6 +17,7 @@ The XLibre Xserver is the community-managed display server for the [X Window Sys
 * Support for the Nvidia drivers 340, 390, 470, 570, and newer
 * [Xnamespace extension](https://github.com/X11Libre/xserver/blob/master/doc/Xnamespace.md) for separating X clients
 * Support for seat management via [seatd](https://sr.ht/~kennylevinsen/seatd) besides [systemd-logind](https://www.freedesktop.org/software/systemd/man/latest/systemd-logind.service.html)
+* [Xsixel](hw/xsixel/README.md) runs an interactive X11 display in a SIXEL terminal.
 * [Xfbdev](https://github.com/X11Libre/xserver/tree/master/hw/kdrive), the generic framebuffer Xserver for Linux
 * CI builds for several BSDs, Linux, MacOS, and Microsoft Windows
 * Active community, cleanups, fixes, and development based on merit

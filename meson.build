@@ -278,6 +278,7 @@ if build_xquartz
 endif
 
 build_xvfb = get_option('xvfb')
+build_xsixel = get_option('xsixel')
 
 build_xephyr = get_option('xephyr')
 
@@ -290,6 +291,7 @@ build_xmodesetting = get_option('xmodesetting')
 build_xserver = (build_xorg or
                  build_xnest or
                  build_xvfb or
+                 build_xsixel or
                  build_xquartz or
                  build_xephyr or
                  build_xfake or
@@ -300,6 +302,7 @@ summary({
         'Xorg': build_xorg,
         'Xnest': build_xnest,
         'Xvfb': build_xvfb,
+        'Xsixel': build_xsixel,
         'Xwin': build_xwin,
         'Xquartz': build_xquartz,
         'Xephyr': build_xephyr,
