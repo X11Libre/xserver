@@ -33,6 +33,156 @@
 #include "glamor/glamor_priv.h"
 #include "os/bug_priv.h"
 
+struct _GlamorHDRBufferRec {
+    glamor_screen_private *glamor_priv;
+    GLuint texture;
+    GLuint framebuffer;
+    int width;
+    int height;
+};
+
+GlamorHDRBufferPtr
+glamor_hdr_buffer_create(ScreenPtr screen, int width, int height)
+{
+    glamor_screen_private *glamor_priv = glamor_get_screen_private(screen);
+    GlamorHDRBufferPtr buffer;
+    GLint old_framebuffer;
+    GLint old_texture;
+    GLenum half_float_type = GL_HALF_FLOAT;
+    GLenum status;
+    GLenum error;
+
+    if (!glamor_priv || width <= 0 || height <= 0 ||
+        width > glamor_priv->max_fbo_size ||
+        height > glamor_priv->max_fbo_size) {
+        return NULL;
+    }
+
+    if (glamor_priv->is_gles && epoxy_gl_version() < 30) {
+        if (!epoxy_has_gl_extension("GL_OES_texture_half_float") ||
+            !epoxy_has_gl_extension("GL_EXT_color_buffer_half_float")) {
+            return NULL;
+        }
+        half_float_type = GL_HALF_FLOAT_OES;
+    }
+
+    glamor_make_current(glamor_priv);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &old_framebuffer);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_texture);
+
+    buffer = calloc(1, sizeof(*buffer));
+    if (!buffer) {
+        return NULL;
+    }
+
+    buffer->glamor_priv = glamor_priv;
+    buffer->width = width;
+    buffer->height = height;
+
+    glGenTextures(1, &buffer->texture);
+    if (!buffer->texture) {
+        goto failure;
+    }
+
+    glBindTexture(GL_TEXTURE_2D, buffer->texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    glamor_priv->suppress_gl_out_of_memory_logging = true;
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0,
+                 GL_RGBA, half_float_type, NULL);
+    glamor_priv->suppress_gl_out_of_memory_logging = false;
+    error = glGetError();
+    if (error != GL_NO_ERROR) {
+        goto failure;
+    }
+
+    glGenFramebuffers(1, &buffer->framebuffer);
+    if (!buffer->framebuffer) {
+        goto failure;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, buffer->framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           GL_TEXTURE_2D, buffer->texture, 0);
+    status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        goto failure;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, old_framebuffer);
+    glBindTexture(GL_TEXTURE_2D, old_texture);
+    return buffer;
+
+failure:
+    glBindFramebuffer(GL_FRAMEBUFFER, old_framebuffer);
+    glBindTexture(GL_TEXTURE_2D, old_texture);
+    if (buffer->framebuffer) {
+        glDeleteFramebuffers(1, &buffer->framebuffer);
+    }
+    if (buffer->texture) {
+        glDeleteTextures(1, &buffer->texture);
+    }
+    free(buffer);
+    return NULL;
+}
+
+void
+glamor_hdr_buffer_destroy(void *data)
+{
+    GlamorHDRBufferPtr buffer = data;
+    glamor_screen_private *glamor_priv;
+    GLint old_framebuffer;
+    GLint old_texture;
+
+    if (!buffer) {
+        return;
+    }
+
+    glamor_priv = buffer->glamor_priv;
+    glamor_make_current(glamor_priv);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &old_framebuffer);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_texture);
+    if (old_framebuffer == (GLint) buffer->framebuffer) {
+        old_framebuffer = 0;
+    }
+    if (old_texture == (GLint) buffer->texture) {
+        old_texture = 0;
+    }
+
+    glDeleteFramebuffers(1, &buffer->framebuffer);
+    glDeleteTextures(1, &buffer->texture);
+    glBindFramebuffer(GL_FRAMEBUFFER, old_framebuffer);
+    glBindTexture(GL_TEXTURE_2D, old_texture);
+    free(buffer);
+}
+
+unsigned int
+glamor_hdr_buffer_texture(GlamorHDRBufferPtr buffer)
+{
+    return buffer ? buffer->texture : 0;
+}
+
+unsigned int
+glamor_hdr_buffer_framebuffer(GlamorHDRBufferPtr buffer)
+{
+    return buffer ? buffer->framebuffer : 0;
+}
+
+int
+glamor_hdr_buffer_width(GlamorHDRBufferPtr buffer)
+{
+    return buffer ? buffer->width : 0;
+}
+
+int
+glamor_hdr_buffer_height(GlamorHDRBufferPtr buffer)
+{
+    return buffer ? buffer->height : 0;
+}
+
 void
 glamor_destroy_fbo(glamor_screen_private *glamor_priv,
                    glamor_pixmap_fbo *fbo)
