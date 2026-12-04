@@ -1860,9 +1860,7 @@ DoGetDrawableAttributes(__GLXclientState * cl, XID drawId)
         .numAttribs = num
     };
 
-    if (client->swapped) {
-        swapl(&reply.numAttribs);
-    }
+    X_REPLY_FIELD_CARD32(numAttribs);
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
     x_rpcbuf_write_CARD32s(&rpcbuf, attributes, num << 1);
