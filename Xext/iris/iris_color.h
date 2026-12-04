@@ -25,6 +25,16 @@ enum IrisTransferFunction {
 };
 
 /**
+ * RGB component code range. Full Range maps each UNORM code over its full
+ * representable range. RGB Studio-Swing maps nominal black/white to 16/235
+ * at eight bits, scaled by the component width. Alpha always uses Full Range.
+ */
+enum IrisComponentCodeRange {
+    IRIS_COMPONENT_RANGE_FULL,
+    IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING,
+};
+
+/**
  * Colorimetric interpretation of the source values.
  *
  * Relative RGB is adapted to D65 with full linear Bradford when required.
@@ -44,7 +54,9 @@ typedef struct {
 /**
  * Immutable parametric source description.
  *
- * RGB descriptions define source encoding only. Relative-light RGB is mapped
+ * RGB descriptions define source encoding only. component_range applies to
+ * RGB components and is validated together with the packed pixel layout.
+ * Relative-light RGB is mapped
  * to absolute luminance by the rendering policy, not by this description.
  * PQ decoding already produces absolute luminance. For XYZ, xyz_scale_nits
  * converts the stored XYZ values to cd/m²; the declared white point is
@@ -55,6 +67,7 @@ typedef struct {
     enum IrisColorModel model;
     enum IrisColorimetricIntent intent;
     enum IrisTransferFunction transfer;
+    enum IrisComponentCodeRange component_range;
     IrisChromaticityRec red;
     IrisChromaticityRec green;
     IrisChromaticityRec blue;
@@ -111,7 +124,18 @@ bool IrisRenderingPolicyValidate(const IrisRenderingPolicyRec *policy);
 /** Validate a packed UNORM format without modifying it. */
 bool IrisPackedPixelFormatValidate(const IrisPackedPixelFormatRec *format);
 
-/** Validate alpha interpretation against the presence of a packed alpha channel. */
+/**
+ * Validate a packed format against an Image Description. Restricted RGB
+ * Studio-Swing requires equal RGB component widths of at least eight bits.
+ */
+bool IrisPackedPixelFormatValidateColorDescription(
+    const IrisPackedPixelFormatRec *format,
+    const IrisColorDescriptionRec *description);
+
+/**
+ * Validate alpha interpretation against the presence of a packed alpha
+ * channel. Alpha code values always use their full UNORM range.
+ */
 bool IrisPackedPixelFormatValidateAlphaMode(const IrisPackedPixelFormatRec *format,
                                             enum IrisAlphaMode alpha_mode);
 

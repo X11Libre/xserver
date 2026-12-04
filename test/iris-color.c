@@ -33,6 +33,12 @@ static void test_color_description(void)
     description.transfer = IRIS_TRANSFER_PQ;
     assert(IrisColorDescriptionValidate(&description));
 
+    description.component_range = IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING;
+    assert(IrisColorDescriptionValidate(&description));
+    description.component_range = (enum IrisComponentCodeRange) 99;
+    assert(!IrisColorDescriptionValidate(&description));
+
+    description = valid_srgb();
     description.xyz_scale_nits = 1.0;
     assert(!IrisColorDescriptionValidate(&description));
 
@@ -52,6 +58,9 @@ static void test_color_description(void)
         .xyz_scale_nits = 1.0,
     };
     assert(IrisColorDescriptionValidate(&description));
+
+    description.component_range = IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING;
+    assert(!IrisColorDescriptionValidate(&description));
 
     description.intent = IRIS_COLORIMETRIC_RELATIVE_RGB;
     assert(!IrisColorDescriptionValidate(&description));
@@ -78,6 +87,7 @@ static void test_rendering_policy(void)
 
 static void test_packed_pixel_format(void)
 {
+    IrisColorDescriptionRec description = valid_srgb();
     IrisPackedPixelFormatRec format = {
         .bits_per_pixel = 32,
         .red_offset = 16,
@@ -91,6 +101,7 @@ static void test_packed_pixel_format(void)
     };
 
     assert(IrisPackedPixelFormatValidate(&format));
+    assert(IrisPackedPixelFormatValidateColorDescription(&format, &description));
     assert(IrisPackedPixelFormatValidateAlphaMode(&format, IRIS_ALPHA_STRAIGHT));
     assert(IrisPackedPixelFormatValidateAlphaMode(
         &format, IRIS_ALPHA_PREMULTIPLIED_ENCODED));
@@ -113,6 +124,24 @@ static void test_packed_pixel_format(void)
         .alpha_width = 2,
     };
     assert(IrisPackedPixelFormatValidate(&format));
+
+    format.green_width = 9;
+    assert(IrisPackedPixelFormatValidate(&format));
+    assert(IrisPackedPixelFormatValidateColorDescription(&format, &description));
+    format.green_width = 10;
+    description.component_range = IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING;
+    assert(IrisPackedPixelFormatValidateColorDescription(&format, &description));
+    format.green_width = 9;
+    assert(!IrisPackedPixelFormatValidateColorDescription(&format, &description));
+    format.green_width = 10;
+    format.red_width = 7;
+    format.green_width = 7;
+    format.blue_width = 7;
+    assert(!IrisPackedPixelFormatValidateColorDescription(&format, &description));
+    format.red_width = 8;
+    format.green_width = 8;
+    format.blue_width = 8;
+    assert(IrisPackedPixelFormatValidateColorDescription(&format, &description));
 
     format = (IrisPackedPixelFormatRec) {
         .bits_per_pixel = 32,
