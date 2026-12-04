@@ -31,6 +31,7 @@
 #include <stdlib.h>
 
 #include "glamor/glamor_priv.h"
+#include "glamor/glamor_hdr.h"
 #include "os/bug_priv.h"
 
 struct _GlamorHDRBufferRec {

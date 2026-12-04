@@ -44,33 +44,7 @@ struct glamor_context;
 struct gbm_bo;
 struct gbm_device;
 
-typedef struct _GlamorHDRBufferRec *GlamorHDRBufferPtr;
 
-/**
- * Allocate an opaque RGBA16F render target.
- *
- * The target is not an X Pixmap. It stores RGBA16F samples; the HDR pipeline
- * uses linear BT.2020/D65 premultiplied values. Allocation and framebuffer
- * completeness are checked against the current GL context; unsupported
- * formats fail closed. Destroy it before the owning GLAMOR Screen is closed.
- */
-_X_EXPORT GlamorHDRBufferPtr glamor_hdr_buffer_create(ScreenPtr screen,
-                                                       int width, int height);
-
-/** @brief Destroy a buffer returned by glamor_hdr_buffer_create(). */
-_X_EXPORT void glamor_hdr_buffer_destroy(void *data);
-
-/** @brief Return the GL texture name of an opaque HDR buffer. */
-_X_EXPORT unsigned int glamor_hdr_buffer_texture(GlamorHDRBufferPtr buffer);
-
-/** @brief Return the framebuffer name of an opaque HDR buffer. */
-_X_EXPORT unsigned int glamor_hdr_buffer_framebuffer(GlamorHDRBufferPtr buffer);
-
-/** @brief Return the allocated width of an opaque HDR buffer. */
-_X_EXPORT int glamor_hdr_buffer_width(GlamorHDRBufferPtr buffer);
-
-/** @brief Return the allocated height of an opaque HDR buffer. */
-_X_EXPORT int glamor_hdr_buffer_height(GlamorHDRBufferPtr buffer);
 
 /*
  * glamor_pixmap_type : glamor pixmap's type.
