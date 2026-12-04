@@ -4,8 +4,8 @@
  * Copyright © 2026 Enrico Weigelt, metux IT consult <info@metux.net>
  */
 
-#ifndef GLAMOR_HDR_H
-#define GLAMOR_HDR_H
+#ifndef _XLIBRE_XSERVER_GLAMOR_HDR_H
+#define _XLIBRE_XSERVER_GLAMOR_HDR_H
 
 #include <X11/Xfuncproto.h>
 #include <scrnintstr.h>
@@ -28,4 +28,4 @@ _X_EXPORT unsigned int glamor_hdr_buffer_framebuffer(GlamorHDRBufferPtr buffer);
 _X_EXPORT int glamor_hdr_buffer_width(GlamorHDRBufferPtr buffer);
 _X_EXPORT int glamor_hdr_buffer_height(GlamorHDRBufferPtr buffer);
 
-#endif /* GLAMOR_HDR_H */
+#endif /* _XLIBRE_XSERVER_GLAMOR_HDR_H */
