@@ -91,13 +91,14 @@ _X_EXPORT bool IrisScreenRegisterQueueDrain(ScreenPtr screen,
  * Register the backend processor for immutable source snapshots.
  *
  * The callback takes ownership of its snapshot on true. It must call
- * IrisSourceSnapshotProducerComplete() after GPU production, then publish the
- * result with IrisSourceSnapshotPublish() or abandon it with
- * IrisSourceSnapshotAbort(). All calls run on the X server thread. Quiesce
- * must complete/cancel all jobs, release consumer generations and prevent new
- * jobs before returning true. On false, the processor must neither retain nor
+ * IrisSourceSnapshotProducerComplete() after GPU production. On success, it
+ * must publish with IrisSourceSnapshotPublish() or abandon with
+ * IrisSourceSnapshotAbort(); on producer failure, the completion call retires
+ * the job directly. All calls run on the X server thread. Quiesce must
+ * complete/cancel all jobs, release consumer generations and prevent new jobs
+ * before returning true. On false, the processor must neither retain nor
  * complete the snapshot. On true, it owns one snapshot reference and must
- * release it with IrisSourceSnapshotUnref() after publishing or aborting.
+ * release it with IrisSourceSnapshotUnref() after completion.
  */
 _X_EXPORT bool IrisScreenRegisterSnapshotProcessor(
     ScreenPtr screen, bool (*process)(IrisSourceSnapshotPtr),
@@ -384,7 +385,9 @@ _X_EXPORT bool IrisSourceSnapshotIsCurrent(IrisSourceSnapshotPtr snapshot);
  * This does not publish the output or clear the Surface dirty revision.
  *
  * @param snapshot Backend-owned snapshot.
- * @param success Whether producer processing completed successfully.
+ * @param success Whether producer processing completed successfully. False
+ *        retires the job and leaves the current dirty revision pending; a newer
+ *        revision captured during this job is scheduled for processing.
  * @return true when producer completion was recorded.
  */
 _X_EXPORT bool IrisSourceSnapshotProducerComplete(
