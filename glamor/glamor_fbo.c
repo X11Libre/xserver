@@ -44,16 +44,21 @@ struct _GlamorHDRBufferRec {
 GlamorHDRBufferPtr
 glamor_hdr_buffer_create(ScreenPtr screen, int width, int height)
 {
-    glamor_screen_private *glamor_priv = glamor_get_screen_private(screen);
+    glamor_screen_private *glamor_priv;
     GlamorHDRBufferPtr buffer;
     GLint old_framebuffer;
     GLint old_texture;
     GLenum half_float_type = GL_HALF_FLOAT;
     GLenum status;
     GLenum error;
+    Bool old_suppress_gl_out_of_memory_logging;
 
-    if (!glamor_priv || width <= 0 || height <= 0 ||
-        width > glamor_priv->max_fbo_size ||
+    if (!screen || width <= 0 || height <= 0) {
+        return NULL;
+    }
+
+    glamor_priv = glamor_get_screen_private(screen);
+    if (!glamor_priv || width > glamor_priv->max_fbo_size ||
         height > glamor_priv->max_fbo_size) {
         return NULL;
     }
@@ -90,10 +95,13 @@ glamor_hdr_buffer_create(ScreenPtr screen, int width, int height)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
+    old_suppress_gl_out_of_memory_logging =
+        glamor_priv->suppress_gl_out_of_memory_logging;
     glamor_priv->suppress_gl_out_of_memory_logging = true;
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0,
                  GL_RGBA, half_float_type, NULL);
-    glamor_priv->suppress_gl_out_of_memory_logging = false;
+    glamor_priv->suppress_gl_out_of_memory_logging =
+        old_suppress_gl_out_of_memory_logging;
     error = glGetError();
     if (error != GL_NO_ERROR) {
         goto failure;
