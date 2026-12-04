@@ -5783,13 +5783,14 @@ ProcGrabButton(ClientPtr client)
 int
 ProcUngrabButton(ClientPtr client)
 {
-    REQUEST(xUngrabButtonReq);
+    X_REQUEST_HEAD_STRUCT(xUngrabButtonReq);
+    X_REQUEST_FIELD_CARD32(grabWindow);
+    X_REQUEST_FIELD_CARD16(modifiers);
+
     WindowPtr pWin;
     GrabPtr tempGrab;
     int rc;
     DeviceIntPtr ptr;
-
-    REQUEST_SIZE_MATCH(xUngrabButtonReq);
     UpdateCurrentTime();
     if ((stuff->modifiers != AnyModifier) &&
         (stuff->modifiers & ~AllModifiersMask)) {
