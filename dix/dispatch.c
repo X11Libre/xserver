@@ -3199,10 +3199,8 @@ ProcGetScreenSaver(ClientPtr client)
         .allowExposures = ScreenSaverAllowExposures
     };
 
-    if (client->swapped) {
-        swaps(&reply.timeout);
-        swaps(&reply.interval);
-    }
+    X_REPLY_FIELD_CARD16(timeout);
+    X_REPLY_FIELD_CARD16(interval);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
