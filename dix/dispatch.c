@@ -2678,7 +2678,6 @@ ProcAllocColorPlanes(ClientPtr client)
                                  client, DixAddAccess);
     if (rc == Success) {
         int npixels;
-        long length;
 
         npixels = stuff->colors;
         if (!npixels) {
@@ -2693,35 +2692,46 @@ ProcAllocColorPlanes(ClientPtr client)
         xAllocColorPlanesReply reply = {
             .nPixels = npixels
         };
-        length = (long) npixels *sizeof(Pixel);
-
         x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
-        Pixel *ppixels = x_rpcbuf_reserve(&rpcbuf, length);
-        if (!ppixels)
+        if (!x_rpcbuf_reserve0(&rpcbuf, (size_t) npixels * sizeof(Pixel))) {
             return BadAlloc;
+        }
+        x_rpcbuf_reset(&rpcbuf);
+
+        Pixel *ppixels = calloc((size_t) npixels, sizeof(*ppixels));
+        if (!ppixels) {
+            x_rpcbuf_clear(&rpcbuf);
+            return BadAlloc;
+        }
         if ((rc = AllocColorPlanes(client->index, pcmp, npixels,
                                    (int) stuff->red, (int) stuff->green,
                                    (int) stuff->blue, (Bool) stuff->contiguous,
                                    ppixels, &reply.redMask, &reply.greenMask,
                                    &reply.blueMask))) {
+            free(ppixels);
             x_rpcbuf_clear(&rpcbuf);
             return rc;
-        }
-
-        if (client->swapped) {
-            SwapLongs(ppixels, length / 4);
-            swaps(&reply.nPixels);
-            swapl(&reply.redMask);
-            swapl(&reply.greenMask);
-            swapl(&reply.blueMask);
         }
 
 #ifdef XINERAMA
         if (PanoramiXIsDisabled() || !pcmp->pScreen->myNum)
 #endif /* XINERAMA */
         {
+            if (!x_rpcbuf_write_CARD32s(&rpcbuf, (CARD32 *) ppixels, npixels)) {
+                free(ppixels);
+                x_rpcbuf_clear(&rpcbuf);
+                return BadAlloc;
+            }
+            free(ppixels);
+
+            X_REPLY_FIELD_CARD16(nPixels);
+            X_REPLY_FIELD_CARD32(redMask);
+            X_REPLY_FIELD_CARD32(greenMask);
+            X_REPLY_FIELD_CARD32(blueMask);
+
             return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
         }
+        free(ppixels);
         x_rpcbuf_clear(&rpcbuf);
         return Success;
     }
