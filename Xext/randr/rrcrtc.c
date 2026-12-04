@@ -1221,18 +1221,16 @@ ProcRRGetCrtcInfo(ClientPtr client)
     if (pScrPriv->rrCrtcGet)
         pScrPriv->rrCrtcGet(pScreen, crtc, &reply);
 
-    if (client->swapped) {
-        swapl(&reply.timestamp);
-        swaps(&reply.x);
-        swaps(&reply.y);
-        swaps(&reply.width);
-        swaps(&reply.height);
-        swapl(&reply.mode);
-        swaps(&reply.rotation);
-        swaps(&reply.rotations);
-        swaps(&reply.nOutput);
-        swaps(&reply.nPossibleOutput);
-    }
+    X_REPLY_FIELD_CARD32(timestamp);
+    X_REPLY_FIELD_CARD16(x);
+    X_REPLY_FIELD_CARD16(y);
+    X_REPLY_FIELD_CARD16(width);
+    X_REPLY_FIELD_CARD16(height);
+    X_REPLY_FIELD_CARD32(mode);
+    X_REPLY_FIELD_CARD16(rotation);
+    X_REPLY_FIELD_CARD16(rotations);
+    X_REPLY_FIELD_CARD16(nOutput);
+    X_REPLY_FIELD_CARD16(nPossibleOutput);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
