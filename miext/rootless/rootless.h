@@ -113,6 +113,7 @@ typedef Bool (*RootlessCreateFrameProc)
 /*
  * Destroy a frame.
  *  The caller must stop drawing before it calls this.
+ *  The frame record stays valid until this returns.
  *
  *  wid         Frame id
  */
