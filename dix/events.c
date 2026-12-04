@@ -6005,15 +6005,16 @@ ProcRecolorCursor(ClientPtr client)
     pCursor->backGreen = stuff->backGreen;
     pCursor->backBlue = stuff->backBlue;
 
-    DIX_FOR_EACH_SCREEN({
+    ScreenPtr displayedScreen = pSprite->hotPhys.pScreen;
 #ifdef XINERAMA
-        if (PanoramiXIsEnabled())
-            displayed = (walkScreen == pSprite->screen);
-        else
+    if (PanoramiXIsEnabled())
+        displayedScreen = pSprite->screen;
 #endif /* XINERAMA */
-            displayed = (walkScreen == pSprite->hotPhys.pScreen);
+
+    DIX_FOR_EACH_SCREEN({
+        displayed = (walkScreen == displayedScreen);
         (*walkScreen->RecolorCursor) (PickPointer(client), walkScreen, pCursor,
-                                (pCursor == pSprite->current) && displayed);
+                                      (pCursor == pSprite->current) && displayed);
     });
     return Success;
 }
