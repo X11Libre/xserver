@@ -705,8 +705,17 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
     /* Module loader pin: pin the module so it cannot be unloaded while
      * this role exists. The pin is released in XaveriusModuleRoleFinalize()
      * or XaveriusRegistryFinalizeModuleRoleShutdown(). */
-    if (module != NULL)
-        ModulePin(module);
+    if (module != NULL) {
+        if (!ModulePin(module)) {
+            /* Pin failed (e.g., overflow). Roll back role registration. */
+            xorg_list_del(&role->list);
+            if (xaverius_module_role_count > 0)
+                xaverius_module_role_count--;
+            free(role->owner_key);
+            free(role);
+            return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+        }
+    }
 
     /* Role-owned shared-resource retain: invoked exactly once after
      * successful creation/registration. Failed creation calls no role hook.

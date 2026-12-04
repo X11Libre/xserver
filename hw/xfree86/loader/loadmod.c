@@ -98,11 +98,15 @@ LoaderInitLoadedModules(void)
 
 /* Pin a module to prevent unload. Increment pin_count; any
  * subsequent call to UnloadModule() will skip the destructor
- * and dlclose while pin_count > 0. Returns TRUE on success. */
+ * and dlclose while pin_count > 0. Returns TRUE on success,
+ * FALSE on overflow or NULL module. */
 Bool
 ModulePin(ModuleDescPtr mod)
 {
     if (!mod)
+        return FALSE;
+
+    if (mod->pin_count == UINT32_MAX)
         return FALSE;
 
     mod->pin_count++;

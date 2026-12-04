@@ -3290,6 +3290,28 @@ xaverius_registry_retain_overflow_registration(void)
     XaveriusRegistryFini();
 }
 
+/* Regression: ModulePin must fail when pin_count overflows (UINT32_MAX). */
+static void
+xaverius_module_pin_overflow(void)
+{
+    ModuleDescPtr mod = calloc(1, sizeof(struct module_desc));
+    assert(mod != NULL);
+    mod->pin_count = UINT32_MAX;
+
+    /* Retain must fail with INTERNAL_ERROR */
+    Bool res = ModulePin(mod);
+    assert(res == FALSE);
+    assert(mod->pin_count == UINT32_MAX);  /* unchanged */
+
+    /* Release to bring it back down */
+    ModuleUnpin(mod);
+    assert(mod->pin_count == UINT32_MAX - 1);
+
+    free(mod);
+}
+
+/* Regression: Retain must fail when admission is closed. */
+
 /* Regression: Retain must fail when admission is closed. */
 static void
 xaverius_registry_retain_refuses_closed_admission(void)
@@ -3551,6 +3573,7 @@ xaverius_registry_test(void)
         xaverius_registry_void_finalize_refuses_lease,
         xaverius_registry_retain_overflow,
         xaverius_registry_retain_overflow_registration,
+        xaverius_module_pin_overflow,
         xaverius_registry_retain_refuses_closed_admission,
         NULL,
     };
