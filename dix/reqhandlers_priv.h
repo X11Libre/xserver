@@ -49,8 +49,6 @@ XRetCode ProcUngrabPointer(ClientPtr pClient)
 XRetCode ProcWarpPointer(ClientPtr pClient)
     _X_ATTRIBUTE_NONNULL_ARG(1);
 
-XRetCode SProcChangeActivePointerGrab(ClientPtr pClient)
-    _X_ATTRIBUTE_NONNULL_ARG(1);
 XRetCode SProcGrabKey(ClientPtr pClient)
     _X_ATTRIBUTE_NONNULL_ARG(1);
 XRetCode SProcGrabKeyboard(ClientPtr pClient)
