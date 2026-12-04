@@ -112,7 +112,7 @@ typedef Bool (*RootlessCreateFrameProc)
 
 /*
  * Destroy a frame.
- *  The caller must stop drawing and flush all updates before it calls this.
+ *  The caller must stop drawing before it calls this.
  *
  *  wid         Frame id
  */
@@ -121,7 +121,7 @@ typedef void (*RootlessDestroyFrameProc)
 
 /*
  * Move a frame on screen.
- *  The caller must stop drawing and flush all updates before it calls this.
+ *  The caller must stop drawing before it calls this.
  *
  *  wid         Frame id
  *  pScreen     Screen to move the new frame to
