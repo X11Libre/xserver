@@ -120,7 +120,8 @@ static void test_packed_pixel_format(void)
         .blue_width = 8,
     };
     assert(IrisPackedPixelFormatValidate(&format));
-    assert(!IrisPackedPixelFormatValidate(&format));
+    assert(IrisPackedPixelFormatValidateAlphaMode(&format, IRIS_ALPHA_NONE));
+    assert(!IrisPackedPixelFormatValidateAlphaMode(&format, IRIS_ALPHA_STRAIGHT));
 }
 
 int main(void)
