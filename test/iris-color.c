@@ -74,7 +74,12 @@ static void test_packed_pixel_format(void)
     };
 
     assert(IrisPackedPixelFormatValidate(&format));
-    assert(IrisPackedPixelFormatValidate(&format));
+    assert(IrisPackedPixelFormatValidateAlphaMode(&format, IRIS_ALPHA_STRAIGHT));
+    assert(IrisPackedPixelFormatValidateAlphaMode(
+        &format, IRIS_ALPHA_PREMULTIPLIED_ENCODED));
+    assert(IrisPackedPixelFormatValidateAlphaMode(
+        &format, IRIS_ALPHA_PREMULTIPLIED_LINEAR));
+    assert(!IrisPackedPixelFormatValidateAlphaMode(&format, IRIS_ALPHA_NONE));
 
     format.green_offset = 16;
     assert(!IrisPackedPixelFormatValidate(&format));

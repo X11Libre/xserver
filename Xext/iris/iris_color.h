@@ -96,4 +96,8 @@ bool IrisColorDescriptionValidate(const IrisColorDescriptionRec *description);
 /** Validate a packed UNORM format without modifying it. */
 bool IrisPackedPixelFormatValidate(const IrisPackedPixelFormatRec *format);
 
+/** Validate alpha interpretation against the presence of a packed alpha channel. */
+bool IrisPackedPixelFormatValidateAlphaMode(const IrisPackedPixelFormatRec *format,
+                                            enum IrisAlphaMode alpha_mode);
+
 #endif /* _XLIBRE_XSERVER_IRIS_COLOR_H */

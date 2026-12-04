@@ -142,3 +142,15 @@ bool IrisPackedPixelFormatValidate(const IrisPackedPixelFormatRec *format)
     alpha_mask = iris_component_mask(format->alpha_offset, format->alpha_width);
     return !(alpha_mask & (red_mask | green_mask | blue_mask));
 }
+
+bool IrisPackedPixelFormatValidateAlphaMode(const IrisPackedPixelFormatRec *format,
+                                            enum IrisAlphaMode alpha_mode)
+{
+    if (!IrisPackedPixelFormatValidate(format) ||
+        alpha_mode < IRIS_ALPHA_NONE ||
+        alpha_mode > IRIS_ALPHA_PREMULTIPLIED_LINEAR) {
+        return false;
+    }
+
+    return (format->alpha_width == 0) == (alpha_mode == IRIS_ALPHA_NONE);
+}
