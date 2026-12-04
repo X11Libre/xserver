@@ -1626,9 +1626,7 @@ ProcRRGetCrtcGammaSize(ClientPtr client)
     xRRGetCrtcGammaSizeReply reply = {
         .size = crtc->gammaSize
     };
-    if (client->swapped) {
-        swaps(&reply.size);
-    }
+    X_REPLY_FIELD_CARD16(size);
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
 
