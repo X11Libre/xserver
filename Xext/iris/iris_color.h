@@ -73,8 +73,8 @@ enum IrisAlphaMode {
 /**
  * Explicit packed UNORM source pixel layout.
  *
- * Channel offsets are bit positions in the native pixel word (up to 32 bits). RGB
- * channels are mandatory and non-overlapping. Alpha is optional. The
+ * Channel offsets are bit positions in the native pixel word (up to 32 bits).
+ * RGB channels are mandatory and non-overlapping. Alpha is optional. The
  * Pixmap matcher remains responsible for confirming this layout against the
  * actual storage; depth and bits-per-pixel alone are insufficient.
  */
@@ -88,7 +88,6 @@ typedef struct {
     uint8_t blue_width;
     uint8_t alpha_offset;
     uint8_t alpha_width;
-    enum IrisAlphaMode alpha_mode;
 } IrisPackedPixelFormatRec;
 
 /** Validate a parametric Color Description without modifying it. */

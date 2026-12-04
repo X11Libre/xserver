@@ -71,12 +71,9 @@ static void test_packed_pixel_format(void)
         .blue_width = 8,
         .alpha_offset = 24,
         .alpha_width = 8,
-        .alpha_mode = IRIS_ALPHA_STRAIGHT,
     };
 
     assert(IrisPackedPixelFormatValidate(&format));
-
-    format.alpha_mode = IRIS_ALPHA_PREMULTIPLIED_ENCODED;
     assert(IrisPackedPixelFormatValidate(&format));
 
     format.green_offset = 16;
@@ -92,7 +89,6 @@ static void test_packed_pixel_format(void)
         .blue_width = 10,
         .alpha_offset = 30,
         .alpha_width = 2,
-        .alpha_mode = IRIS_ALPHA_STRAIGHT,
     };
     assert(IrisPackedPixelFormatValidate(&format));
 
@@ -106,7 +102,6 @@ static void test_packed_pixel_format(void)
         .blue_width = 10,
         .alpha_offset = 0,
         .alpha_width = 2,
-        .alpha_mode = IRIS_ALPHA_STRAIGHT,
     };
     assert(!IrisPackedPixelFormatValidate(&format));
 
@@ -118,11 +113,8 @@ static void test_packed_pixel_format(void)
         .green_width = 8,
         .blue_offset = 0,
         .blue_width = 8,
-        .alpha_mode = IRIS_ALPHA_NONE,
     };
     assert(IrisPackedPixelFormatValidate(&format));
-
-    format.alpha_mode = IRIS_ALPHA_STRAIGHT;
     assert(!IrisPackedPixelFormatValidate(&format));
 }
 

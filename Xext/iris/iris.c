@@ -55,6 +55,7 @@ typedef struct {
     unsigned int refcnt;
     IrisImageDescriptionPtr description;
     IrisPixelFormatPtr format;
+    enum IrisAlphaMode alpha_mode;
 } IrisPixmapAssociationRec, *IrisPixmapAssociationPtr;
 
 struct _IrisSurfaceEpochRec {
@@ -95,6 +96,7 @@ struct _IrisSurfaceRec {
     IrisFrameGenerationPtr generation;
     IrisImageDescriptionPtr description;
     IrisPixelFormatPtr format;
+    enum IrisAlphaMode alpha_mode;
     uint64_t next_epoch;
     bool suspended;
     bool revoked;
@@ -121,6 +123,7 @@ struct _IrisSourceSnapshotRec {
     PixmapStorageRec *storage;
     IrisImageDescriptionPtr description;
     IrisPixelFormatPtr format;
+    enum IrisAlphaMode alpha_mode;
     uint64_t source_revision;
     uint64_t epoch_number;
     unsigned int window_width;
@@ -156,6 +159,7 @@ struct _IrisFrameGenerationRec {
     IrisObjectDestroyProc destroy;
     IrisImageDescriptionPtr description;
     IrisPixelFormatPtr format;
+    enum IrisAlphaMode alpha_mode;
     uint64_t source_revision;
     uint64_t epoch_number;
     IrisWindowGeometryRec geometry;
@@ -244,8 +248,9 @@ static void iris_association_unref(IrisPixmapAssociationPtr association) {
     free(association);
 }
 
-static IrisPixmapAssociationPtr iris_association_create(IrisImageDescriptionPtr desc,
-                        IrisPixelFormatPtr format) {
+static IrisPixmapAssociationPtr iris_association_create(
+    IrisImageDescriptionPtr desc, IrisPixelFormatPtr format,
+    enum IrisAlphaMode alpha_mode) {
     IrisPixmapAssociationPtr association;
 
     association = calloc(1, sizeof(*association));
@@ -255,6 +260,7 @@ static IrisPixmapAssociationPtr iris_association_create(IrisImageDescriptionPtr 
 
     association->description = IrisImageDescriptionRef(desc);
     association->format = IrisPixelFormatRef(format);
+    association->alpha_mode = alpha_mode;
     if (!association->description || !association->format) {
         IrisImageDescriptionUnref(association->description);
         IrisPixelFormatUnref(association->format);
@@ -425,7 +431,8 @@ static IrisSurfaceEpochPtr iris_surface_epoch_create(IrisSurfacePtr surface, Pix
         return NULL;
     }
 
-    if (!IrisPixmapAssociate(pixmap, surface->description, surface->format)) {
+    if (!IrisPixmapAssociate(pixmap, surface->description, surface->format,
+                             surface->alpha_mode)) {
         free(epoch);
         PixmapStorageUnref(storage);
         return NULL;
@@ -919,11 +926,14 @@ void IrisPixelFormatUnref(IrisPixelFormatPtr format) {
 }
 
 bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
-                    IrisPixelFormatPtr format) {
+                         IrisPixelFormatPtr format,
+                         enum IrisAlphaMode alpha_mode) {
     IrisPixmapStorageStatePtr state;
     IrisPixmapAssociationPtr association;
 
     if (!pixmap || !desc || !format || !format->matches ||
+        alpha_mode < IRIS_ALPHA_NONE ||
+        alpha_mode > IRIS_ALPHA_PREMULTIPLIED_LINEAR ||
         !format->matches(pixmap, format->data)) {
         return false;
     }
@@ -933,9 +943,16 @@ bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
         return false;
     }
 
+    if (format->packed &&
+        (((IrisPackedPixelFormatRec *) format->data)->alpha_width == 0) !=
+        (alpha_mode == IRIS_ALPHA_NONE)) {
+        return false;
+    }
+
     if (state->association &&
         state->association->description == desc &&
-        state->association->format == format) {
+        state->association->format == format &&
+        state->association->alpha_mode == alpha_mode) {
         return true;
     }
 
@@ -943,7 +960,7 @@ bool IrisPixmapAssociate(PixmapPtr pixmap, IrisImageDescriptionPtr desc,
         return false;
     }
 
-    association = iris_association_create(desc, format);
+    association = iris_association_create(desc, format, alpha_mode);
     if (!association) {
         return false;
     }
@@ -1028,7 +1045,8 @@ void IrisPixmapBackingExchanged(PixmapPtr pixmap, PixmapPtr old_backing) {
     if (old_state->association) {
         IrisPixmapAssociate(pixmap,
                             old_state->association->description,
-                            old_state->association->format);
+                            old_state->association->format,
+                            old_state->association->alpha_mode);
     }
 }
 
@@ -1115,12 +1133,14 @@ void IrisContextDestroy(IrisContextPtr context) {
 
 IrisSurfacePtr IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
                      WindowPtr window, IrisImageDescriptionPtr desc,
-                     IrisPixelFormatPtr format) {
+                     IrisPixelFormatPtr format, enum IrisAlphaMode alpha_mode) {
     IrisSurfacePtr surface;
     PixmapPtr pixmap;
 
     if (!context || !owner || context->owner != owner || !window ||
-        !desc || !format || context->screen != iris_logical_screen(window->drawable.pScreen) ||
+        !desc || !format || alpha_mode < IRIS_ALPHA_NONE ||
+        alpha_mode > IRIS_ALPHA_PREMULTIPLIED_LINEAR ||
+        context->screen != iris_logical_screen(window->drawable.pScreen) ||
         !window->viewable || window->redirectDraw == RedirectDrawNone ||
         !CompositeWindowManualRedirectOwner(owner, window) ||
         dixLookupPrivate(&window->devPrivates, &iris_window_private_key) ||
@@ -1141,6 +1161,7 @@ IrisSurfacePtr IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
 
     surface->description = IrisImageDescriptionRef(desc);
     surface->format = IrisPixelFormatRef(format);
+    surface->alpha_mode = alpha_mode;
     if (!surface->description || !surface->format) {
         IrisImageDescriptionUnref(surface->description);
         IrisPixelFormatUnref(surface->format);
@@ -1391,7 +1412,8 @@ IrisSourceSnapshotPtr IrisSurfaceSnapshotCreate(IrisSurfacePtr surface)
     if (pixmap->drawable.width != epoch->width ||
         pixmap->drawable.height != epoch->height ||
         pixmap->drawable.bitsPerPixel != source->drawable.bitsPerPixel ||
-        !IrisPixmapAssociate(pixmap, description, format)) {
+        !IrisPixmapAssociate(pixmap, description, format,
+                             epoch->association->alpha_mode)) {
         goto failure;
     }
 
@@ -1416,6 +1438,7 @@ IrisSourceSnapshotPtr IrisSurfaceSnapshotCreate(IrisSurfacePtr surface)
     snapshot->storage = storage;
     snapshot->description = description;
     snapshot->format = format;
+    snapshot->alpha_mode = epoch->association->alpha_mode;
     snapshot->source_revision = source_revision;
     snapshot->epoch_number = epoch->number;
     snapshot->window_width = epoch->window_width;
@@ -1574,6 +1597,11 @@ IrisPixelFormatPtr IrisSourceSnapshotPixelFormat(IrisSourceSnapshotPtr snapshot)
     return snapshot ? snapshot->format : NULL;
 }
 
+enum IrisAlphaMode IrisSourceSnapshotAlphaMode(IrisSourceSnapshotPtr snapshot)
+{
+    return snapshot ? snapshot->alpha_mode : IRIS_ALPHA_NONE;
+}
+
 uint64_t IrisSourceSnapshotRevision(IrisSourceSnapshotPtr snapshot)
 {
     return snapshot ? snapshot->source_revision : 0;
@@ -1667,6 +1695,7 @@ IrisFrameGenerationPtr IrisSourceSnapshotPublish(
 
     generation->description = IrisImageDescriptionRef(snapshot->description);
     generation->format = IrisPixelFormatRef(snapshot->format);
+    generation->alpha_mode = snapshot->alpha_mode;
     if (!generation->description || !generation->format) {
         IrisImageDescriptionUnref(generation->description);
         IrisPixelFormatUnref(generation->format);
@@ -1769,6 +1798,12 @@ IrisPixelFormatPtr IrisFrameGenerationPixelFormat(
     IrisFrameGenerationPtr generation)
 {
     return generation ? generation->format : NULL;
+}
+
+enum IrisAlphaMode IrisFrameGenerationAlphaMode(
+    IrisFrameGenerationPtr generation)
+{
+    return generation ? generation->alpha_mode : IRIS_ALPHA_NONE;
 }
 
 void IrisFrameGenerationWindowGeometry(IrisFrameGenerationPtr generation,
@@ -1899,6 +1934,10 @@ IrisPixelFormatPtr IrisSurfaceEpochPixelFormat(IrisSurfaceEpochPtr epoch) {
     return epoch && epoch->association ? epoch->association->format : NULL;
 }
 
+enum IrisAlphaMode IrisSurfaceEpochAlphaMode(IrisSurfaceEpochPtr epoch) {
+    return epoch && epoch->association ? epoch->association->alpha_mode : IRIS_ALPHA_NONE;
+}
+
 bool IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
                              IrisSurfacePtr *surface_out,
                              IrisSurfaceEpochPtr *epoch_out) {
@@ -1933,7 +1972,8 @@ bool IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
     }
 
     if (!IrisPixmapAssociate(pixmap, epoch->association->description,
-                             epoch->association->format)) {
+                             epoch->association->format,
+                             epoch->association->alpha_mode)) {
         return false;
     }
 
