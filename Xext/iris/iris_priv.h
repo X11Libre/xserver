@@ -84,17 +84,23 @@ _X_EXPORT bool IrisScreenRegisterQueueDrain(ScreenPtr screen,
  *
  * The callback takes ownership of its snapshot on true and must complete it
  * exactly once via IrisSourceSnapshotComplete(), on the X server thread.
- * On false it must not retain or complete the snapshot.
+ * The quiesce callback must synchronously complete or cancel every outstanding
+ * job and prevent new jobs before returning true. On false, the processor must
+ * neither retain the snapshot nor complete it.
  */
 _X_EXPORT bool IrisScreenRegisterSnapshotProcessor(
-    ScreenPtr screen, bool (*process)(IrisSourceSnapshotPtr));
+    ScreenPtr screen, bool (*process)(IrisSourceSnapshotPtr),
+    bool (*quiesce)(ScreenPtr));
 
 /**
- * Unregister the queue-drain callback before the backend tears down.
+ * Quiesce pending snapshot jobs and unregister the Screen backend.
+ *
+ * A false result means the caller must abort backend teardown.
  *
  * @param screen Screen being closed.
+ * @return true when no callback or job can outlive the backend registration.
  */
-_X_EXPORT void IrisScreenUnregisterQueueDrain(ScreenPtr screen);
+_X_EXPORT bool IrisScreenUnregisterQueueDrain(ScreenPtr screen);
 
 /**
  * Drain a registered Screen queue if its GLAMOR state is initialized.

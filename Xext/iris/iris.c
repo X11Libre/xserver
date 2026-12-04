@@ -108,8 +108,11 @@ struct _IrisContextRec {
     IrisContextPtr next;
 };
 
+typedef struct _IrisScreenOpsRec *IrisScreenOpsPtr;
+
 struct _IrisSourceSnapshotRec {
     unsigned int refcnt;
+    IrisScreenOpsPtr ops;
     IrisSurfacePtr surface;
     PixmapPtr pixmap;
     PixmapStorageRec *storage;
@@ -134,9 +137,13 @@ typedef struct _IrisScreenOpsRec {
     ScreenPtr screen;
     bool (*finish_if_initialized)(ScreenPtr);
     bool (*process_snapshot)(IrisSourceSnapshotPtr);
+    bool (*quiesce)(ScreenPtr);
+    unsigned int pending_jobs;
+    unsigned int callbacks_active;
+    bool unregistering;
     uint32_t capabilities;
     struct _IrisScreenOpsRec *next;
-} IrisScreenOpsRec, *IrisScreenOpsPtr;
+} IrisScreenOpsRec;
 
 static IrisScreenOpsPtr iris_screen_ops;
 
@@ -571,9 +578,13 @@ bool IrisScreenRegisterQueueDrain(ScreenPtr screen, bool (*finish)(ScreenPtr)) {
 
     for (ops = iris_screen_ops; ops; ops = ops->next) {
         if (ops->screen == screen) {
+            if (ops->unregistering || ops->process_snapshot ||
+                ops->pending_jobs != 0 || ops->callbacks_active != 0) {
+                return false;
+            }
+
             iris_suspend_screen_surfaces(screen);
             ops->finish_if_initialized = finish;
-            ops->process_snapshot = NULL;
             ops->capabilities = IRIS_SURFACE_CAP_QUEUE_DRAIN;
             return true;
         }
@@ -586,7 +597,6 @@ bool IrisScreenRegisterQueueDrain(ScreenPtr screen, bool (*finish)(ScreenPtr)) {
 
     ops->screen = screen;
     ops->finish_if_initialized = finish;
-    ops->process_snapshot = NULL;
     ops->capabilities = IRIS_SURFACE_CAP_QUEUE_DRAIN;
     ops->next = iris_screen_ops;
     iris_screen_ops = ops;
@@ -598,23 +608,31 @@ bool IrisScreenRegisterQueueDrain(ScreenPtr screen, bool (*finish)(ScreenPtr)) {
  *
  * The callback receives ownership of a snapshot when it returns true. It must
  * then call IrisSourceSnapshotComplete() exactly once, on the X server thread,
- * after processing and publication have completed. On false it must neither
- * retain the snapshot nor complete it.
+ * after processing and publication have completed. The quiesce callback must
+ * synchronously complete or cancel every outstanding job and prevent new jobs.
+ * On false the processor must neither retain nor complete the snapshot.
  */
 bool IrisScreenRegisterSnapshotProcessor(ScreenPtr screen,
-                                         bool (*process)(IrisSourceSnapshotPtr))
+                                         bool (*process)(IrisSourceSnapshotPtr),
+                                         bool (*quiesce)(ScreenPtr))
 {
     IrisScreenOpsPtr ops;
 
-    if (!screen || !process) {
+    if (!screen || !process || !quiesce) {
         return false;
     }
 
     for (ops = iris_screen_ops; ops; ops = ops->next) {
         if (ops->screen == screen) {
+            if (ops->unregistering || !ops->finish_if_initialized ||
+                ops->process_snapshot || ops->pending_jobs != 0 ||
+                ops->callbacks_active != 0) {
+                return false;
+            }
+
             iris_suspend_screen_surfaces(screen);
             ops->process_snapshot = process;
-            ops->capabilities = IRIS_SURFACE_CAP_QUEUE_DRAIN;
+            ops->quiesce = quiesce;
             return true;
         }
     }
@@ -622,19 +640,37 @@ bool IrisScreenRegisterSnapshotProcessor(ScreenPtr screen,
     return false;
 }
 
-void IrisScreenUnregisterQueueDrain(ScreenPtr screen) {
+bool IrisScreenUnregisterQueueDrain(ScreenPtr screen)
+{
     IrisScreenOpsPtr *link;
 
     for (link = &iris_screen_ops; *link; link = &(*link)->next) {
-        if ((*link)->screen == screen) {
-            IrisScreenOpsPtr ops = *link;
+        IrisScreenOpsPtr ops = *link;
 
-            iris_suspend_screen_surfaces(screen);
-            *link = ops->next;
-            free(ops);
-            return;
+        if (ops->screen != screen) {
+            continue;
         }
+
+        if (ops->callbacks_active != 0) {
+            return false;
+        }
+
+        ops->unregistering = true;
+        ops->capabilities = 0;
+        iris_suspend_screen_surfaces(screen);
+
+        if (ops->pending_jobs != 0 &&
+            (!ops->quiesce || !ops->quiesce(screen) ||
+             ops->pending_jobs != 0)) {
+            return false;
+        }
+
+        *link = ops->next;
+        free(ops);
+        return true;
     }
+
+    return true;
 }
 
 bool IrisScreenFinishIfInitialized(ScreenPtr screen) {
@@ -642,7 +678,8 @@ bool IrisScreenFinishIfInitialized(ScreenPtr screen) {
 
     for (ops = iris_screen_ops; ops; ops = ops->next) {
         if (ops->screen == screen) {
-            return ops->finish_if_initialized(screen);
+            return !ops->unregistering &&
+                ops->finish_if_initialized(screen);
         }
     }
 
@@ -658,16 +695,25 @@ bool IrisScreenSetSurfaceCapabilities(ScreenPtr screen, uint32_t capabilities) {
 
     for (ops = iris_screen_ops; ops; ops = ops->next) {
         if (ops->screen == screen) {
-            if (((capabilities & IRIS_SURFACE_CAP_QUEUE_DRAIN) &&
+            if (ops->unregistering || ops->callbacks_active != 0 ||
+                ((capabilities & IRIS_SURFACE_CAP_QUEUE_DRAIN) &&
                  !ops->finish_if_initialized) ||
                 ((capabilities & IRIS_SURFACE_CAP_REQUIRED) ==
-                 IRIS_SURFACE_CAP_REQUIRED && !ops->process_snapshot)) {
+                 IRIS_SURFACE_CAP_REQUIRED &&
+                 (!ops->process_snapshot || !ops->quiesce))) {
                 return false;
             }
 
             if ((capabilities & IRIS_SURFACE_CAP_REQUIRED) !=
                 IRIS_SURFACE_CAP_REQUIRED) {
                 iris_suspend_screen_surfaces(screen);
+                if (ops->pending_jobs != 0) {
+                    ops->capabilities = 0;
+                    if (!ops->quiesce || !ops->quiesce(screen) ||
+                        ops->pending_jobs != 0) {
+                        return false;
+                    }
+                }
             }
 
             ops->capabilities = capabilities;
@@ -688,7 +734,7 @@ uint32_t IrisScreenSurfaceCapabilities(ScreenPtr screen) {
 
     for (ops = iris_screen_ops; ops; ops = ops->next) {
         if (ops->screen == screen) {
-            return ops->capabilities;
+            return ops->unregistering ? 0 : ops->capabilities;
         }
     }
 
@@ -1425,6 +1471,7 @@ void IrisSourceSnapshotUnref(IrisSourceSnapshotPtr snapshot)
         return;
     }
 
+    assert(!snapshot->ops);
     if (!snapshot->finished && snapshot->surface) {
         snapshot->surface->snapshot_inflight = false;
     }
@@ -1552,13 +1599,37 @@ static Bool iris_surface_work_proc(ClientPtr client, void *closure)
         }
     }
 
-    if (!ops || !ops->process_snapshot ||
-        !IrisScreenHasSurfaceCapability(screen)) {
+    if (!ops || ops->unregistering || !ops->process_snapshot ||
+        !IrisScreenHasSurfaceCapability(screen) ||
+        ops->pending_jobs == UINT_MAX) {
         goto done;
     }
 
     snapshot = IrisSurfaceSnapshotCreate(surface);
-    if (snapshot && !ops->process_snapshot(snapshot)) {
+    if (snapshot) {
+        IrisSourceSnapshotPtr backend_snapshot =
+            IrisSourceSnapshotRef(snapshot);
+
+        if (!backend_snapshot) {
+            IrisSourceSnapshotUnref(snapshot);
+            goto done;
+        }
+
+        ops->pending_jobs++;
+        ops->callbacks_active++;
+        snapshot->ops = ops;
+        if (!ops->process_snapshot(backend_snapshot)) {
+            if (snapshot->ops == ops) {
+                snapshot->ops = NULL;
+                assert(ops->pending_jobs > 0);
+                ops->pending_jobs--;
+                IrisSourceSnapshotUnref(backend_snapshot);
+            } else {
+                assert(snapshot->ops == ops);
+            }
+        }
+        assert(ops->callbacks_active > 0);
+        ops->callbacks_active--;
         IrisSourceSnapshotUnref(snapshot);
     }
 
@@ -1583,6 +1654,14 @@ void IrisSourceSnapshotComplete(IrisSourceSnapshotPtr snapshot, bool success)
         return;
     }
 
+    assert(snapshot->ops);
+    if (!snapshot->ops || snapshot->ops->pending_jobs == 0) {
+        assert(snapshot->ops && snapshot->ops->pending_jobs > 0);
+        return;
+    }
+
+    snapshot->ops->pending_jobs--;
+    snapshot->ops = NULL;
     surface = IrisSurfaceRef(snapshot->surface);
     if (success) {
         current = IrisSourceSnapshotMarkComplete(snapshot);
