@@ -1,0 +1,134 @@
+/* SPDX-License-Identifier: X11 OR MIT OR AGPL-3.0-or-later
+ *
+ * Copyright © 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+ */
+
+#include <assert.h>
+#include <math.h>
+
+#include "Xext/iris/iris_color.h"
+
+static IrisColorDescriptionRec valid_srgb(void)
+{
+    return (IrisColorDescriptionRec) {
+        .model = IRIS_COLOR_MODEL_RGB,
+        .intent = IRIS_COLORIMETRIC_RELATIVE_RGB,
+        .transfer = IRIS_TRANSFER_SRGB,
+        .red = { 0.64, 0.33 },
+        .green = { 0.30, 0.60 },
+        .blue = { 0.15, 0.06 },
+        .white = { 0.3127, 0.3290 },
+        .reference_white_nits = 203.0,
+    };
+}
+
+static void test_color_description(void)
+{
+    IrisColorDescriptionRec description = valid_srgb();
+
+    assert(IrisColorDescriptionValidate(&description));
+
+    description.transfer = IRIS_TRANSFER_LINEAR;
+    assert(IrisColorDescriptionValidate(&description));
+
+    description.transfer = IRIS_TRANSFER_PQ;
+    description.reference_white_nits = 0.0;
+    assert(IrisColorDescriptionValidate(&description));
+
+    description.reference_white_nits = 203.0;
+    assert(!IrisColorDescriptionValidate(&description));
+
+    description = valid_srgb();
+    description.white.x = NAN;
+    assert(!IrisColorDescriptionValidate(&description));
+
+    description = valid_srgb();
+    description.green = description.red;
+    assert(!IrisColorDescriptionValidate(&description));
+
+    description = (IrisColorDescriptionRec) {
+        .model = IRIS_COLOR_MODEL_XYZ,
+        .intent = IRIS_COLORIMETRIC_ABSOLUTE_XYZ,
+        .transfer = IRIS_TRANSFER_LINEAR,
+        .white = { 0.3127, 0.3290 },
+        .xyz_scale_nits = 1.0,
+    };
+    assert(IrisColorDescriptionValidate(&description));
+
+    description.intent = IRIS_COLORIMETRIC_RELATIVE_RGB;
+    assert(!IrisColorDescriptionValidate(&description));
+}
+
+static void test_packed_pixel_format(void)
+{
+    IrisPackedPixelFormatRec format = {
+        .bits_per_pixel = 32,
+        .red_offset = 16,
+        .red_width = 8,
+        .green_offset = 8,
+        .green_width = 8,
+        .blue_offset = 0,
+        .blue_width = 8,
+        .alpha_offset = 24,
+        .alpha_width = 8,
+        .alpha_mode = IRIS_ALPHA_STRAIGHT,
+    };
+
+    assert(IrisPackedPixelFormatValidate(&format));
+
+    format.alpha_mode = IRIS_ALPHA_PREMULTIPLIED_ENCODED;
+    assert(IrisPackedPixelFormatValidate(&format));
+
+    format.green_offset = 16;
+    assert(!IrisPackedPixelFormatValidate(&format));
+
+    format = (IrisPackedPixelFormatRec) {
+        .bits_per_pixel = 32,
+        .red_offset = 20,
+        .red_width = 10,
+        .green_offset = 10,
+        .green_width = 10,
+        .blue_offset = 0,
+        .blue_width = 10,
+        .alpha_offset = 30,
+        .alpha_width = 2,
+        .alpha_mode = IRIS_ALPHA_STRAIGHT,
+    };
+    assert(IrisPackedPixelFormatValidate(&format));
+
+    format = (IrisPackedPixelFormatRec) {
+        .bits_per_pixel = 32,
+        .red_offset = 20,
+        .red_width = 10,
+        .green_offset = 10,
+        .green_width = 10,
+        .blue_offset = 0,
+        .blue_width = 10,
+        .alpha_offset = 0,
+        .alpha_width = 2,
+        .alpha_mode = IRIS_ALPHA_STRAIGHT,
+    };
+    assert(!IrisPackedPixelFormatValidate(&format));
+
+    format = (IrisPackedPixelFormatRec) {
+        .bits_per_pixel = 24,
+        .red_offset = 16,
+        .red_width = 8,
+        .green_offset = 8,
+        .green_width = 8,
+        .blue_offset = 0,
+        .blue_width = 8,
+        .alpha_mode = IRIS_ALPHA_NONE,
+    };
+    assert(IrisPackedPixelFormatValidate(&format));
+
+    format.alpha_mode = IRIS_ALPHA_STRAIGHT;
+    assert(!IrisPackedPixelFormatValidate(&format));
+}
+
+int main(void)
+{
+    test_color_description();
+    test_packed_pixel_format();
+    return 0;
+}
