@@ -301,6 +301,9 @@ static bool iris_rgb_to_xyz_matrix(const IrisChromaticityRec *red,
         !iris_chromaticity_valid(green) ||
         !iris_chromaticity_valid(blue) ||
         !iris_chromaticity_valid(white) ||
+        (red->x == green->x && red->y == green->y) ||
+        (green->x == blue->x && green->y == blue->y) ||
+        (blue->x == red->x && blue->y == red->y) ||
         !iris_matrix_inverse(&primaries, &inverse)) {
         return false;
     }
