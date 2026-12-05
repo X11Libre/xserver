@@ -65,7 +65,5 @@ XRetCode SProcUngrabKey(ClientPtr pClient)
     _X_ATTRIBUTE_NONNULL_ARG(1);
 XRetCode SProcUngrabKeyboard(ClientPtr pClient)
     _X_ATTRIBUTE_NONNULL_ARG(1);
-XRetCode SProcWarpPointer(ClientPtr pClient)
-    _X_ATTRIBUTE_NONNULL_ARG(1);
 
 #endif /* _XSERVER_DIX_REQHANDLERS_H */

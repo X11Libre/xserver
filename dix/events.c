@@ -3634,8 +3634,15 @@ ProcWarpPointer(ClientPtr client)
     DeviceIntPtr dev;
     SpritePtr pSprite;
 
-    REQUEST(xWarpPointerReq);
-    REQUEST_SIZE_MATCH(xWarpPointerReq);
+    X_REQUEST_HEAD_STRUCT(xWarpPointerReq);
+    X_REQUEST_FIELD_CARD32(srcWid);
+    X_REQUEST_FIELD_CARD32(dstWid);
+    X_REQUEST_FIELD_CARD16(srcX);
+    X_REQUEST_FIELD_CARD16(srcY);
+    X_REQUEST_FIELD_CARD16(srcWidth);
+    X_REQUEST_FIELD_CARD16(srcHeight);
+    X_REQUEST_FIELD_CARD16(dstX);
+    X_REQUEST_FIELD_CARD16(dstY);
 
     dev = PickPointer(client);
 
