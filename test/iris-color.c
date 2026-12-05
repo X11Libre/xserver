@@ -88,7 +88,9 @@ static void test_rendering_policy(void)
 
 static bool matrix_near(double actual, double expected, double tolerance)
 {
-    return fabs(actual - expected) <= tolerance;
+    double difference = actual - expected;
+
+    return difference >= -tolerance && difference <= tolerance;
 }
 
 static void test_rgb_color_transform(void)
