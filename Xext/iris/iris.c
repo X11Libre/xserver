@@ -167,9 +167,11 @@ struct _IrisFrameGenerationRec {
 
 static IrisScreenOpsPtr iris_screen_ops_for_screen(ScreenPtr screen)
 {
-    return screen ?
-        dixLookupPrivate(&screen->devPrivates, &iris_screen_ops_private_key) :
-        NULL;
+    if (!screen || !dixPrivateKeyRegistered(&iris_screen_ops_private_key)) {
+        return NULL;
+    }
+
+    return dixLookupPrivate(&screen->devPrivates, &iris_screen_ops_private_key);
 }
 
 static void iris_surface_schedule(IrisSurfacePtr surface);
