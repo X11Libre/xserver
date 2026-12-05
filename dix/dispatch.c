@@ -1352,11 +1352,14 @@ ProcCreatePixmap(ClientPtr client)
     PixmapPtr pMap;
     DrawablePtr pDraw;
 
-    REQUEST(xCreatePixmapReq);
+    X_REQUEST_HEAD_STRUCT(xCreatePixmapReq);
+    X_REQUEST_FIELD_CARD32(pid);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
     DepthPtr pDepth;
     int rc;
 
-    REQUEST_SIZE_MATCH(xCreatePixmapReq);
     client->errorValue = stuff->pid;
     LEGAL_NEW_RESOURCE(stuff->pid, client);
 
