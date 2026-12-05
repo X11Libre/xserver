@@ -115,6 +115,33 @@ typedef struct {
     uint8_t alpha_width;
 } IrisPackedPixelFormatRec;
 
+
+/** A double-precision 3x3 colorimetric transform matrix. */
+typedef struct {
+    double m[3][3];
+} IrisColorMatrix3x3Rec;
+
+/**
+ * Build a relative RGB-to-RGB colorimetric transform.
+ *
+ * Input values must already be transfer-decoded and have their RGB component
+ * code range normalized. The result includes full linear Bradford adaptation
+ * from the source white to the destination white, followed by conversion to
+ * the destination primaries. It does not apply luminance scaling, clamp gamut
+ * excursions, or process alpha. Near-singularity thresholds are intentionally
+ * not imposed pending the numeric-conditioning policy decision.
+ *
+ * The output matrix is unchanged on failure.
+ */
+bool IrisColorTransformBuildRgbToRgb(
+    const IrisColorDescriptionRec *source,
+    const IrisChromaticityRec *destination_red,
+    const IrisChromaticityRec *destination_green,
+    const IrisChromaticityRec *destination_blue,
+    const IrisChromaticityRec *destination_white,
+    IrisColorMatrix3x3Rec *transform);
+
+
 /** Validate a parametric Color Description without modifying it. */
 bool IrisColorDescriptionValidate(const IrisColorDescriptionRec *description);
 

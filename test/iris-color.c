@@ -85,6 +85,60 @@ static void test_rendering_policy(void)
     assert(!IrisRenderingPolicyValidate(&policy));
 }
 
+
+static bool matrix_near(double actual, double expected, double tolerance)
+{
+    return fabs(actual - expected) <= tolerance;
+}
+
+static void test_rgb_color_transform(void)
+{
+    static const IrisChromaticityRec bt2020_red = { 0.708, 0.292 };
+    static const IrisChromaticityRec bt2020_green = { 0.170, 0.797 };
+    static const IrisChromaticityRec bt2020_blue = { 0.131, 0.046 };
+    static const IrisChromaticityRec d65 = { 0.3127, 0.3290 };
+    static const double srgb_to_bt2020[3][3] = {
+        { 0.6274039, 0.3292830, 0.0433131 },
+        { 0.0690973, 0.9195404, 0.0113623 },
+        { 0.0163914, 0.0880133, 0.8955953 },
+    };
+    IrisColorDescriptionRec source = valid_srgb();
+    IrisColorMatrix3x3Rec transform;
+
+    assert(IrisColorTransformBuildRgbToRgb(
+        &source, &bt2020_red, &bt2020_green, &bt2020_blue, &d65, &transform));
+    for (unsigned int row = 0; row < 3; row++) {
+        for (unsigned int column = 0; column < 3; column++) {
+            assert(matrix_near(transform.m[row][column],
+                               srgb_to_bt2020[row][column], 1e-6));
+        }
+    }
+
+    assert(IrisColorTransformBuildRgbToRgb(
+        &source, &source.red, &source.green, &source.blue, &source.white,
+        &transform));
+    for (unsigned int row = 0; row < 3; row++) {
+        for (unsigned int column = 0; column < 3; column++) {
+            assert(matrix_near(transform.m[row][column],
+                               row == column ? 1.0 : 0.0, 1e-12));
+        }
+    }
+
+    source.white = (IrisChromaticityRec) { 0.34567, 0.35850 };
+    assert(IrisColorTransformBuildRgbToRgb(
+        &source, &bt2020_red, &bt2020_green, &bt2020_blue, &d65, &transform));
+    for (unsigned int row = 0; row < 3; row++) {
+        double neutral = transform.m[row][0] + transform.m[row][1] +
+            transform.m[row][2];
+        assert(matrix_near(neutral, 1.0, 1e-10));
+    }
+
+    transform.m[0][0] = 42.0;
+    assert(!IrisColorTransformBuildRgbToRgb(
+        &source, &bt2020_red, &bt2020_red, &bt2020_blue, &d65, &transform));
+    assert(transform.m[0][0] == 42.0);
+}
+
 static void test_packed_pixel_format(void)
 {
     IrisColorDescriptionRec description = valid_srgb();
@@ -175,5 +229,6 @@ int main(void)
     test_color_description();
     test_rendering_policy();
     test_packed_pixel_format();
+    test_rgb_color_transform();
     return 0;
 }
