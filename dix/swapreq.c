@@ -324,17 +324,6 @@ SProcChangeGC(ClientPtr client)
 }
 
 int _X_COLD
-SProcCopyGC(ClientPtr client)
-{
-    REQUEST(xCopyGCReq);
-    REQUEST_SIZE_MATCH(xCopyGCReq);
-    swapl(&stuff->srcGC);
-    swapl(&stuff->dstGC);
-    swapl(&stuff->mask);
-    return ((*ProcVector[X_CopyGC]) (client));
-}
-
-int _X_COLD
 SProcSetDashes(ClientPtr client)
 {
     REQUEST(xSetDashesReq);

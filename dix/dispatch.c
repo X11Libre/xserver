@@ -1494,8 +1494,10 @@ ProcCopyGC(ClientPtr client)
     GCPtr pGC;
     int result;
 
-    REQUEST(xCopyGCReq);
-    REQUEST_SIZE_MATCH(xCopyGCReq);
+    X_REQUEST_HEAD_STRUCT(xCopyGCReq);
+    X_REQUEST_FIELD_CARD32(srcGC);
+    X_REQUEST_FIELD_CARD32(dstGC);
+    X_REQUEST_FIELD_CARD32(mask);
 
     result = dixLookupGC(&pGC, stuff->srcGC, client, DixGetAttrAccess);
     if (result != Success)
