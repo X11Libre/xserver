@@ -548,21 +548,6 @@ SProcCreateCursor(ClientPtr client)
 }
 
 int _X_COLD
-SProcRecolorCursor(ClientPtr client)
-{
-    REQUEST(xRecolorCursorReq);
-    REQUEST_SIZE_MATCH(xRecolorCursorReq);
-    swapl(&stuff->cursor);
-    swaps(&stuff->foreRed);
-    swaps(&stuff->foreGreen);
-    swaps(&stuff->foreBlue);
-    swaps(&stuff->backRed);
-    swaps(&stuff->backGreen);
-    swaps(&stuff->backBlue);
-    return ((*ProcVector[X_RecolorCursor]) (client));
-}
-
-int _X_COLD
 SProcQueryBestSize(ClientPtr client)
 {
     REQUEST(xQueryBestSizeReq);
