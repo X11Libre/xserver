@@ -34,7 +34,6 @@ int SProcAllocColorCells(ClientPtr client);
 int SProcAllocColorPlanes(ClientPtr client);
 int SProcAllocNamedColor(ClientPtr client);
 int SProcChangeGC(ClientPtr client);
-int SProcChangeHosts(ClientPtr client);
 int SProcChangeKeyboardControl(ClientPtr client);
 int SProcChangeKeyboardMapping(ClientPtr client);
 int SProcChangePointerControl(ClientPtr client);
