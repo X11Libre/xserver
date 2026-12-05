@@ -285,11 +285,17 @@ if build_xorg
     test('unit', unit)
 endif
 
+iris_color_test_deps = []
+if m_dep.found()
+    iris_color_test_deps += [m_dep]
+endif
+
 iris_color_test = executable(
     'iris-color-test',
     'iris-color.c',
     '../Xext/iris/iris_color.c',
     include_directories: inc,
+    dependencies: iris_color_test_deps,
 )
 
 test('iris-color', iris_color_test)

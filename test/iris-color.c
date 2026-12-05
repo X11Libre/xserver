@@ -152,6 +152,74 @@ static void test_rgb_color_transform(void)
     assert(transform.m[0][0] == 42.0);
 }
 
+
+static void test_component_code_normalization(void)
+{
+    double normalized = 123.0;
+
+    assert(IrisColorComponentNormalize(
+        0, 8, IRIS_COMPONENT_RANGE_FULL, &normalized));
+    assert(normalized == 0.0);
+    assert(IrisColorComponentNormalize(
+        255, 8, IRIS_COMPONENT_RANGE_FULL, &normalized));
+    assert(normalized == 1.0);
+    assert(IrisColorComponentNormalize(
+        UINT32_MAX, 32, IRIS_COMPONENT_RANGE_FULL, &normalized));
+    assert(normalized == 1.0);
+    assert(IrisColorComponentNormalize(
+        16, 8, IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING, &normalized));
+    assert(normalized == 0.0);
+    assert(IrisColorComponentNormalize(
+        235, 8, IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING, &normalized));
+    assert(normalized == 1.0);
+    assert(IrisColorComponentNormalize(
+        0, 8, IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING, &normalized));
+    assert(matrix_near(normalized, -16.0 / 219.0, 1e-12));
+    assert(IrisColorComponentNormalize(
+        940, 10, IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING, &normalized));
+    assert(normalized == 1.0);
+    assert(IrisColorComponentNormalize(
+        1023, 10, IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING, &normalized));
+    assert(normalized > 1.0);
+    normalized = 123.0;
+    assert(!IrisColorComponentNormalize(
+        256, 8, IRIS_COMPONENT_RANGE_FULL, &normalized));
+    assert(normalized == 123.0);
+    assert(!IrisColorComponentNormalize(
+        16, 7, IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING, &normalized));
+    assert(!IrisColorComponentNormalize(
+        0, 0, IRIS_COMPONENT_RANGE_FULL, &normalized));
+}
+
+static void test_transfer_decode(void)
+{
+    double linear = 123.0;
+
+    assert(IrisTransferDecode(IRIS_TRANSFER_LINEAR, -0.5, &linear));
+    assert(linear == -0.5);
+    assert(IrisTransferDecode(IRIS_TRANSFER_SRGB, 0.5, &linear));
+    assert(matrix_near(linear, 0.21404114, 1e-8));
+    assert(IrisTransferDecode(IRIS_TRANSFER_SRGB, -0.5, &linear));
+    assert(matrix_near(linear, -0.5 / 12.92, 1e-12));
+    assert(IrisTransferDecode(IRIS_TRANSFER_SRGB, 1.2, &linear));
+    assert(matrix_near(linear, 1.51683744, 1e-8));
+    assert(IrisTransferDecode(IRIS_TRANSFER_PQ, 0.0, &linear));
+    assert(linear == 0.0);
+    assert(IrisTransferDecode(IRIS_TRANSFER_PQ, 1.0, &linear));
+    assert(matrix_near(linear, 10000.0, 1e-8));
+    assert(IrisTransferDecode(IRIS_TRANSFER_PQ, 0.5, &linear));
+    assert(matrix_near(linear, 92.24570899, 1e-7));
+    assert(IrisTransferDecode(IRIS_TRANSFER_PQ, -1.0, &linear));
+    assert(linear == 0.0);
+    assert(IrisTransferDecode(IRIS_TRANSFER_PQ, 2.0, &linear));
+    assert(matrix_near(linear, 10000.0, 1e-8));
+    linear = 123.0;
+    assert(!IrisTransferDecode((enum IrisTransferFunction) 99, 0.5, &linear));
+    assert(linear == 123.0);
+    assert(!IrisTransferDecode(IRIS_TRANSFER_SRGB, NAN, &linear));
+    assert(linear == 123.0);
+}
+
 static void test_packed_pixel_format(void)
 {
     IrisColorDescriptionRec description = valid_srgb();
@@ -243,5 +311,7 @@ int main(void)
     test_rendering_policy();
     test_packed_pixel_format();
     test_rgb_color_transform();
+    test_component_code_normalization();
+    test_transfer_decode();
     return 0;
 }
