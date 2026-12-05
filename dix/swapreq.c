@@ -416,19 +416,6 @@ SProcPutImage(ClientPtr client)
     return ((*ProcVector[X_PutImage]) (client));
 }
 
-/* ProcImageText used for both ImageText8 and ImageText16 */
-
-int _X_COLD
-SProcCreateColormap(ClientPtr client)
-{
-    REQUEST(xCreateColormapReq);
-    REQUEST_SIZE_MATCH(xCreateColormapReq);
-    swapl(&stuff->mid);
-    swapl(&stuff->window);
-    swapl(&stuff->visual);
-    return ((*ProcVector[X_CreateColormap]) (client));
-}
-
 int _X_COLD
 SProcCopyColormapAndFree(ClientPtr client)
 {
