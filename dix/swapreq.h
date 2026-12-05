@@ -49,7 +49,6 @@ int SProcCreateColormap(ClientPtr client);
 int SProcCreateCursor(ClientPtr client);
 int SProcCreateGC(ClientPtr client);
 int SProcCreatePixmap(ClientPtr client);
-int SProcCreateWindow(ClientPtr client);
 int SProcFillPoly(ClientPtr client);
 int SProcFreeColors(ClientPtr client);
 int SProcGetImage(ClientPtr client);

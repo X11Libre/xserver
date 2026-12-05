@@ -333,7 +333,7 @@ int (*ProcVector[256]) (ClientPtr /* client */) = {
 
 int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     ProcBadRequest,
-    SProcCreateWindow,
+    ProcCreateWindow,
     SProcChangeWindowAttributes,
     ProcGetWindowAttributes,
     ProcDestroyWindow,
