@@ -142,6 +142,25 @@ bool IrisColorTransformBuildRgbToRgb(
     IrisColorMatrix3x3Rec *transform);
 
 
+/**
+ * Normalize one unsigned RGB component according to its declared code range.
+ *
+ * The caller must validate the complete packed format against the Color
+ * Description before normalizing individual components.
+ */
+bool IrisColorComponentNormalize(uint32_t code, uint8_t width,
+                                 enum IrisComponentCodeRange range,
+                                 double *normalized);
+
+/**
+ * Decode one normalized RGB transfer-function sample.
+ *
+ * Linear and extended sRGB preserve out-of-range values. PQ clamps its input
+ * to [0, 1] immediately before the EOTF and returns absolute cd/m².
+ */
+bool IrisTransferDecode(enum IrisTransferFunction transfer, double encoded,
+                        double *linear);
+
 /** Validate a parametric Color Description without modifying it. */
 bool IrisColorDescriptionValidate(const IrisColorDescriptionRec *description);
 

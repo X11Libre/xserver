@@ -425,3 +425,85 @@ bool IrisColorTransformBuildRgbToRgb(
     *transform = result;
     return true;
 }
+
+
+bool IrisColorComponentNormalize(uint32_t code, uint8_t width,
+                                 enum IrisComponentCodeRange range,
+                                 double *normalized)
+{
+    uint64_t maximum;
+    double result;
+
+    if (!normalized || width == 0 || width > 32) {
+        return false;
+    }
+
+    maximum = width == 32 ? UINT32_MAX : (UINT64_C(1) << width) - 1;
+    if (code > maximum) {
+        return false;
+    }
+
+    switch (range) {
+    case IRIS_COMPONENT_RANGE_FULL:
+        result = (double) code / (double) maximum;
+        break;
+    case IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING:
+        if (width < 8) {
+            return false;
+        }
+        result = ((double) code -
+                  16.0 * (double) (UINT64_C(1) << (width - 8))) /
+            (219.0 * (double) (UINT64_C(1) << (width - 8)));
+        break;
+    default:
+        return false;
+    }
+
+    if (!isfinite(result)) {
+        return false;
+    }
+
+    *normalized = result;
+    return true;
+}
+
+bool IrisTransferDecode(enum IrisTransferFunction transfer, double encoded,
+                        double *linear)
+{
+    static const double pq_m1 = 2610.0 / 16384.0;
+    static const double pq_m2 = 2523.0 / 32.0;
+    static const double pq_c1 = 3424.0 / 4096.0;
+    static const double pq_c2 = 2413.0 / 128.0;
+    static const double pq_c3 = 2392.0 / 128.0;
+    double result;
+
+    if (!linear || !isfinite(encoded)) {
+        return false;
+    }
+
+    switch (transfer) {
+    case IRIS_TRANSFER_LINEAR:
+        result = encoded;
+        break;
+    case IRIS_TRANSFER_SRGB:
+        result = encoded <= 0.04045 ? encoded / 12.92 :
+            pow((encoded + 0.055) / 1.055, 2.4);
+        break;
+    case IRIS_TRANSFER_PQ:
+        encoded = encoded < 0.0 ? 0.0 : encoded > 1.0 ? 1.0 : encoded;
+        encoded = pow(encoded, 1.0 / pq_m2);
+        result = 10000.0 * pow(
+            fmax(encoded - pq_c1, 0.0) /
+            (pq_c2 - pq_c3 * encoded), 1.0 / pq_m1);
+        break;
+    default:
+        return false;
+    }
+
+    if (!isfinite(result)) {
+        return false;
+    }
+
+    *linear = result;
+    return true;
+}

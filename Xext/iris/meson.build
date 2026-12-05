@@ -3,8 +3,13 @@ srcs_iris = [
     'iris_color.c',
 ]
 
+iris_deps = common_dep
+if m_dep.found()
+    iris_deps += [m_dep]
+endif
+
 libxserver_iris = static_library('xserver_iris',
     srcs_iris,
     include_directories: inc,
-    dependencies: common_dep,
+    dependencies: iris_deps,
 )
