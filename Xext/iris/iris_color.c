@@ -16,7 +16,7 @@ static bool iris_chromaticity_valid(const IrisChromaticityRec *chromaticity)
     return chromaticity && isfinite(chromaticity->x) &&
         isfinite(chromaticity->y) && chromaticity->x > 0.0 &&
         chromaticity->y > 0.0 &&
-        chromaticity->x + chromaticity->y < 1.0;
+        chromaticity->x + chromaticity->y <= 1.0;
 }
 
 /** Return the determinant of the unscaled RGB-to-XYZ primary matrix. */
