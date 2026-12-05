@@ -597,16 +597,6 @@ SProcChangeKeyboardMapping(ClientPtr client)
 }
 
 int _X_COLD
-SProcChangeKeyboardControl(ClientPtr client)
-{
-    REQUEST(xChangeKeyboardControlReq);
-    REQUEST_AT_LEAST_SIZE(xChangeKeyboardControlReq);
-    swapl(&stuff->mask);
-    SwapRestL(stuff);
-    return ((*ProcVector[X_ChangeKeyboardControl]) (client));
-}
-
-int _X_COLD
 SProcChangePointerControl(ClientPtr client)
 {
     REQUEST(xChangePointerControlReq);
