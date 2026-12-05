@@ -174,6 +174,15 @@ static IrisScreenOpsPtr iris_screen_ops_for_screen(ScreenPtr screen)
     return dixLookupPrivate(&screen->devPrivates, &iris_screen_ops_private_key);
 }
 
+static IrisSurfacePtr iris_surface_for_window(WindowPtr window)
+{
+    if (!window || !dixPrivateKeyRegistered(&iris_window_private_key)) {
+        return NULL;
+    }
+
+    return dixLookupPrivate(&window->devPrivates, &iris_window_private_key);
+}
+
 static void iris_surface_schedule(IrisSurfacePtr surface);
 static void iris_surface_drop_generation(IrisSurfacePtr surface);
 static Bool iris_surface_work_proc(ClientPtr client, void *closure);
@@ -556,7 +565,8 @@ static void iris_surface_revoke(IrisSurfacePtr surface, bool invalidate) {
         IrisSurfaceEpochUnref(epoch);
     }
 
-    if (surface->window) {
+    if (surface->window &&
+        dixPrivateKeyRegistered(&iris_window_private_key)) {
         dixSetPrivate(&surface->window->devPrivates,
                       &iris_window_private_key, NULL);
     }
@@ -596,7 +606,7 @@ static void iris_window_destroy(CallbackListPtr *pcbl, ScreenPtr screen, WindowP
     (void) pcbl;
     (void) screen;
 
-    surface = dixLookupPrivate(&window->devPrivates, &iris_window_private_key);
+    surface = iris_surface_for_window(window);
     if (surface) {
         iris_surface_revoke(surface, false);
     }
@@ -606,7 +616,8 @@ bool IrisScreenRegisterQueueDrain(ScreenPtr screen, bool (*finish)(ScreenPtr))
 {
     IrisScreenOpsPtr ops;
 
-    if (!screen || !finish) {
+    if (!screen || !finish ||
+        !dixPrivateKeyRegistered(&iris_screen_ops_private_key)) {
         return false;
     }
 
@@ -1153,7 +1164,8 @@ IrisSurfacePtr IrisSurfaceSubscribe(IrisContextPtr context, ClientPtr owner,
         context->screen != iris_logical_screen(window->drawable.pScreen) ||
         !window->viewable || window->redirectDraw == RedirectDrawNone ||
         !CompositeWindowManualRedirectOwner(owner, window) ||
-        dixLookupPrivate(&window->devPrivates, &iris_window_private_key) ||
+        !dixPrivateKeyRegistered(&iris_window_private_key) ||
+        iris_surface_for_window(window) ||
         !IrisScreenHasSurfaceCapability(window->drawable.pScreen) ||
         !IrisScreenFinishIfInitialized(window->drawable.pScreen)) {
         return NULL;
@@ -1259,7 +1271,7 @@ IrisSurfacePtr IrisSurfaceForDrawable(DrawablePtr drawable) {
     }
 
     window = (WindowPtr) drawable;
-    surface = dixLookupPrivate(&window->devPrivates, &iris_window_private_key);
+    surface = iris_surface_for_window(window);
     if (surface && surface->resume_pending && !surface->revoked &&
         IrisScreenHasSurfaceCapability(window->drawable.pScreen) &&
         IrisScreenFinishIfInitialized(window->drawable.pScreen)) {
@@ -2002,8 +2014,7 @@ bool IrisSurfaceCaptureDri2Buffer(DrawablePtr drawable, PixmapPtr pixmap,
 
 void IrisWindowBackingChanged(WindowPtr window, PixmapPtr old_pixmap,
                          PixmapPtr new_pixmap) {
-    IrisSurfacePtr surface = dixLookupPrivate(&window->devPrivates,
-                                               &iris_window_private_key);
+    IrisSurfacePtr surface = iris_surface_for_window(window);
 
     (void) old_pixmap;
 
@@ -2020,8 +2031,7 @@ void IrisWindowBackingChanged(WindowPtr window, PixmapPtr old_pixmap,
 }
 
 void IrisWindowGeometryChanged(WindowPtr window) {
-    IrisSurfacePtr surface = dixLookupPrivate(&window->devPrivates,
-                                               &iris_window_private_key);
+    IrisSurfacePtr surface = iris_surface_for_window(window);
     PixmapPtr pixmap;
 
     if (!surface || surface->revoked) {
@@ -2040,8 +2050,7 @@ void IrisWindowGeometryChanged(WindowPtr window) {
 }
 
 void IrisWindowUnrealizing(WindowPtr window) {
-    IrisSurfacePtr surface = dixLookupPrivate(&window->devPrivates,
-                                               &iris_window_private_key);
+    IrisSurfacePtr surface = iris_surface_for_window(window);
 
     if (surface) {
         IrisSurfaceSuspend(surface);
@@ -2053,8 +2062,7 @@ void IrisWindowRealized(WindowPtr window) {
 }
 
 void IrisWindowManualRedirectLost(WindowPtr window) {
-    IrisSurfacePtr surface = dixLookupPrivate(&window->devPrivates,
-                                               &iris_window_private_key);
+    IrisSurfacePtr surface = iris_surface_for_window(window);
 
     if (surface) {
         IrisSurfaceUnsubscribe(surface);
