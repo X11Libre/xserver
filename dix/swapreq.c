@@ -402,23 +402,6 @@ SProcFillPoly(ClientPtr client)
 }
 
 int _X_COLD
-SProcPutImage(ClientPtr client)
-{
-    REQUEST(xPutImageReq);
-    REQUEST_AT_LEAST_SIZE(xPutImageReq);
-    swapl(&stuff->drawable);
-    swapl(&stuff->gc);
-    swaps(&stuff->width);
-    swaps(&stuff->height);
-    swaps(&stuff->dstX);
-    swaps(&stuff->dstY);
-    /* Image should already be swapped */
-    return ((*ProcVector[X_PutImage]) (client));
-}
-
-/* ProcImageText used for both ImageText8 and ImageText16 */
-
-int _X_COLD
 SProcCreateColormap(ClientPtr client)
 {
     REQUEST(xCreateColormapReq);
