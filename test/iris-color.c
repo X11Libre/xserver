@@ -102,6 +102,11 @@ static void test_rgb_color_transform(void)
         { 0.0690973, 0.9195404, 0.0113623 },
         { 0.0163914, 0.0880133, 0.8955953 },
     };
+    static const double srgb_d50_to_bt2020_d65[3][3] = {
+        { 0.6951838, 0.2726356, 0.0321806 },
+        { 0.0812601, 0.9130171, 0.0057228 },
+        { 0.0271502, 0.1122175, 0.8606323 },
+    };
     IrisColorDescriptionRec source = valid_srgb();
     IrisColorMatrix3x3Rec transform;
 
@@ -127,6 +132,12 @@ static void test_rgb_color_transform(void)
     source.white = (IrisChromaticityRec) { 0.34567, 0.35850 };
     assert(IrisColorTransformBuildRgbToRgb(
         &source, &bt2020_red, &bt2020_green, &bt2020_blue, &d65, &transform));
+    for (unsigned int row = 0; row < 3; row++) {
+        for (unsigned int column = 0; column < 3; column++) {
+            assert(matrix_near(transform.m[row][column],
+                               srgb_d50_to_bt2020_d65[row][column], 1e-6));
+        }
+    }
     for (unsigned int row = 0; row < 3; row++) {
         double neutral = transform.m[row][0] + transform.m[row][1] +
             transform.m[row][2];
