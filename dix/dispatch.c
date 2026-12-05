@@ -1890,9 +1890,11 @@ ProcFillPoly(ClientPtr client)
     GCPtr pGC;
     DrawablePtr pDraw;
 
-    REQUEST(xFillPolyReq);
+    X_REQUEST_HEAD_AT_LEAST(xFillPolyReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_REST_CARD16();
 
-    REQUEST_AT_LEAST_SIZE(xFillPolyReq);
     if ((stuff->shape != Complex) && (stuff->shape != Nonconvex) &&
         (stuff->shape != Convex)) {
         client->errorValue = stuff->shape;
