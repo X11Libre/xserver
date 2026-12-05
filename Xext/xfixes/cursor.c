@@ -352,13 +352,16 @@ ProcXFixesGetCursorImage(ClientPtr client)
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-    CARD32 *image = x_rpcbuf_reserve(&rpcbuf, npixels * sizeof(CARD32));
+    CARD32 *image = calloc((size_t) npixels, sizeof(*image));
     if (!image)
         return BadAlloc;
 
     CopyCursorToImage(pCursor, image);
-    if (client->swapped)
-        SwapLongs(image, npixels);
+    if (!x_rpcbuf_write_CARD32s(&rpcbuf, image, npixels)) {
+        free(image);
+        return BadAlloc;
+    }
+    free(image);
 
     xXFixesGetCursorImageReply reply = {
         .width = width,
