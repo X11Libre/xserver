@@ -2559,7 +2559,9 @@ ProcAllocNamedColor(ClientPtr client)
     ColormapPtr pcmp;
     int rc;
 
-    REQUEST(xAllocNamedColorReq);
+    X_REQUEST_HEAD_AT_LEAST(xAllocNamedColorReq);
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD16(nbytes);
 
     REQUEST_FIXED_SIZE(xAllocNamedColorReq, stuff->nbytes);
     rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
