@@ -1166,7 +1166,9 @@ ProcOpenFont(ClientPtr client)
 {
     int err;
 
-    REQUEST(xOpenFontReq);
+    X_REQUEST_HEAD_AT_LEAST(xOpenFontReq);
+    X_REQUEST_FIELD_CARD32(fid);
+    X_REQUEST_FIELD_CARD16(nbytes);
 
     REQUEST_FIXED_SIZE(xOpenFontReq, stuff->nbytes);
     client->errorValue = stuff->fid;
