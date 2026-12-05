@@ -16,6 +16,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <X11/Xosdefs.h>
 #include <X11/Xfuncproto.h>
 #include <assert.h>
+#include <stdio.h>
 #include "misc.h"
 
 /*****************************************************************
@@ -134,6 +135,12 @@ dixPrivateKeyRegistered(DevPrivateKey key)
 static inline void *
 dixGetPrivateAddr(PrivatePtr *privates, const DevPrivateKey key)
 {
+    if (!key->initialized) {
+        fprintf(stderr,
+                "dixGetPrivateAddr: uninitialized key %p type=%d size=%d offset=%d allocated=%d\\n",
+                (const void *) key, key->type, key->size, key->offset,
+                key->allocated);
+    }
     assert(key->initialized);
     return (char *) (*privates) + key->offset;
 }
