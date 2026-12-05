@@ -50,6 +50,15 @@ bool IrisColorDescriptionValidate(const IrisColorDescriptionRec *description)
             return false;
         }
 
+        if ((description->red.x == description->green.x &&
+             description->red.y == description->green.y) ||
+            (description->green.x == description->blue.x &&
+             description->green.y == description->blue.y) ||
+            (description->blue.x == description->red.x &&
+             description->blue.y == description->red.y)) {
+            return false;
+        }
+
         determinant = iris_rgb_primary_determinant(description);
         /* Numeric conditioning tolerances remain an owner/spec decision. */
         if (!isfinite(determinant) || determinant == 0.0) {
