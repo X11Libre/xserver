@@ -110,7 +110,28 @@ static void test_rgb_color_transform(void)
         { 0.0271502, 0.1122175, 0.8606323 },
     };
     IrisColorDescriptionRec source = valid_srgb();
+    IrisColorDescriptionRec bt2020 = {
+        .model = IRIS_COLOR_MODEL_RGB,
+        .intent = IRIS_COLORIMETRIC_RELATIVE_RGB,
+        .transfer = IRIS_TRANSFER_LINEAR,
+        .red = { 0.708, 0.292 },
+        .green = { 0.170, 0.797 },
+        .blue = { 0.131, 0.046 },
+        .white = { 0.3127, 0.3290 },
+    };
     IrisColorMatrix3x3Rec transform;
+
+    assert(IrisColorDescriptionValidate(&source));
+    assert(IrisColorDescriptionValidate(&bt2020));
+    assert(IrisColorTransformBuildRgbToRgb(
+        &bt2020, &bt2020.red, &bt2020.green, &bt2020.blue, &bt2020.white,
+        &transform));
+    for (unsigned int row = 0; row < 3; row++) {
+        for (unsigned int column = 0; column < 3; column++) {
+            assert(matrix_near(transform.m[row][column],
+                               row == column ? 1.0 : 0.0, 1e-12));
+        }
+    }
 
     assert(IrisColorTransformBuildRgbToRgb(
         &source, &bt2020_red, &bt2020_green, &bt2020_blue, &d65, &transform));
