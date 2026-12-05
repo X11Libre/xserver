@@ -1543,9 +1543,12 @@ ProcSetClipRectangles(ClientPtr client)
     int result;
     GCPtr pGC;
 
-    REQUEST(xSetClipRectanglesReq);
+    X_REQUEST_HEAD_AT_LEAST(xSetClipRectanglesReq);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(xOrigin);
+    X_REQUEST_FIELD_CARD16(yOrigin);
+    X_REQUEST_REST_CARD16();
 
-    REQUEST_AT_LEAST_SIZE(xSetClipRectanglesReq);
     if ((stuff->ordering != Unsorted) && (stuff->ordering != YSorted) &&
         (stuff->ordering != YXSorted) && (stuff->ordering != YXBanded)) {
         client->errorValue = stuff->ordering;
