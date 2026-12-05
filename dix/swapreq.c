@@ -260,16 +260,6 @@ SProcOpenFont(ClientPtr client)
 }
 
 int _X_COLD
-SProcListFonts(ClientPtr client)
-{
-    REQUEST(xListFontsReq);
-    REQUEST_AT_LEAST_SIZE(xListFontsReq);
-    swaps(&stuff->maxNames);
-    swaps(&stuff->nbytes);
-    return ((*ProcVector[X_ListFonts]) (client));
-}
-
-int _X_COLD
 SProcListFontsWithInfo(ClientPtr client)
 {
     REQUEST(xListFontsWithInfoReq);

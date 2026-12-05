@@ -1312,7 +1312,9 @@ ProcQueryTextExtents(ClientPtr client)
 int
 ProcListFonts(ClientPtr client)
 {
-    REQUEST(xListFontsReq);
+    X_REQUEST_HEAD_AT_LEAST(xListFontsReq);
+    X_REQUEST_FIELD_CARD16(maxNames);
+    X_REQUEST_FIELD_CARD16(nbytes);
 
     REQUEST_FIXED_SIZE(xListFontsReq, stuff->nbytes);
 
