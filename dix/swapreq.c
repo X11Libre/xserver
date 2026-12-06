@@ -220,18 +220,6 @@ SProcSetFontPath(ClientPtr client)
 }
 
 int _X_COLD
-SProcCreatePixmap(ClientPtr client)
-{
-    REQUEST(xCreatePixmapReq);
-    REQUEST_SIZE_MATCH(xCreatePixmapReq);
-    swapl(&stuff->pid);
-    swapl(&stuff->drawable);
-    swaps(&stuff->width);
-    swaps(&stuff->height);
-    return ((*ProcVector[X_CreatePixmap]) (client));
-}
-
-int _X_COLD
 SProcChangeGC(ClientPtr client)
 {
     REQUEST(xChangeGCReq);
