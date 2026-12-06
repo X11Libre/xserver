@@ -22,16 +22,34 @@ gbm_bo_get_map(struct gbm_bo *bo);
 Bool
 gbm_bo_get_used_modifiers(struct gbm_bo *bo);
 
-/* Create the best gbm bo of a given type */
-struct gbm_bo*
-gbm_create_best_bo(drmmode_ptr drmmode, Bool do_map,
-                   uint32_t width, uint32_t height,
-                   int type);
+/* Create the best bo of a given type */
+drmmode_bo*
+drmmode_bo_create(drmmode_ptr drmmode, Bool do_map,
+                  uint32_t width, uint32_t height,
+                  int type);
 
 /* dmabuf import */
-struct gbm_bo*
-gbm_back_bo_from_fd(drmmode_ptr drmmode, Bool do_map,
-                    int fd_handle, uint32_t pitch, uint32_t size);
+drmmode_bo*
+drmmode_bo_from_fd(drmmode_ptr drmmode, Bool do_map,
+                   int fd_handle, uint32_t pitch, uint32_t size);
+
+void
+drmmode_bo_destroy(drmmode_ptr drmmode, drmmode_bo *bo);
+
+void*
+drmmode_bo_get_map(drmmode_bo *bo);
+
+uint32_t
+drmmode_bo_get_stride(drmmode_bo *bo);
+
+uint32_t
+drmmode_bo_get_handle(drmmode_bo *bo);
+
+uint32_t
+drmmode_bo_get_height(drmmode_bo *bo);
+
+int
+drmmode_bo_add_fb(drmmode_ptr drmmode, drmmode_bo *bo, uint32_t *fb_id);
 
 /* A bit of a misnomer, this is a dmabuf export */
 int
