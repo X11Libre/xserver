@@ -412,7 +412,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     ProcImageText16,
     ProcCreateColormap,
     ProcFreeColormap,
-    SProcCopyColormapAndFree,           /* 80 */
+    ProcCopyColormapAndFree,           /* 80 */
     ProcInstallColormap,
     ProcUninstallColormap,
     ProcListInstalledColormaps,
