@@ -211,15 +211,6 @@ SProcListFontsWithInfo(ClientPtr client)
 }
 
 int _X_COLD
-SProcSetFontPath(ClientPtr client)
-{
-    REQUEST(xSetFontPathReq);
-    REQUEST_AT_LEAST_SIZE(xSetFontPathReq);
-    swaps(&stuff->nFonts);
-    return ((*ProcVector[X_SetFontPath]) (client));
-}
-
-int _X_COLD
 SProcCreatePixmap(ClientPtr client)
 {
     REQUEST(xCreatePixmapReq);
