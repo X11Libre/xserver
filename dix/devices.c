@@ -1790,8 +1790,8 @@ ProcGetModifierMapping(ClientPtr client)
 int
 ProcChangeKeyboardMapping(ClientPtr client)
 {
-    REQUEST(xChangeKeyboardMappingReq);
-    REQUEST_AT_LEAST_SIZE(xChangeKeyboardMappingReq);
+    X_REQUEST_HEAD_AT_LEAST(xChangeKeyboardMappingReq);
+    X_REQUEST_REST_CARD32();
 
     unsigned len = client->req_len - bytes_to_int32(sizeof(xChangeKeyboardMappingReq));
     if (len != (stuff->keyCodes * stuff->keySymsPerKeyCode))
