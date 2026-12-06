@@ -326,6 +326,9 @@ xprAddScreen(int index, ScreenPtr pScreen)
         CGDisplayModeRef modeRef;
         CFStringRef encStrRef;
 
+        /* Use depth 8 for an 8-bit indexed display and depth 24 for any other display. */
+        depth = 24;
+
         modeRef = CGDisplayCopyDisplayMode(kCGDirectMainDisplay);
         if (!modeRef)
             goto have_depth;
@@ -335,19 +338,9 @@ xprAddScreen(int index, ScreenPtr pScreen)
         if (!encStrRef)
             goto have_depth;
 
-        if (CFStringCompare(encStrRef, CFSTR(IO32BitDirectPixels),
+        if (CFStringCompare(encStrRef, CFSTR(IO8BitIndexedPixels),
                             kCFCompareCaseInsensitive) ==
             kCFCompareEqualTo) {
-            depth = 24;
-        }
-        else if (CFStringCompare(encStrRef, CFSTR(IO16BitDirectPixels),
-                                 kCFCompareCaseInsensitive) ==
-                 kCFCompareEqualTo) {
-            depth = 15;
-        }
-        else if (CFStringCompare(encStrRef, CFSTR(IO8BitIndexedPixels),
-                                 kCFCompareCaseInsensitive) ==
-                 kCFCompareEqualTo) {
             depth = 8;
         }
 
@@ -369,22 +362,6 @@ have_depth:
         dfb->greenMask = 0;
         dfb->blueMask = 0;
         break;
-
-#if 0
-    // Removed because Mountain Lion removed support for
-    // 15bit backing stores.  We can possibly re-add
-    // this once libXplugin is updated to work around it.
-    case 15:
-        dfb->visuals = TrueColorMask;     //LARGE_VISUALS;
-        dfb->preferredCVC = TrueColor;
-        dfb->depth = 15;
-        dfb->bitsPerRGB = 5;
-        dfb->bitsPerPixel = 16;
-        dfb->redMask = RM_ARGB(0, 5, 5, 5);
-        dfb->greenMask = GM_ARGB(0, 5, 5, 5);
-        dfb->blueMask = BM_ARGB(0, 5, 5, 5);
-        break;
-#endif
 
     //        case 24:
     default:
