@@ -2889,24 +2889,28 @@ ProcQueryColors(ClientPtr client)
         count =
             bytes_to_int32((client->req_len << 2) - sizeof(xQueryColorsReq));
 
-        x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
-        xrgb *prgbs = x_rpcbuf_reserve0(&rpcbuf, count * sizeof(xrgb));
-        if (!prgbs && count)
+        xrgb *prgbs = calloc((size_t) count, sizeof(*prgbs));
+        if (!prgbs && count) {
             return BadAlloc;
+        }
         if ((rc =
              QueryColors(pcmp, count, (Pixel *) &stuff[1], prgbs, client))) {
-            x_rpcbuf_clear(&rpcbuf);
+            free(prgbs);
             return rc;
         }
+
+        x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
+        if (!x_rpcbuf_write_CARD16s(&rpcbuf, (CARD16 *) prgbs,
+                                    (size_t) count * 4)) {
+            free(prgbs);
+            return BadAlloc;
+        }
+        free(prgbs);
 
         xQueryColorsReply reply = {
             .nColors = count
         };
-
-        if (client->swapped) {
-            swaps(&reply.nColors);
-            SwapShorts((short*)prgbs, count * 4); // xrgb = 4 shorts
-        }
+        X_REPLY_FIELD_CARD16(nColors);
 
         return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
     }
