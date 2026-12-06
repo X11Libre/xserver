@@ -4,8 +4,8 @@ glamoregl_src = [
     'glamor_xf86_xv.c',
 ]
 
-shared_module(
-    'glamoregl',
+xorg_glamoregl = static_library(
+    'xorg_glamoregl',
     glamoregl_src,
 
     include_directories: [inc, xorg_inc],
@@ -15,8 +15,4 @@ shared_module(
         libdrm_dep,
         gbm_dep,
     ],
-    link_with: [glamor ],
-
-    install: true,
-    install_dir: module_abi_dir,
 )
