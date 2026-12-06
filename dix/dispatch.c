@@ -2391,10 +2391,11 @@ ProcCopyColormapAndFree(ClientPtr client)
     Colormap mid;
     ColormapPtr pSrcMap;
 
-    REQUEST(xCopyColormapAndFreeReq);
+    X_REQUEST_HEAD_STRUCT(xCopyColormapAndFreeReq);
+    X_REQUEST_FIELD_CARD32(mid);
+    X_REQUEST_FIELD_CARD32(srcCmap);
     int rc;
 
-    REQUEST_SIZE_MATCH(xCopyColormapAndFreeReq);
     mid = stuff->mid;
     LEGAL_NEW_RESOURCE(mid, client);
     rc = dixLookupResourceByType((void **) &pSrcMap, stuff->srcCmap,
