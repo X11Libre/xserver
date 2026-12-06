@@ -323,7 +323,6 @@
                                                     <items>
                                                         <menuItem title="모니터에서" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 색상" tag="8" id="435"/>
-                                                        <menuItem title="수만 색상" tag="15" id="383"/>
                                                         <menuItem title="수백만 색상" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

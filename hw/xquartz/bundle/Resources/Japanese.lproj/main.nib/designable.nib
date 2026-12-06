@@ -323,7 +323,6 @@
                                                     <items>
                                                         <menuItem title="ディスプレイから" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 色" tag="8" id="435"/>
-                                                        <menuItem title="約 32000 色" tag="15" id="383"/>
                                                         <menuItem title="約 1670 万色" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

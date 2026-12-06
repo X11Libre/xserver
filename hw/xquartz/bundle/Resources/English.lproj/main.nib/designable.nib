@@ -310,7 +310,6 @@
                                                     <items>
                                                         <menuItem title="From Display" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 Colors" tag="8" id="435"/>
-                                                        <menuItem title="Thousands" tag="15" id="383"/>
                                                         <menuItem title="Millions" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

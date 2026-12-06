@@ -323,7 +323,6 @@
                                                     <items>
                                                         <menuItem title="A kijelzőről" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 szín" tag="8" id="435"/>
-                                                        <menuItem title="Több ezer" tag="15" id="383"/>
                                                         <menuItem title="Több millió" tag="24" id="381"/>
                                                     </items>
                                                 </menu>
