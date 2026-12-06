@@ -522,17 +522,15 @@ ProcRRGetOutputInfo(ClientPtr client)
 
     x_rpcbuf_write_string_pad(&rpcbuf, output->name); /* indeed 0-terminated */
 
-    if (client->swapped) {
-        swapl(&reply.timestamp);
-        swapl(&reply.crtc);
-        swapl(&reply.mmWidth);
-        swapl(&reply.mmHeight);
-        swaps(&reply.nCrtcs);
-        swaps(&reply.nModes);
-        swaps(&reply.nPreferred);
-        swaps(&reply.nClones);
-        swaps(&reply.nameLength);
-    }
+    X_REPLY_FIELD_CARD32(timestamp);
+    X_REPLY_FIELD_CARD32(crtc);
+    X_REPLY_FIELD_CARD32(mmWidth);
+    X_REPLY_FIELD_CARD32(mmHeight);
+    X_REPLY_FIELD_CARD16(nCrtcs);
+    X_REPLY_FIELD_CARD16(nModes);
+    X_REPLY_FIELD_CARD16(nPreferred);
+    X_REPLY_FIELD_CARD16(nClones);
+    X_REPLY_FIELD_CARD16(nameLength);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
