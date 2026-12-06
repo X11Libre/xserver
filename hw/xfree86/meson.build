@@ -28,6 +28,7 @@ endif
 subdir('common')
 subdir('compat')
 subdir('ddc')
+subdir('exa')
 subdir('fbdevhw')
 if build_dri1
     subdir('dri')
@@ -90,6 +91,8 @@ xorg_link = [
     libxserver_xext_vidmode,
     libxserver_main,
     libxserver_config,
+    libxserver_exa,
+    xorg_exa,
 ]
 xorg_link += [xorg_fbdevhw]
 xorg_link += [xorg_shadowfb]
@@ -143,7 +146,6 @@ xserver_exec = executable(
 
 # subdirs for modules loadable by Xorg
 subdir('dixmods')
-subdir('exa')
 if build_glamor and build_gbm
     subdir('glamor_egl')
 endif
