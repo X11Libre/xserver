@@ -347,6 +347,7 @@ gbm_back_bo_from_fd(drmmode_ptr drmmode, Bool do_map, int fd_handle, uint32_t pi
 
     ret = gbm_back_bo_from_fd_internal(drmmode, data, do_map, &import_data);
     if (!ret) {
+        free(data);
         return NULL;
     }
 
