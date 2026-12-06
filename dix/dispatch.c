@@ -1682,11 +1682,19 @@ ProcCopyArea(ClientPtr client)
     DrawablePtr pSrc;
     GCPtr pGC;
 
-    REQUEST(xCopyAreaReq);
+    X_REQUEST_HEAD_STRUCT(xCopyAreaReq);
+    X_REQUEST_FIELD_CARD32(srcDrawable);
+    X_REQUEST_FIELD_CARD32(dstDrawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(srcX);
+    X_REQUEST_FIELD_CARD16(srcY);
+    X_REQUEST_FIELD_CARD16(dstX);
+    X_REQUEST_FIELD_CARD16(dstY);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
     RegionPtr pRgn;
     int rc;
 
-    REQUEST_SIZE_MATCH(xCopyAreaReq);
 
     VALIDATE_DRAWABLE_AND_GC(stuff->dstDrawable, pDst, DixWriteAccess);
     if (stuff->dstDrawable != stuff->srcDrawable) {

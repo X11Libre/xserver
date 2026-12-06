@@ -394,7 +394,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     SProcSetClipRectangles,
     ProcFreeGC,                         /* 60 */
     ProcClearToBackground,
-    SProcCopyArea,
+    ProcCopyArea,
     ProcCopyPlane,
     ProcPolyPoint,
     ProcPolyLine,                       /* 65 */

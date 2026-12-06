@@ -37,7 +37,6 @@ int SProcChangeHosts(ClientPtr client);
 int SProcChangeKeyboardControl(ClientPtr client);
 int SProcChangeWindowAttributes(ClientPtr client);
 int SProcConfigureWindow(ClientPtr client);
-int SProcCopyArea(ClientPtr client);
 int SProcCopyColormapAndFree(ClientPtr client);
 int SProcCopyGC(ClientPtr client);
 int SProcCreateCursor(ClientPtr client);

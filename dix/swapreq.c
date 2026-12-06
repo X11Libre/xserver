@@ -265,23 +265,6 @@ SProcSetClipRectangles(ClientPtr client)
     return ((*ProcVector[X_SetClipRectangles]) (client));
 }
 
-int _X_COLD
-SProcCopyArea(ClientPtr client)
-{
-    REQUEST(xCopyAreaReq);
-    REQUEST_SIZE_MATCH(xCopyAreaReq);
-    swapl(&stuff->srcDrawable);
-    swapl(&stuff->dstDrawable);
-    swapl(&stuff->gc);
-    swaps(&stuff->srcX);
-    swaps(&stuff->srcY);
-    swaps(&stuff->dstX);
-    swaps(&stuff->dstY);
-    swaps(&stuff->width);
-    swaps(&stuff->height);
-    return ((*ProcVector[X_CopyArea]) (client));
-}
-
 /* cannot use SProcPoly for this one, because xFillPolyReq
    is longer than xPolyPointReq, and we don't want to swap
    the difference as shorts! */
