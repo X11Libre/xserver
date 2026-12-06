@@ -5401,15 +5401,13 @@ ProcQueryPointer(ClientPtr client)
         reply.winY = 0;
     }
 
-    if (client->swapped) {
-        swapl(&reply.root);
-        swapl(&reply.child);
-        swaps(&reply.rootX);
-        swaps(&reply.rootY);
-        swaps(&reply.winX);
-        swaps(&reply.winY);
-        swaps(&reply.mask);
-    }
+    X_REPLY_FIELD_CARD32(root);
+    X_REPLY_FIELD_CARD32(child);
+    X_REPLY_FIELD_CARD16(rootX);
+    X_REPLY_FIELD_CARD16(rootY);
+    X_REPLY_FIELD_CARD16(winX);
+    X_REPLY_FIELD_CARD16(winY);
+    X_REPLY_FIELD_CARD16(mask);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
