@@ -138,7 +138,7 @@ RRScreenSizeSet(ScreenPtr pScreen,
     if (pScrPriv->rrSetConfig) {
         return TRUE;            /* can't set size separately */
     }
-    return FALSE;
+    return false;
 }
 
 /*
@@ -254,111 +254,127 @@ ProcRRSetScreenSize(ClientPtr client)
 
 
 #define update_totals(gpuscreen, pScrPriv) do {       \
-    total_crtcs += (pScrPriv)->numCrtcs;                \
-    total_outputs += (pScrPriv)->numOutputs;            \
-    modes = RRModesForScreen((gpuscreen), &num_modes);  \
-    if (!modes)                                       \
+    int num_modes;                                    \
+    RRModePtr *modes;                                 \
+    total_crtcs += (pScrPriv)->numCrtcs;               \
+    total_outputs += (pScrPriv)->numOutputs;           \
+    modes = RRModesForScreen((gpuscreen), &num_modes); \
+    if (!modes) {                                     \
         return BadAlloc;                              \
-    for (j = 0; j < num_modes; j++)                   \
+    }                                                 \
+    for (int j = 0; j < num_modes; j++) {             \
         total_name_len += modes[j]->mode.nameLength;  \
+    }                                                 \
     total_modes += num_modes;                         \
     free(modes);                                      \
 } while(0)
 
-static inline void swap_modeinfos(xRRModeInfo *modeinfos, int i)
+static inline void
+rrWriteModeInfo(x_rpcbuf_t *rpcbuf, const xRRModeInfo *info)
 {
-    swapl(&modeinfos[i].id);
-    swaps(&modeinfos[i].width);
-    swaps(&modeinfos[i].height);
-    swapl(&modeinfos[i].dotClock);
-    swaps(&modeinfos[i].hSyncStart);
-    swaps(&modeinfos[i].hSyncEnd);
-    swaps(&modeinfos[i].hTotal);
-    swaps(&modeinfos[i].hSkew);
-    swaps(&modeinfos[i].vSyncStart);
-    swaps(&modeinfos[i].vSyncEnd);
-    swaps(&modeinfos[i].vTotal);
-    swaps(&modeinfos[i].nameLength);
-    swapl(&modeinfos[i].modeFlags);
+    x_rpcbuf_write_CARD32(rpcbuf, info->id);
+    x_rpcbuf_write_CARD16(rpcbuf, info->width);
+    x_rpcbuf_write_CARD16(rpcbuf, info->height);
+    x_rpcbuf_write_CARD32(rpcbuf, info->dotClock);
+    x_rpcbuf_write_CARD16(rpcbuf, info->hSyncStart);
+    x_rpcbuf_write_CARD16(rpcbuf, info->hSyncEnd);
+    x_rpcbuf_write_CARD16(rpcbuf, info->hTotal);
+    x_rpcbuf_write_CARD16(rpcbuf, info->hSkew);
+    x_rpcbuf_write_CARD16(rpcbuf, info->vSyncStart);
+    x_rpcbuf_write_CARD16(rpcbuf, info->vSyncEnd);
+    x_rpcbuf_write_CARD16(rpcbuf, info->vTotal);
+    x_rpcbuf_write_CARD16(rpcbuf, info->nameLength);
+    x_rpcbuf_write_CARD32(rpcbuf, info->modeFlags);
 }
 
-#define update_arrays(gpuscreen, pScrPriv, primary_crtc, has_primary) do {            \
-    for (j = 0; j < (pScrPriv)->numCrtcs; j++) {             \
-        if ((has_primary) && \
-            (primary_crtc) == (pScrPriv)->crtcs[j]) { \
-            (has_primary) = 0;   \
-            continue; \
-        }\
-        crtcs[crtc_count] = (pScrPriv)->crtcs[j]->id;        \
-        if (client->swapped)                               \
-            swapl(&crtcs[crtc_count]);                     \
-        crtc_count++;                                      \
-    }                                                      \
-    for (j = 0; j < (pScrPriv)->numOutputs; j++) {           \
-        outputs[output_count] = (pScrPriv)->outputs[j]->id;  \
-        if (client->swapped)                               \
-            swapl(&outputs[output_count]);                 \
-        output_count++;                                    \
-    }                                                      \
-    {                                                      \
-        RRModePtr mode;                                    \
-        modes = RRModesForScreen((gpuscreen), &num_modes);   \
-        for (j = 0; j < num_modes; j++) {                  \
-            mode = modes[j];                               \
-            modeinfos[mode_count] = mode->mode;            \
-            if (client->swapped) {                         \
-                swap_modeinfos(modeinfos, mode_count);     \
-            }                                              \
-            memcpy(names, mode->name, mode->mode.nameLength); \
-            names += mode->mode.nameLength;                \
-            mode_count++;                                  \
-        }                                                  \
-        free(modes);                                       \
-    }                                                      \
-    } while (0)
+static bool
+rrWriteScreenCrtcs(x_rpcbuf_t *rpcbuf, rrScrPrivPtr pScrPriv,
+                   RRCrtcPtr primary_crtc, bool *has_primary)
+{
+    for (int i = 0; i < pScrPriv->numCrtcs; i++) {
+        if (*has_primary && primary_crtc == pScrPriv->crtcs[i]) {
+            *has_primary = false;
+            continue;
+        }
+        x_rpcbuf_write_CARD32(rpcbuf, pScrPriv->crtcs[i]->id);
+    }
+
+    return !rpcbuf->error;
+}
+
+static void
+rrWriteScreenOutputs(x_rpcbuf_t *rpcbuf, rrScrPrivPtr pScrPriv)
+{
+    for (int i = 0; i < pScrPriv->numOutputs; i++) {
+        x_rpcbuf_write_CARD32(rpcbuf, pScrPriv->outputs[i]->id);
+    }
+}
+
+static bool
+rrWriteScreenModeInfos(x_rpcbuf_t *rpcbuf, ScreenPtr pScreen)
+{
+    int num_modes;
+    RRModePtr *modes = RRModesForScreen(pScreen, &num_modes);
+    if (!modes) {
+        return false;
+    }
+    for (int i = 0; i < num_modes; i++) {
+        rrWriteModeInfo(rpcbuf, &modes[i]->mode);
+    }
+    free(modes);
+
+    return !rpcbuf->error;
+}
+
+static bool
+rrWriteScreenResourceNames(x_rpcbuf_t *rpcbuf, ScreenPtr pScreen)
+{
+    int num_modes;
+    RRModePtr *modes = RRModesForScreen(pScreen, &num_modes);
+    if (!modes) {
+        return false;
+    }
+    for (int i = 0; i < num_modes; i++) {
+        x_rpcbuf_write_CARD8s(rpcbuf, (CARD8 *) modes[i]->name,
+                              modes[i]->mode.nameLength);
+    }
+    free(modes);
+
+    return !rpcbuf->error;
+}
 
 static int
 rrGetMultiScreenResources(ClientPtr client, Bool query, ScreenPtr pScreen)
 {
-    int j;
-    int total_crtcs, total_outputs, total_modes, total_name_len;
-    int crtc_count, output_count, mode_count;
-    ScreenPtr iter;
-    rrScrPrivPtr pScrPriv;
-    int num_modes;
-    RRModePtr *modes;
-    unsigned long extraLen;
-    CARD8 *extra;
-    RRCrtc *crtcs;
-    RRCrtcPtr primary_crtc = NULL;
-    RROutput *outputs;
-    xRRModeInfo *modeinfos;
-    CARD8 *names;
-    int has_primary = 0;
+    int total_crtcs = 0;
+    int total_outputs = 0;
+    int total_modes = 0;
+    int total_name_len = 0;
 
     /* we need to iterate all the GPU primarys and all their output secondarys */
-    total_crtcs = 0;
-    total_outputs = 0;
-    total_modes = 0;
-    total_name_len = 0;
+    rrScrPrivPtr pScrPriv = rrGetScrPriv(pScreen);
 
-    pScrPriv = rrGetScrPriv(pScreen);
-
-    if (query && pScrPriv)
-        if (!RRGetInfo(pScreen, query))
+    if (query && pScrPriv) {
+        if (!RRGetInfo(pScreen, query)) {
             return BadAlloc;
+        }
+    }
 
     update_totals(pScreen, pScrPriv);
 
+    ScreenPtr iter;
     xorg_list_for_each_entry(iter, &pScreen->secondary_list, secondary_head) {
-        if (!iter->is_output_secondary)
+        if (!iter->is_output_secondary) {
             continue;
+        }
 
         pScrPriv = rrGetScrPriv(iter);
 
-        if (query)
-          if (!RRGetInfo(iter, query))
-            return BadAlloc;
+        if (query) {
+            if (!RRGetInfo(iter, query)) {
+                return BadAlloc;
+            }
+        }
         update_totals(iter, pScrPriv);
     }
 
@@ -373,61 +389,73 @@ rrGetMultiScreenResources(ClientPtr client, Bool query, ScreenPtr pScreen)
         .nbytesNames = total_name_len
     };
 
-    reply.length = (total_crtcs + total_outputs +
-                  total_modes * bytes_to_int32(SIZEOF(xRRModeInfo)) +
-                  bytes_to_int32(total_name_len));
-
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-    extraLen = reply.length << 2;
-    if (extraLen) {
-        extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
-        if (!extra) {
+    RRCrtcPtr primary_crtc = NULL;
+    bool has_primary = false;
+
+    if (pScrPriv->primaryOutput && pScrPriv->primaryOutput->crtc) {
+        has_primary = true;
+        primary_crtc = pScrPriv->primaryOutput->crtc;
+        x_rpcbuf_write_CARD32(&rpcbuf, primary_crtc->id);
+    }
+    if (!rrWriteScreenCrtcs(&rpcbuf, pScrPriv, primary_crtc, &has_primary)) {
+        return BadAlloc;
+    }
+    xorg_list_for_each_entry(iter, &pScreen->secondary_list, secondary_head) {
+        if (!iter->is_output_secondary) {
+            continue;
+        }
+        pScrPriv = rrGetScrPriv(iter);
+        if (!rrWriteScreenCrtcs(&rpcbuf, pScrPriv, primary_crtc, &has_primary)) {
             return BadAlloc;
         }
     }
-    else
-        extra = NULL;
-
-    crtcs = (RRCrtc *)extra;
-    outputs = (RROutput *)(crtcs + total_crtcs);
-    modeinfos = (xRRModeInfo *)(outputs + total_outputs);
-    names = (CARD8 *)(modeinfos + total_modes);
-
-    crtc_count = 0;
-    output_count = 0;
-    mode_count = 0;
 
     pScrPriv = rrGetScrPriv(pScreen);
-    if (pScrPriv->primaryOutput && pScrPriv->primaryOutput->crtc) {
-        has_primary = 1;
-        primary_crtc = pScrPriv->primaryOutput->crtc;
-        crtcs[0] = pScrPriv->primaryOutput->crtc->id;
-        if (client->swapped)
-            swapl(&crtcs[0]);
-        crtc_count = 1;
-    }
-    update_arrays(pScreen, pScrPriv, primary_crtc, has_primary);
-
+    rrWriteScreenOutputs(&rpcbuf, pScrPriv);
     xorg_list_for_each_entry(iter, &pScreen->secondary_list, secondary_head) {
-        if (!iter->is_output_secondary)
+        if (!iter->is_output_secondary) {
             continue;
-
-        pScrPriv = rrGetScrPriv(iter);
-
-        update_arrays(iter, pScrPriv, primary_crtc, has_primary);
+        }
+        rrWriteScreenOutputs(&rpcbuf, rrGetScrPriv(iter));
     }
 
-    assert(bytes_to_int32((char *) names - (char *) extra) == reply.length);
-
-    if (client->swapped) {
-        swapl(&reply.timestamp);
-        swapl(&reply.configTimestamp);
-        swaps(&reply.nCrtcs);
-        swaps(&reply.nOutputs);
-        swaps(&reply.nModes);
-        swaps(&reply.nbytesNames);
+    if (!rrWriteScreenModeInfos(&rpcbuf, pScreen)) {
+        return BadAlloc;
     }
+    xorg_list_for_each_entry(iter, &pScreen->secondary_list, secondary_head) {
+        if (!iter->is_output_secondary) {
+            continue;
+        }
+        if (!rrWriteScreenModeInfos(&rpcbuf, iter)) {
+            return BadAlloc;
+        }
+    }
+
+    if (!rrWriteScreenResourceNames(&rpcbuf, pScreen)) {
+        return BadAlloc;
+    }
+    xorg_list_for_each_entry(iter, &pScreen->secondary_list, secondary_head) {
+        if (!iter->is_output_secondary) {
+            continue;
+        }
+        if (!rrWriteScreenResourceNames(&rpcbuf, iter)) {
+            return BadAlloc;
+        }
+    }
+
+    x_rpcbuf_pad(&rpcbuf);
+    if (rpcbuf.error) {
+        return BadAlloc;
+    }
+
+    X_REPLY_FIELD_CARD32(timestamp);
+    X_REPLY_FIELD_CARD32(configTimestamp);
+    X_REPLY_FIELD_CARD16(nCrtcs);
+    X_REPLY_FIELD_CARD16(nOutputs);
+    X_REPLY_FIELD_CARD16(nModes);
+    X_REPLY_FIELD_CARD16(nbytesNames);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
@@ -445,9 +473,7 @@ rrGetScreenResources(ClientPtr client, Bool query)
     WindowPtr pWin;
     ScreenPtr pScreen;
     rrScrPrivPtr pScrPriv;
-    CARD8 *extra = NULL;
-    unsigned long extraLen = 0;
-    int i, rc, has_primary = 0;
+    int rc;
 
     rc = dixLookupWindow(&pWin, stuff->window, client, DixGetAttrAccess);
     if (rc != Success)
@@ -474,6 +500,8 @@ rrGetScreenResources(ClientPtr client, Bool query)
     else {
         RRModePtr *modes;
         int num_modes;
+        bool has_primary = false;
+        RRCrtcPtr primary_crtc = NULL;
 
         modes = RRModesForScreen(pScreen, &num_modes);
         if (!modes)
@@ -487,88 +515,51 @@ rrGetScreenResources(ClientPtr client, Bool query)
             .nModes = num_modes,
         };
 
-        for (i = 0; i < num_modes; i++)
+        for (int i = 0; i < num_modes; i++) {
             reply.nbytesNames += modes[i]->mode.nameLength;
-
-        reply.length = (pScrPriv->numCrtcs +
-                      pScrPriv->numOutputs +
-                      num_modes * bytes_to_int32(SIZEOF(xRRModeInfo)) +
-                      bytes_to_int32(reply.nbytesNames));
-
-        extraLen = reply.length << 2;
-        if (!extraLen)
-            goto finish;
-
-        extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
-        if (!extra) {
-            free(modes);
-            return BadAlloc;
         }
-
-        RRCrtc *crtcs = (RRCrtc *) extra;
-        RROutput *outputs = (RROutput *) (crtcs + pScrPriv->numCrtcs);
-        xRRModeInfo *modeinfos = (xRRModeInfo *) (outputs + pScrPriv->numOutputs);
-        CARD8* names = (CARD8 *) (modeinfos + num_modes);
 
         if (pScrPriv->primaryOutput && pScrPriv->primaryOutput->crtc) {
-            has_primary = 1;
-            crtcs[0] = pScrPriv->primaryOutput->crtc->id;
-            if (client->swapped)
-                swapl(&crtcs[0]);
+            has_primary = true;
+            primary_crtc = pScrPriv->primaryOutput->crtc;
+            x_rpcbuf_write_CARD32(&rpcbuf, primary_crtc->id);
         }
 
-        for (i = 0; i < pScrPriv->numCrtcs; i++) {
-            if (has_primary &&
-                pScrPriv->primaryOutput->crtc == pScrPriv->crtcs[i]) {
-                has_primary = 0;
+        for (int i = 0; i < pScrPriv->numCrtcs; i++) {
+            if (has_primary && primary_crtc == pScrPriv->crtcs[i]) {
+                has_primary = false;
                 continue;
             }
-            crtcs[i + has_primary] = pScrPriv->crtcs[i]->id;
-            if (client->swapped)
-                swapl(&crtcs[i + has_primary]);
+            x_rpcbuf_write_CARD32(&rpcbuf, pScrPriv->crtcs[i]->id);
         }
 
-        for (i = 0; i < pScrPriv->numOutputs; i++) {
-            outputs[i] = pScrPriv->outputs[i]->id;
-            if (client->swapped)
-                swapl(&outputs[i]);
+        for (int i = 0; i < pScrPriv->numOutputs; i++) {
+            x_rpcbuf_write_CARD32(&rpcbuf, pScrPriv->outputs[i]->id);
         }
 
-        for (i = 0; i < num_modes; i++) {
-            RRModePtr mode = modes[i];
-
-            modeinfos[i] = mode->mode;
-            if (client->swapped) {
-                swapl(&modeinfos[i].id);
-                swaps(&modeinfos[i].width);
-                swaps(&modeinfos[i].height);
-                swapl(&modeinfos[i].dotClock);
-                swaps(&modeinfos[i].hSyncStart);
-                swaps(&modeinfos[i].hSyncEnd);
-                swaps(&modeinfos[i].hTotal);
-                swaps(&modeinfos[i].hSkew);
-                swaps(&modeinfos[i].vSyncStart);
-                swaps(&modeinfos[i].vSyncEnd);
-                swaps(&modeinfos[i].vTotal);
-                swaps(&modeinfos[i].nameLength);
-                swapl(&modeinfos[i].modeFlags);
-            }
-            memcpy(names, mode->name, mode->mode.nameLength);
-            names += mode->mode.nameLength;
+        for (int i = 0; i < num_modes; i++) {
+            rrWriteModeInfo(&rpcbuf, &modes[i]->mode);
         }
-        assert(bytes_to_int32((char *) names - (char *) extra) == reply.length);
-finish:
+
+        for (int i = 0; i < num_modes; i++) {
+            x_rpcbuf_write_CARD8s(&rpcbuf, (CARD8 *) modes[i]->name,
+                                  modes[i]->mode.nameLength);
+        }
+
         free(modes);
+        x_rpcbuf_pad(&rpcbuf);
+        if (rpcbuf.error) {
+            return BadAlloc;
+        }
     }
 
-    if (client->swapped) {
-        swapl(&reply.timestamp);
-        swapl(&reply.configTimestamp);
-        swaps(&reply.nCrtcs);
-        swaps(&reply.nOutputs);
-        swaps(&reply.nModes);
-        swaps(&reply.nbytesNames);
-    }
+    X_REPLY_FIELD_CARD32(timestamp);
+    X_REPLY_FIELD_CARD32(configTimestamp);
+    X_REPLY_FIELD_CARD16(nCrtcs);
+    X_REPLY_FIELD_CARD16(nOutputs);
+    X_REPLY_FIELD_CARD16(nModes);
+    X_REPLY_FIELD_CARD16(nbytesNames);
+
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
 
