@@ -39,7 +39,6 @@ int SProcChangeWindowAttributes(ClientPtr client);
 int SProcConfigureWindow(ClientPtr client);
 int SProcCopyColormapAndFree(ClientPtr client);
 int SProcCreateCursor(ClientPtr client);
-int SProcCreatePixmap(ClientPtr client);
 int SProcFillPoly(ClientPtr client);
 int SProcListFonts(ClientPtr client);
 int SProcListFontsWithInfo(ClientPtr client);
