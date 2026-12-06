@@ -42,7 +42,6 @@
 #include <GL/glxproto.h>
 #include <windowstr.h>
 #include <resource.h>
-#include <GL/glxint.h>
 #include <GL/glxtokens.h>
 #include <scrnintstr.h>
 #include <glxserver.h>
