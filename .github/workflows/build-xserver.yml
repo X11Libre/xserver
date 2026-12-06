@@ -98,6 +98,7 @@ jobs:
               run:  .github/scripts/ubuntu/run-xserver-build-and-test.sh
 
             - name: archive build logs
+              if: always()
               uses: actions/upload-artifact@v4
               with:
                   name: build-logs
