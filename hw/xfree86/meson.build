@@ -37,6 +37,7 @@ subdir('modes')
 subdir('os-support')
 subdir('parser')
 subdir('ramdac')
+subdir('shadowfb')
 if build_vgahw
     subdir('vgahw')
 endif
@@ -71,6 +72,7 @@ xorg_link = [
     libxserver_main,
     libxserver_config,
 ]
+xorg_link += [xorg_shadowfb]
 if build_vgahw
     xorg_link += [xorg_vgahw]
 endif
@@ -132,7 +134,6 @@ if int10 != 'false'
     endif
     subdir('int10')
 endif
-subdir('shadowfb')
 subdir('drivers')
 
 install_symlink(
