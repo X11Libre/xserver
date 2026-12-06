@@ -23,17 +23,35 @@ static inline Bool __x_rpcbuf_write_bin_pad(
     return TRUE;
 }
 
+static void x_rpcbuf_set_error(x_rpcbuf_t *rpcbuf)
+{
+    rpcbuf->error = TRUE;
+    if (rpcbuf->err_clear) {
+        free(rpcbuf->buffer);
+        rpcbuf->buffer = NULL;
+    }
+}
+
 Bool x_rpcbuf_makeroom(x_rpcbuf_t *rpcbuf, size_t needed)
 {
-    /* break out of alreay in error state */
+    /* break out of already broken or errored state */
     if (rpcbuf->error)
         return FALSE;
+    if (rpcbuf->wpos > rpcbuf->size || (!rpcbuf->buffer && rpcbuf->size))
+        goto err;
+    if (needed > SIZE_MAX - rpcbuf->wpos)
+        goto err;
 
     /* still enough space */
-    if (rpcbuf->size > rpcbuf->wpos + needed)
+    const size_t required = rpcbuf->wpos + needed;
+    if (rpcbuf->size > required)
         return TRUE;
 
-    const size_t newsize = (((rpcbuf->wpos + needed) / XLIBRE_RPCBUF_CHUNK_SIZE) + 1)
+    /* Check the chunk rounding before multiplying. */
+    if ((required / XLIBRE_RPCBUF_CHUNK_SIZE) >=
+        SIZE_MAX / XLIBRE_RPCBUF_CHUNK_SIZE)
+        goto err;
+    const size_t newsize = ((required / XLIBRE_RPCBUF_CHUNK_SIZE) + 1)
                                 * XLIBRE_RPCBUF_CHUNK_SIZE;
 
     char *newbuf = realloc(rpcbuf->buffer, newsize);
@@ -46,11 +64,7 @@ Bool x_rpcbuf_makeroom(x_rpcbuf_t *rpcbuf, size_t needed)
     return TRUE;
 
 err:
-    rpcbuf->error = TRUE;
-    if (rpcbuf->err_clear) {
-        free(rpcbuf->buffer);
-        rpcbuf->buffer = NULL;
-    }
+    x_rpcbuf_set_error(rpcbuf);
     return FALSE;
 }
 
@@ -80,6 +94,69 @@ void *x_rpcbuf_reserve(x_rpcbuf_t *rpcbuf, size_t needed)
     rpcbuf->wpos += needed;
 
     return pos;
+}
+
+static x_rpcbuf_region_t x_rpcbuf_reserve_region(
+    x_rpcbuf_t *rpcbuf, size_t count, size_t elem_size)
+{
+    x_rpcbuf_region_t region = {
+        .rpcbuf = rpcbuf,
+        .ptr = NULL,
+        .offset = rpcbuf->wpos,
+        .count = count,
+        .elem_size = elem_size
+    };
+
+    if (count > SIZE_MAX / elem_size) {
+        x_rpcbuf_set_error(rpcbuf);
+        return region;
+    }
+
+    region.ptr = x_rpcbuf_reserve(rpcbuf, count * elem_size);
+    return region;
+}
+
+x_rpcbuf_region_t x_rpcbuf_reserve_CARD8s(x_rpcbuf_t *rpcbuf, size_t count)
+{
+    return x_rpcbuf_reserve_region(rpcbuf, count, sizeof(CARD8));
+}
+
+x_rpcbuf_region_t x_rpcbuf_reserve_CARD16s(x_rpcbuf_t *rpcbuf, size_t count)
+{
+    return x_rpcbuf_reserve_region(rpcbuf, count, sizeof(CARD16));
+}
+
+x_rpcbuf_region_t x_rpcbuf_reserve_CARD32s(x_rpcbuf_t *rpcbuf, size_t count)
+{
+    return x_rpcbuf_reserve_region(rpcbuf, count, sizeof(CARD32));
+}
+
+void x_rpcbuf_swap_region(x_rpcbuf_region_t region)
+{
+    x_rpcbuf_t *rpcbuf = region.rpcbuf;
+
+    if (!rpcbuf || rpcbuf->error)
+        return;
+
+    if (!region.ptr || !rpcbuf->buffer ||
+        (region.elem_size != sizeof(CARD8) &&
+         region.elem_size != sizeof(CARD16) &&
+         region.elem_size != sizeof(CARD32)) ||
+        region.count > SIZE_MAX / region.elem_size ||
+        region.offset > rpcbuf->wpos ||
+        region.count * region.elem_size > rpcbuf->wpos - region.offset) {
+        x_rpcbuf_set_error(rpcbuf);
+        return;
+    }
+
+    if (!rpcbuf->swapped || region.elem_size == sizeof(CARD8))
+        return;
+
+    void *ptr = rpcbuf->buffer + region.offset;
+    if (region.elem_size == sizeof(CARD16))
+        SwapShorts(ptr, region.count);
+    else
+        SwapLongs(ptr, region.count);
 }
 
 _X_EXPORT /* only for GLX, not part of public ABI */
