@@ -60,8 +60,8 @@ Don't use the standard system beep effect for X11 alerts.
 Disable menu keyboard equivalents while X11 windows are focused.
 .TP 8
 .B defaults write @bundle_id_prefix@.X11 depth \fIdepth\fP
-Specifies the color bit depth to use. Currently only 15, and 24 color
-bits per pixel are supported. If not specified, or a value of -1 is specified,
+Specifies the color depth to use. Only depths 8 and 24 are supported.
+If not specified, or a value of -1 is specified,
 defaults to the depth of the main display.
 .TP 8
 .B defaults write @bundle_id_prefix@.X11 sync_keymap -boolean true
