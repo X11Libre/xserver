@@ -611,35 +611,20 @@ ProcRRGetMonitors(ClientPtr client)
     size_t noutputs = 0;
 
     for (size_t m = 0; m < nmonitors; m++) {
-        RRMonitorPtr    monitor = &monitors[m];
-        xRRMonitorInfo *info = x_rpcbuf_reserve(&rpcbuf, sizeof(xRRMonitorInfo));
+        RRMonitorPtr monitor = &monitors[m];
 
-        noutputs += monitors[m].numOutputs;
+        noutputs += monitor->numOutputs;
 
-        *info = (xRRMonitorInfo) {
-            .name = monitor->name,
-            .primary = monitor->primary,
-            .automatic = monitor->automatic,
-            .noutput = monitor->numOutputs,
-            .x = monitor->geometry.box.x1,
-            .y = monitor->geometry.box.y1,
-            .width = monitor->geometry.box.x2 - monitor->geometry.box.x1,
-            .height = monitor->geometry.box.y2 - monitor->geometry.box.y1,
-            .widthInMillimeters = monitor->geometry.mmWidth,
-            .heightInMillimeters = monitor->geometry.mmHeight,
-        };
-
-        if (client->swapped) {
-            swapl(&info->name);
-            swaps(&info->noutput);
-            swaps(&info->x);
-            swaps(&info->y);
-            swaps(&info->width);
-            swaps(&info->height);
-            swapl(&info->widthInMillimeters);
-            swapl(&info->heightInMillimeters);
-        }
-
+        x_rpcbuf_write_CARD32(&rpcbuf, monitor->name);
+        x_rpcbuf_write_CARD8(&rpcbuf, monitor->primary);
+        x_rpcbuf_write_CARD8(&rpcbuf, monitor->automatic);
+        x_rpcbuf_write_CARD16(&rpcbuf, monitor->numOutputs);
+        x_rpcbuf_write_INT16(&rpcbuf, monitor->geometry.box.x1);
+        x_rpcbuf_write_INT16(&rpcbuf, monitor->geometry.box.y1);
+        x_rpcbuf_write_CARD16(&rpcbuf, monitor->geometry.box.x2 - monitor->geometry.box.x1);
+        x_rpcbuf_write_CARD16(&rpcbuf, monitor->geometry.box.y2 - monitor->geometry.box.y1);
+        x_rpcbuf_write_CARD32(&rpcbuf, monitor->geometry.mmWidth);
+        x_rpcbuf_write_CARD32(&rpcbuf, monitor->geometry.mmHeight);
         x_rpcbuf_write_CARD32s(&rpcbuf, monitor->outputs, monitor->numOutputs);
     }
     RRMonitorFreeList(monitors, nmonitors);
@@ -650,11 +635,9 @@ ProcRRGetMonitors(ClientPtr client)
         .noutputs = noutputs,
     };
 
-    if (client->swapped) {
-        swapl(&reply.timestamp);
-        swapl(&reply.nmonitors);
-        swapl(&reply.noutputs);
-    }
+    X_REPLY_FIELD_CARD32(timestamp);
+    X_REPLY_FIELD_CARD32(nmonitors);
+    X_REPLY_FIELD_CARD32(noutputs);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
