@@ -1219,7 +1219,7 @@ ProcCloseFont(ClientPtr client)
 int
 ProcQueryFont(ClientPtr client)
 {
-    xQueryFontReply *reply;
+    xQueryFontReply *reply_buf;
     FontPtr pFont;
     int rc;
 
@@ -1249,23 +1249,60 @@ ProcQueryFont(ClientPtr client)
         rlength = sizeof(xQueryFontReply) +
             FONTINFONPROPS(FONTCHARSET(pFont)) * sizeof(xFontProp) +
             nprotoxcistructs * sizeof(xCharInfo);
-        reply = calloc(1, rlength);
-        if (!reply) {
+        reply_buf = calloc(1, rlength);
+        if (!reply_buf) {
             return BadAlloc;
         }
 
-        reply->type = X_Reply;
-        reply->length = bytes_to_int32(rlength - sizeof(xGenericReply));
-        reply->sequenceNumber = client->sequence;
-        QueryFont(pFont, reply, nprotoxcistructs);
+        QueryFont(pFont, reply_buf, nprotoxcistructs);
 
-        if (client->swapped) {
-            SwapFont(reply, TRUE);
+        xQueryFontReply reply = *reply_buf;
+
+        x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
+        xFontProp *props = (xFontProp *) &reply_buf[1];
+        for (CARD16 i = 0; i < reply.nFontProps; i++) {
+            x_rpcbuf_write_CARD32(&rpcbuf, props[i].name);
+            x_rpcbuf_write_CARD32(&rpcbuf, props[i].value);
         }
 
-        dixWriteToClient(client, rlength, reply);
-        free(reply);
-        return Success;
+        xCharInfo *chars = (xCharInfo *) (props + reply.nFontProps);
+        for (CARD32 i = 0; i < reply.nCharInfos; i++) {
+            x_rpcbuf_write_CARD16(&rpcbuf, chars[i].leftSideBearing);
+            x_rpcbuf_write_CARD16(&rpcbuf, chars[i].rightSideBearing);
+            x_rpcbuf_write_CARD16(&rpcbuf, chars[i].characterWidth);
+            x_rpcbuf_write_CARD16(&rpcbuf, chars[i].ascent);
+            x_rpcbuf_write_CARD16(&rpcbuf, chars[i].descent);
+            x_rpcbuf_write_CARD16(&rpcbuf, chars[i].attributes);
+        }
+
+        if (rpcbuf.error) {
+            free(reply_buf);
+            return BadAlloc;
+        }
+
+        X_REPLY_FIELD_CARD16(minCharOrByte2);
+        X_REPLY_FIELD_CARD16(maxCharOrByte2);
+        X_REPLY_FIELD_CARD16(defaultChar);
+        X_REPLY_FIELD_CARD16(nFontProps);
+        X_REPLY_FIELD_CARD16(fontAscent);
+        X_REPLY_FIELD_CARD16(fontDescent);
+        X_REPLY_FIELD_CARD32(nCharInfos);
+        X_REPLY_FIELD_CARD16(minBounds.leftSideBearing);
+        X_REPLY_FIELD_CARD16(minBounds.rightSideBearing);
+        X_REPLY_FIELD_CARD16(minBounds.characterWidth);
+        X_REPLY_FIELD_CARD16(minBounds.ascent);
+        X_REPLY_FIELD_CARD16(minBounds.descent);
+        X_REPLY_FIELD_CARD16(minBounds.attributes);
+        X_REPLY_FIELD_CARD16(maxBounds.leftSideBearing);
+        X_REPLY_FIELD_CARD16(maxBounds.rightSideBearing);
+        X_REPLY_FIELD_CARD16(maxBounds.characterWidth);
+        X_REPLY_FIELD_CARD16(maxBounds.ascent);
+        X_REPLY_FIELD_CARD16(maxBounds.descent);
+        X_REPLY_FIELD_CARD16(maxBounds.attributes);
+
+        int result = X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
+        free(reply_buf);
+        return result;
     }
 }
 
