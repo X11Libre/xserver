@@ -1488,8 +1488,10 @@ ProcChangeGC(ClientPtr client)
     int result;
     unsigned len;
 
-    REQUEST(xChangeGCReq);
-    REQUEST_AT_LEAST_SIZE(xChangeGCReq);
+    X_REQUEST_HEAD_AT_LEAST(xChangeGCReq);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD32(mask);
+    X_REQUEST_REST_CARD32();
 
     result = dixLookupGC(&pGC, stuff->gc, client, DixSetAttrAccess);
     if (result != Success)
