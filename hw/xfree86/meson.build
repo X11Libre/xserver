@@ -46,6 +46,9 @@ subdir('os-support')
 subdir('parser')
 subdir('ramdac')
 subdir('shadowfb')
+if build_glamor and build_gbm
+    subdir('glamor_egl')
+endif
 
 xorg_wfb = static_library('xorg_wfb',
     'dixmods/fbmodule.c',
@@ -111,6 +114,9 @@ if int10 != 'false'
         xorg_link += [xorg_x86emu]
     endif
 endif
+if build_glamor and build_gbm
+    xorg_link += [glamor, xorg_glamoregl]
+endif
 if build_dri1
     xorg_link += xorg_dri
 endif
@@ -158,9 +164,6 @@ xserver_exec = executable(
 
 # subdirs for modules loadable by Xorg
 subdir('dixmods')
-if build_glamor and build_gbm
-    subdir('glamor_egl')
-endif
 subdir('drivers')
 
 install_symlink(
