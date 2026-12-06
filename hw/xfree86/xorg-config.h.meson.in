@@ -73,6 +73,9 @@
 /* Building vgahw module */
 #mesondefine WITH_VGAHW
 
+/* Building the int10 module */
+#mesondefine WITH_INT10
+
 /* NetBSD PIO alpha IO */
 #mesondefine USE_ALPHA_PIO
 
