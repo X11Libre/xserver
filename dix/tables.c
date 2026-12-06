@@ -429,7 +429,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     ProcCreateGlyphCursor,
     ProcFreeCursor,                     /* 95 */
     ProcRecolorCursor,
-    SProcQueryBestSize,
+    ProcQueryBestSize,
     ProcQueryExtension,
     ProcListExtensions,
     SProcChangeKeyboardMapping,         /* 100 */

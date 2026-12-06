@@ -3136,8 +3136,10 @@ ProcQueryBestSize(ClientPtr client)
     ScreenPtr pScreen;
     int rc;
 
-    REQUEST(xQueryBestSizeReq);
-    REQUEST_SIZE_MATCH(xQueryBestSizeReq);
+    X_REQUEST_HEAD_STRUCT(xQueryBestSizeReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
 
     if ((stuff->class != CursorShape) &&
         (stuff->class != TileShape) && (stuff->class != StippleShape)) {
