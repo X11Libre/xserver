@@ -102,7 +102,7 @@ SizeDeviceInfo(DeviceIntPtr d, int *namesize, int *size)
 
 /***********************************************************************
  *
- * This procedure copies data to the DeviceInfo struct, swapping if necessary.
+ * This procedure copies data to the DeviceInfo struct.
  *
  * We need the extra byte in the allocated buffer, because the trailing null
  * hammers one extra byte, which is overwritten by the next name except for
@@ -128,12 +128,12 @@ CopyDeviceName(char **namebuf, const char *name)
 
 /***********************************************************************
  *
- * This procedure copies ButtonClass information, swapping if necessary.
+ * This procedure copies ButtonClass information.
  *
  */
 
 static void
-CopySwapButtonClass(ClientPtr client, ButtonClassPtr b, char **buf)
+CopyButtonClass(ButtonClassPtr b, char **buf)
 {
     xButtonInfoPtr b2;
 
@@ -141,9 +141,6 @@ CopySwapButtonClass(ClientPtr client, ButtonClassPtr b, char **buf)
     b2->class = ButtonClass;
     b2->length = sizeof(xButtonInfo);
     b2->num_buttons = b->numButtons;
-    if (client && client->swapped) {
-        swaps(&b2->num_buttons);
-    }
     *buf += sizeof(xButtonInfo);
 }
 
@@ -154,7 +151,7 @@ CopySwapButtonClass(ClientPtr client, ButtonClassPtr b, char **buf)
  */
 
 static void
-CopySwapDevice(ClientPtr client, DeviceIntPtr d, int num_classes, char **buf)
+CopyDevice(DeviceIntPtr d, int num_classes, char **buf)
 {
     xDeviceInfoPtr dev;
 
@@ -174,20 +171,17 @@ CopySwapDevice(ClientPtr client, DeviceIntPtr d, int num_classes, char **buf)
     else
         dev->use = IsXExtensionDevice;
 
-    if (client->swapped) {
-        swapl(&dev->type);
-    }
     *buf += sizeof(xDeviceInfo);
 }
 
 /***********************************************************************
  *
- * This procedure copies KeyClass information, swapping if necessary.
+ * This procedure copies KeyClass information.
  *
  */
 
 static void
-CopySwapKeyClass(ClientPtr client, KeyClassPtr k, char **buf)
+CopyKeyClass(KeyClassPtr k, char **buf)
 {
     xKeyInfoPtr k2;
 
@@ -197,15 +191,12 @@ CopySwapKeyClass(ClientPtr client, KeyClassPtr k, char **buf)
     k2->min_keycode = k->xkbInfo->desc->min_key_code;
     k2->max_keycode = k->xkbInfo->desc->max_key_code;
     k2->num_keys = k2->max_keycode - k2->min_keycode + 1;
-    if (client && client->swapped) {
-        swaps(&k2->num_keys);
-    }
     *buf += sizeof(xKeyInfo);
 }
 
 /***********************************************************************
  *
- * This procedure copies ValuatorClass information, swapping if necessary.
+ * This procedure copies ValuatorClass information.
  *
  * Devices may have up to 255 valuators.  The length of a ValuatorClass is
  * defined to be sizeof(ValuatorClassInfo) + num_axes * sizeof (xAxisInfo).
@@ -216,7 +207,7 @@ CopySwapKeyClass(ClientPtr client, KeyClassPtr k, char **buf)
  */
 
 static int
-CopySwapValuatorClass(ClientPtr client, DeviceIntPtr dev, char **buf)
+CopyValuatorClass(DeviceIntPtr dev, char **buf)
 {
     int i, j, axes, t_axes;
     ValuatorClassPtr v = dev->valuator;
@@ -235,9 +226,6 @@ CopySwapValuatorClass(ClientPtr client, DeviceIntPtr dev, char **buf)
         v2->num_axes = t_axes;
         v2->mode = valuator_get_mode(dev, 0);
         v2->motion_buffer_size = v->numMotionEvents;
-        if (client && client->swapped) {
-            swapl(&v2->motion_buffer_size);
-        }
         *buf += sizeof(xValuatorInfo);
         a = v->axes + (VPC * i);
         a2 = (xAxisInfoPtr) * buf;
@@ -245,11 +233,6 @@ CopySwapValuatorClass(ClientPtr client, DeviceIntPtr dev, char **buf)
             a2->min_value = a->min_value;
             a2->max_value = a->max_value;
             a2->resolution = a->resolution;
-            if (client && client->swapped) {
-                swapl(&a2->min_value);
-                swapl(&a2->max_value);
-                swapl(&a2->resolution);
-            }
             a2++;
             a++;
             *buf += sizeof(xAxisInfo);
@@ -259,19 +242,18 @@ CopySwapValuatorClass(ClientPtr client, DeviceIntPtr dev, char **buf)
 }
 
 static void
-CopySwapClasses(ClientPtr client, DeviceIntPtr dev, CARD8 *num_classes,
-                char **classbuf)
+CopyClasses(DeviceIntPtr dev, CARD8 *num_classes, char **classbuf)
 {
     if (dev->key != NULL) {
-        CopySwapKeyClass(client, dev->key, classbuf);
+        CopyKeyClass(dev->key, classbuf);
         (*num_classes)++;
     }
     if (dev->button != NULL) {
-        CopySwapButtonClass(client, dev->button, classbuf);
+        CopyButtonClass(dev->button, classbuf);
         (*num_classes)++;
     }
     if (dev->valuator != NULL) {
-        (*num_classes) += CopySwapValuatorClass(client, dev, classbuf);
+        (*num_classes) += CopyValuatorClass(dev, classbuf);
     }
 }
 
@@ -282,12 +264,12 @@ CopySwapClasses(ClientPtr client, DeviceIntPtr dev, CARD8 *num_classes,
  */
 
 static void
-ListDeviceInfo(ClientPtr client, DeviceIntPtr d, xDeviceInfoPtr dev,
+ListDeviceInfo(DeviceIntPtr d, xDeviceInfoPtr dev,
                char **devbuf, char **classbuf, char **namebuf)
 {
     CopyDeviceName(namebuf, d->name);
-    CopySwapDevice(client, d, 0, devbuf);
-    CopySwapClasses(client, d, &dev->num_classes, classbuf);
+    CopyDevice(d, 0, devbuf);
+    CopyClasses(d, &dev->num_classes, classbuf);
 }
 
 /***********************************************************************
@@ -318,6 +300,67 @@ ShouldSkipDevice(ClientPtr client, DeviceIntPtr d)
  * complete device list. Instead, we only send the VCP, the VCK and floating
  * SDs. This resembles the setup found on XI 1.x machines.
  */
+
+static bool
+WriteDeviceClasses(x_rpcbuf_t *rpcbuf, const xDeviceInfo *devices,
+                   int num_devices, const char *classbuf)
+{
+    const char *ptr = classbuf;
+
+    for (int i = 0; i < num_devices; i++) {
+        for (int j = 0; j < devices[i].num_classes; j++) {
+            const xAnyClassInfo *any = (const xAnyClassInfo *) ptr;
+
+            switch (any->class) {
+            case ButtonClass: {
+                const xButtonInfo *button = (const xButtonInfo *) ptr;
+
+                x_rpcbuf_write_CARD8(rpcbuf, button->class);
+                x_rpcbuf_write_CARD8(rpcbuf, button->length);
+                x_rpcbuf_write_CARD16(rpcbuf, button->num_buttons);
+                break;
+            }
+            case KeyClass: {
+                const xKeyInfo *key = (const xKeyInfo *) ptr;
+
+                x_rpcbuf_write_CARD8(rpcbuf, key->class);
+                x_rpcbuf_write_CARD8(rpcbuf, key->length);
+                x_rpcbuf_write_CARD8(rpcbuf, key->min_keycode);
+                x_rpcbuf_write_CARD8(rpcbuf, key->max_keycode);
+                x_rpcbuf_write_CARD16(rpcbuf, key->num_keys);
+                x_rpcbuf_write_CARD8(rpcbuf, key->pad1);
+                x_rpcbuf_write_CARD8(rpcbuf, key->pad2);
+                break;
+            }
+            case ValuatorClass: {
+                const xValuatorInfo *valuator = (const xValuatorInfo *) ptr;
+                const xAxisInfo *axes = (const xAxisInfo *) &valuator[1];
+
+                x_rpcbuf_write_CARD8(rpcbuf, valuator->class);
+                x_rpcbuf_write_CARD8(rpcbuf, valuator->length);
+                x_rpcbuf_write_CARD8(rpcbuf, valuator->num_axes);
+                x_rpcbuf_write_CARD8(rpcbuf, valuator->mode);
+                x_rpcbuf_write_CARD32(rpcbuf, valuator->motion_buffer_size);
+                for (int k = 0; k < valuator->num_axes; k++) {
+                    x_rpcbuf_write_CARD32(rpcbuf, axes[k].resolution);
+                    x_rpcbuf_write_CARD32(rpcbuf, axes[k].min_value);
+                    x_rpcbuf_write_CARD32(rpcbuf, axes[k].max_value);
+                }
+                break;
+            }
+            default:
+                return false;
+            }
+
+            if (rpcbuf->error || !any->length) {
+                return false;
+            }
+            ptr += any->length;
+        }
+    }
+
+    return !rpcbuf->error;
+}
 
 int
 ProcXListInputDevices(ClientPtr client)
@@ -358,37 +401,61 @@ ProcXListInputDevices(ClientPtr client)
         numdevs++;
     }
 
-    x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
-
-    /* allocate space for reply */
+    /* allocate temporary host-order data for device, class, and name arrays */
     total_length = numdevs * sizeof(xDeviceInfo) + size + namesize;
-    char *devbuf = x_rpcbuf_reserve0(&rpcbuf, total_length);
-    if (!devbuf) {
+    char *reply_buf = calloc(total_length ? total_length : 1, 1);
+    if (!reply_buf) {
         free(skip);
         return BadAlloc;
     }
 
+    char *devbuf = reply_buf;
     classbuf = devbuf + (numdevs * sizeof(xDeviceInfo));
     namebuf = classbuf + size;
+    char *names_start = namebuf;
 
-    /* fill in and send reply */
     i = 0;
     dev = (xDeviceInfoPtr) devbuf;
     for (d = inputInfo.devices; d; d = d->next, i++) {
         if (skip[i])
             continue;
 
-        ListDeviceInfo(client, d, dev++, &devbuf, &classbuf, &namebuf);
+        ListDeviceInfo(d, dev++, &devbuf, &classbuf, &namebuf);
     }
 
     for (d = inputInfo.off_devices; d; d = d->next, i++) {
         if (skip[i])
             continue;
 
-        ListDeviceInfo(client, d, dev++, &devbuf, &classbuf, &namebuf);
+        ListDeviceInfo(d, dev++, &devbuf, &classbuf, &namebuf);
     }
 
+    x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
+    xDeviceInfo *devices = (xDeviceInfo *) reply_buf;
+    for (int j = 0; j < numdevs; j++) {
+        x_rpcbuf_write_CARD32(&rpcbuf, devices[j].type);
+        x_rpcbuf_write_CARD8(&rpcbuf, devices[j].id);
+        x_rpcbuf_write_CARD8(&rpcbuf, devices[j].num_classes);
+        x_rpcbuf_write_CARD8(&rpcbuf, devices[j].use);
+        x_rpcbuf_write_CARD8(&rpcbuf, devices[j].attached);
+    }
+
+    if (!WriteDeviceClasses(&rpcbuf, devices, numdevs,
+                            reply_buf + numdevs * sizeof(xDeviceInfo))) {
+        x_rpcbuf_clear(&rpcbuf);
+        free(reply_buf);
+        free(skip);
+        return BadAlloc;
+    }
+
+    x_rpcbuf_write_CARD8s(&rpcbuf, (CARD8 *) names_start, namesize);
+    x_rpcbuf_pad(&rpcbuf);
+    free(reply_buf);
     free(skip);
+
+    if (rpcbuf.error) {
+        return BadAlloc;
+    }
 
     xListInputDevicesReply reply = {
         .RepType = X_ListInputDevices,
