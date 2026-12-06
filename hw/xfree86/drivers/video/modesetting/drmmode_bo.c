@@ -272,7 +272,7 @@ gbm_create_cursor_bo(drmmode_ptr drmmode, Bool do_map,
                                                 ARRAY_SIZE(cursor_flag_list));
 }
 
-struct gbm_bo*
+static struct gbm_bo*
 gbm_create_best_bo(drmmode_ptr drmmode, Bool do_map,
                    uint32_t width, uint32_t height,
                    int type)
@@ -316,7 +316,7 @@ gbm_back_bo_from_fd_internal(drmmode_ptr drmmode, bo_priv_t *data, Bool do_map, 
     return NULL;
 }
 
-struct gbm_bo*
+static struct gbm_bo*
 gbm_back_bo_from_fd(drmmode_ptr drmmode, Bool do_map, int fd_handle, uint32_t pitch, uint32_t size)
 {
     struct gbm_bo *ret;
@@ -398,4 +398,128 @@ drmmode_bo_import(drmmode_ptr drmmode, struct gbm_bo *bo,
                         drmmode->scrn->depth, drmmode->kbpp,
                         gbm_bo_get_stride(bo),
                         gbm_bo_get_handle(bo).u32, fb_id);
+}
+
+/* Takes ownership of bo->dumb; frees bo on failure */
+static drmmode_bo*
+drmmode_bo_finish_dumb(drmmode_ptr drmmode, drmmode_bo *bo, Bool do_map)
+{
+    if (bo->dumb && (!do_map || dumb_bo_map(drmmode->fd, bo->dumb) == 0)) {
+        return bo;
+    }
+
+    if (bo->dumb) {
+        dumb_bo_destroy(drmmode->fd, bo->dumb);
+    }
+    free(bo);
+    return NULL;
+}
+
+drmmode_bo*
+drmmode_bo_create(drmmode_ptr drmmode, Bool do_map,
+                  uint32_t width, uint32_t height,
+                  int type)
+{
+    drmmode_bo *bo = calloc(1, sizeof(*bo));
+    if (!bo) {
+        return NULL;
+    }
+
+    bo->width = width;
+    bo->height = height;
+
+    if (!drmmode->gbm) {
+        bo->dumb = dumb_bo_create(drmmode->fd, width, height, drmmode->kbpp);
+        return drmmode_bo_finish_dumb(drmmode, bo, do_map);
+    }
+
+    bo->gbm = gbm_create_best_bo(drmmode, do_map, width, height, type);
+    if (!bo->gbm) {
+        free(bo);
+        return NULL;
+    }
+    return bo;
+}
+
+drmmode_bo*
+drmmode_bo_from_fd(drmmode_ptr drmmode, Bool do_map,
+                   int fd_handle, uint32_t pitch, uint32_t size)
+{
+    drmmode_bo *bo = calloc(1, sizeof(*bo));
+    if (!bo) {
+        return NULL;
+    }
+
+    bo->width = pitch / drmmode->cpp;
+    bo->height = size / pitch;
+
+    if (!drmmode->gbm) {
+        bo->dumb = dumb_get_bo_from_fd(drmmode->fd, fd_handle, pitch, size);
+        return drmmode_bo_finish_dumb(drmmode, bo, do_map);
+    }
+
+    bo->gbm = gbm_back_bo_from_fd(drmmode, do_map, fd_handle, pitch, size);
+    if (!bo->gbm) {
+        free(bo);
+        return NULL;
+    }
+    return bo;
+}
+
+void
+drmmode_bo_destroy(drmmode_ptr drmmode, drmmode_bo *bo)
+{
+    if (!bo) {
+        return;
+    }
+
+    if (bo->gbm) {
+        gbm_bo_destroy(bo->gbm);
+    }
+    if (bo->dumb) {
+        dumb_bo_destroy(drmmode->fd, bo->dumb);
+    }
+    free(bo);
+}
+
+void*
+drmmode_bo_get_map(drmmode_bo *bo)
+{
+    if (!bo) {
+        return NULL;
+    }
+    if (bo->gbm) {
+        return gbm_bo_get_map(bo->gbm);
+    }
+    return bo->dumb ? bo->dumb->ptr : NULL;
+}
+
+uint32_t
+drmmode_bo_get_stride(drmmode_bo *bo)
+{
+    return bo->gbm ? gbm_bo_get_stride(bo->gbm) : bo->dumb->pitch;
+}
+
+uint32_t
+drmmode_bo_get_handle(drmmode_bo *bo)
+{
+    return bo->gbm ? gbm_bo_get_handle(bo->gbm).u32 : bo->dumb->handle;
+}
+
+uint32_t
+drmmode_bo_get_height(drmmode_bo *bo)
+{
+    return bo->gbm ? gbm_bo_get_height(bo->gbm) : bo->height;
+}
+
+int
+drmmode_bo_add_fb(drmmode_ptr drmmode, drmmode_bo *bo, uint32_t *fb_id)
+{
+    if (bo->gbm) {
+        return drmmode_bo_import(drmmode, bo->gbm, fb_id);
+    }
+
+    return drmModeAddFB(drmmode->fd, bo->width, bo->height,
+                        drmmode->scrn->depth, drmmode->kbpp,
+                        bo->dumb->pitch, bo->dumb->handle, fb_id);
 }

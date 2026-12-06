@@ -39,6 +39,15 @@
 #include <gbm.h>
 
 #include "drm_defines.h"
+#include "dumb_bo.h"
+
+/* A GBM buffer when glamor provides the GBM device, otherwise a dumb buffer */
+typedef struct {
+    struct gbm_bo *gbm;
+    struct dumb_bo *dumb;
+    uint32_t width;
+    uint32_t height;
+} drmmode_bo;
 
 enum drmmode_plane_property {
     DRMMODE_PLANE_TYPE = 0,
@@ -94,7 +103,7 @@ typedef struct {
     InputHandlerProc uevent_handler;
 #endif
     drmEventContext event_context;
-    struct gbm_bo *front_bo;
+    drmmode_bo *front_bo;
     Bool sw_cursor;
     Bool fixed_size_cursor;
     Bool set_cursor_failed;
@@ -105,7 +114,6 @@ typedef struct {
     Bool no_accel;
     Bool glamor;
     Bool glamor_gbm;
-    Bool glamor_gbm_device;
     Bool shadow_enable;
     Bool shadow_enable2;
     /** Is Option "PageFlip" enabled? */
@@ -169,7 +177,7 @@ typedef struct {
 } drmmode_format_rec, *drmmode_format_ptr;
 
 typedef struct {
-    struct gbm_bo *bo;
+    drmmode_bo *bo;
     uint32_t fb_id;
     PixmapPtr px;
     RegionRec dmg;
@@ -191,7 +199,7 @@ typedef struct {
 
     /* Sorted from smallest to largest. */
     drmmode_cursor_dim_rec* dimensions;
-    struct gbm_bo *bo;
+    drmmode_bo *bo;
 } drmmode_cursor_rec, *drmmode_cursor_ptr;
 
 typedef struct {
@@ -211,7 +219,7 @@ typedef struct {
     drmmode_format_rec *formats;
     drmmode_format_rec *formats_async;
 
-    struct gbm_bo *rotate_bo;
+    drmmode_bo *rotate_bo;
     unsigned rotate_fb_id;
     drmmode_tearfree_rec tearfree;
 
@@ -292,7 +300,7 @@ typedef struct {
 
 typedef struct _msPixmapPriv {
     uint32_t fb_id;
-    struct gbm_bo *backing_bo; /* if this pixmap is backed by a gbm bo */
+    drmmode_bo *backing_bo; /* if this pixmap is backed by a bo */
 
     DamagePtr secondary_damage;
 
