@@ -36,6 +36,25 @@ typedef struct x_rpcbuf {
     Bool err_clear; /* set to TRUE if should automatically clear on error */
 } x_rpcbuf_t;
 
+/*
+ * A handle for a reserved typed region in an rpcbuf.
+ *
+ * The pointer is provided for direct writes and is valid only until an
+ * operation reallocates the rpcbuf. The offset identifies the region
+ * independently of the current buffer address, so the swap helper can
+ * safely resolve it again after a reallocation.
+ *
+ * The rpcbuf owns the storage and error state. This structure is a
+ * lightweight, copyable handle and does not own any resources.
+ */
+typedef struct {
+    x_rpcbuf_t *rpcbuf;
+    void *ptr;
+    size_t offset;
+    size_t count;
+    size_t elem_size;
+} x_rpcbuf_region_t;
+
 #define XLIBRE_RPCBUF_CHUNK_SIZE 4096
 
 /*
@@ -100,6 +119,28 @@ void *x_rpcbuf_reserve(x_rpcbuf_t *rpcbuf, size_t needed)
  */
 void *x_rpcbuf_reserve0(x_rpcbuf_t *rpcbuf, size_t needed)
     _X_ATTRIBUTE_NONNULL_ARG(1);
+
+/*
+ * Reserve a typed array region. The returned handle's ptr can be used
+ * directly to fill the region. A NULL ptr indicates an rpcbuf error.
+ * The handle remains valid across buffer reallocations for swapping,
+ * but its ptr does not; do not retain ptr across further rpcbuf writes.
+ * It becomes invalid when the rpcbuf is reset or cleared.
+ */
+x_rpcbuf_region_t x_rpcbuf_reserve_CARD8s(x_rpcbuf_t *rpcbuf, size_t count)
+    _X_ATTRIBUTE_NONNULL_ARG(1);
+x_rpcbuf_region_t x_rpcbuf_reserve_CARD16s(x_rpcbuf_t *rpcbuf, size_t count)
+    _X_ATTRIBUTE_NONNULL_ARG(1);
+x_rpcbuf_region_t x_rpcbuf_reserve_CARD32s(x_rpcbuf_t *rpcbuf, size_t count)
+    _X_ATTRIBUTE_NONNULL_ARG(1);
+
+/*
+ * Byte-swap a previously reserved region when rpcbuf->swapped is TRUE.
+ * The helper resolves the region from its offset, not its possibly stale
+ * ptr. Errors are recorded in the associated rpcbuf and can be checked
+ * by the caller together with other rpcbuf errors.
+ */
+void x_rpcbuf_swap_region(x_rpcbuf_region_t region);
 
 /*
  * write a plain C string to rpc buffer and pad it.
