@@ -779,9 +779,8 @@ ddxProcessArgument(int argc, char *argv[], int i)
         darwinDesiredDepth = atoi(argv[i + 1]);
         if (darwinDesiredDepth != -1 &&
             darwinDesiredDepth != 8 &&
-            darwinDesiredDepth != 15 &&
             darwinDesiredDepth != 24) {
-            FatalError("Unsupported pixel depth. Use 8, 15, or 24 bits\n");
+            FatalError("Unsupported pixel depth. Use 8 or 24 bits\n");
         }
 
         ErrorF("Attempting to use pixel depth of %i\n", darwinDesiredDepth);
@@ -808,7 +807,7 @@ ddxUseMsg(void)
     ErrorF("\n");
     ErrorF("Device Dependent Usage:\n");
     ErrorF("\n");
-    ErrorF("-depth <8,15,24> : use this bit depth.\n");
+    ErrorF("-depth <8,24> : use this bit depth.\n");
     ErrorF(
         "-fakebuttons : fake a three button mouse with Command and Option keys.\n");
     ErrorF("-nofakebuttons : don't fake a three button mouse.\n");
