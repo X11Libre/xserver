@@ -5268,14 +5268,15 @@ GrabDevice(ClientPtr client, DeviceIntPtr dev,
 int
 ProcGrabKeyboard(ClientPtr client)
 {
-    BYTE status;
+    X_REQUEST_HEAD_STRUCT(xGrabKeyboardReq);
+    X_REQUEST_FIELD_CARD32(grabWindow);
+    X_REQUEST_FIELD_CARD32(time);
 
-    REQUEST(xGrabKeyboardReq);
+    BYTE status;
     int result;
     DeviceIntPtr keyboard = PickKeyboard(client);
     GrabMask mask;
 
-    REQUEST_SIZE_MATCH(xGrabKeyboardReq);
     UpdateCurrentTime();
 
     mask.core = KeyPressMask | KeyReleaseMask;
