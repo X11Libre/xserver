@@ -432,7 +432,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     SProcQueryBestSize,
     ProcQueryExtension,
     ProcListExtensions,
-    SProcChangeKeyboardMapping,         /* 100 */
+    ProcChangeKeyboardMapping,         /* 100 */
     ProcGetKeyboardMapping,
     SProcChangeKeyboardControl,
     ProcGetKeyboardControl,

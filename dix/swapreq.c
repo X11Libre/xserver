@@ -393,15 +393,6 @@ SProcQueryBestSize(ClientPtr client)
 }
 
 int _X_COLD
-SProcChangeKeyboardMapping(ClientPtr client)
-{
-    REQUEST(xChangeKeyboardMappingReq);
-    REQUEST_AT_LEAST_SIZE(xChangeKeyboardMappingReq);
-    SwapRestL(stuff);
-    return ((*ProcVector[X_ChangeKeyboardMapping]) (client));
-}
-
-int _X_COLD
 SProcChangeKeyboardControl(ClientPtr client)
 {
     REQUEST(xChangeKeyboardControlReq);
