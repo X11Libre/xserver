@@ -381,7 +381,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     ProcCloseFont,
     ProcQueryFont,
     ProcQueryTextExtents,
-    SProcListFonts,
+    ProcListFonts,
     SProcListFontsWithInfo,             /* 50 */
     SProcSetFontPath,
     ProcGetFontPath,
