@@ -178,12 +178,10 @@ ProcRRGetScreenSizeRange(ClientPtr client)
         reply.maxWidth = reply.minWidth = pScreen->width;
         reply.maxHeight = reply.minHeight = pScreen->height;
     }
-    if (client->swapped) {
-        swaps(&reply.minWidth);
-        swaps(&reply.minHeight);
-        swaps(&reply.maxWidth);
-        swaps(&reply.maxHeight);
-    }
+    X_REPLY_FIELD_CARD16(minWidth);
+    X_REPLY_FIELD_CARD16(minHeight);
+    X_REPLY_FIELD_CARD16(maxWidth);
+    X_REPLY_FIELD_CARD16(maxHeight);
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
 
