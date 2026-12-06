@@ -2249,9 +2249,7 @@ DoGetImage(ClientPtr client, int format, Drawable drawable,
         }
     }
 
-    if (client->swapped) {
-        swapl(&reply.visual);
-    }
+    X_REPLY_FIELD_CARD32(visual);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
