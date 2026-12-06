@@ -766,6 +766,19 @@ static const char *compiled_in_modules[] = {
     NULL
 };
 
+typedef struct {
+    const char *name;
+    XF86ModuleData *data;
+} BuiltinModule;
+
+/*
+ * Modules linked into the server can register their module data here.
+ * Keep the list empty unless a module is explicitly built into Xorg.
+ */
+static const BuiltinModule builtin_modules[] = {
+    { NULL, NULL }
+};
+
 /*
  * LoadModule: load a module
  *
@@ -807,6 +820,8 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
     int noncanonical = 0;
     char *m = NULL;
     const char **cim;
+    const BuiltinModule *builtin;
+    XF86ModuleData *builtin_data = NULL;
 
     LogMessageVerb(X_INFO, 3, "LoadModule: \"%s\"", module);
 
@@ -862,6 +877,13 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
             goto LoadModule_exit;
         }
 
+    for (builtin = builtin_modules; builtin->name; builtin++) {
+        if (!noncanonical && !strcmp(m, builtin->name)) {
+            builtin_data = builtin->data;
+            break;
+        }
+    }
+
     if (!name) {
         if (errmaj)
             *errmaj = LDR_BADUSAGE;
@@ -874,46 +896,51 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
         goto LoadModule_fail;
     }
 
-    pathlist = LoaderGetPath(name);
-    if (!pathlist) {
-        /* This could be a calloc failure too */
-        if (errmaj)
-            *errmaj = LDR_BADUSAGE;
-        goto LoadModule_fail;
+    if (builtin_data) {
+        LogMessageVerb(X_INFO, 3, "Module \"%s\" is built into the server\n", m);
     }
-
-    /*
-     * if the module name is not a full pathname, we need to
-     * check the elements in the path
-     */
-    if (PathIsAbsolute(module))
-        found = Xstrdup(module);
-    path_elem = pathlist;
-    while (!found && *path_elem != NULL) {
-        found = FindModule(m, *path_elem, patterns);
-        path_elem++;
-        /*
-         * When the module name isn't the canonical name, search for the
-         * former if no match was found for the latter.
-         */
-        if (!*path_elem && m == name) {
-            path_elem = pathlist;
-            m = (char *) module;
+    else {
+        pathlist = LoaderGetPath(name);
+        if (!pathlist) {
+            /* This could be a calloc failure too */
+            if (errmaj)
+                *errmaj = LDR_BADUSAGE;
+            goto LoadModule_fail;
         }
-    }
 
-    /*
-     * did we find the module?
-     */
-    if (!found) {
-        LogMessage(X_WARNING, "Warning, couldn't open module %s\n", module);
-        if (errmaj)
-            *errmaj = LDR_NOENT;
-        goto LoadModule_fail;
+        /*
+         * if the module name is not a full pathname, we need to
+         * check the elements in the path
+         */
+        if (PathIsAbsolute(module))
+            found = Xstrdup(module);
+        path_elem = pathlist;
+        while (!found && *path_elem != NULL) {
+            found = FindModule(m, *path_elem, patterns);
+            path_elem++;
+            /*
+             * When the module name isn't the canonical name, search for the
+             * former if no match was found for the latter.
+             */
+            if (!*path_elem && m == name) {
+                path_elem = pathlist;
+                m = (char *) module;
+            }
+        }
+
+        /*
+         * did we find the module?
+         */
+        if (!found) {
+            LogMessage(X_WARNING, "Warning, couldn't open module %s\n", module);
+            if (errmaj)
+                *errmaj = LDR_NOENT;
+            goto LoadModule_fail;
+        }
+        ret->handle = LoaderOpen(found, errmaj);
+        if (ret->handle == NULL)
+            goto LoadModule_fail;
     }
-    ret->handle = LoaderOpen(found, errmaj);
-    if (ret->handle == NULL)
-        goto LoadModule_fail;
 
     /* drop any explicit suffix from the module name */
     p = strchr(name, '.');
@@ -930,7 +957,7 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
             *errmaj = LDR_NOMEM;
         goto LoadModule_fail;
     }
-    initdata = LoaderSymbolFromModule(ret, p);
+    initdata = builtin_data ? builtin_data : LoaderSymbolFromModule(ret, p);
     if (initdata) {
         ModuleSetupProc setup;
         ModuleTearDownProc teardown;
@@ -962,10 +989,9 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
                 *errmaj = LDR_INVALID;
             goto LoadModule_fail;
         }
-        if (setup)
-            ret->SetupProc = setup;
-        if (teardown)
-            ret->TearDownProc = teardown;
+        /* Setup and teardown callbacks are optional for a module. */
+        ret->SetupProc = setup;
+        ret->TearDownProc = teardown;
         ret->VersionInfo = vers;
     }
     else {
