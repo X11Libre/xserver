@@ -324,7 +324,6 @@
                                                     <items>
                                                         <menuItem title="Van beeldscherm" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 kleuren" tag="8" id="435"/>
-                                                        <menuItem title="Duizenden" tag="15" id="383"/>
                                                         <menuItem title="Miljoenen" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

@@ -323,7 +323,6 @@
                                                     <items>
                                                         <menuItem title="Vom Monitor" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 Farben" tag="8" id="435"/>
-                                                        <menuItem title="32768 Farben" tag="15" id="383"/>
                                                         <menuItem title="16,7 Millionen Farben" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

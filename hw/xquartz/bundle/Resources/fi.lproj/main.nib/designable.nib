@@ -323,7 +323,6 @@
                                                     <items>
                                                         <menuItem title="Näytöltä" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 väriä" tag="8" id="435"/>
-                                                        <menuItem title="Tuhansia" tag="15" id="383"/>
                                                         <menuItem title="Miljoonia" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

@@ -323,7 +323,6 @@
                                                     <items>
                                                         <menuItem title="Z displeja" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 farieb" tag="8" id="435"/>
-                                                        <menuItem title="Tisíce" tag="15" id="383"/>
                                                         <menuItem title="Milióny" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

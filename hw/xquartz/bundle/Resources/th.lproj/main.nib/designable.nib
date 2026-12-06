@@ -323,7 +323,6 @@
                                                     <items>
                                                         <menuItem title="จากจอแสดงผล" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 สี" tag="8" id="435"/>
-                                                        <menuItem title="พัน" tag="15" id="383"/>
                                                         <menuItem title="ล้าน" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

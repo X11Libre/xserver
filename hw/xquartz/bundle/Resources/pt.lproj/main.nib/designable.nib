@@ -323,7 +323,6 @@
                                                     <items>
                                                         <menuItem title="Da Tela" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 Cores" tag="8" id="435"/>
-                                                        <menuItem title="Milhares" tag="15" id="383"/>
                                                         <menuItem title="Milhões" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

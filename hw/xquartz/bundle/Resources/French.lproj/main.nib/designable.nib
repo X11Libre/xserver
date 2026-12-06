@@ -325,7 +325,6 @@
                                                     <items>
                                                         <menuItem title="du moniteur" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 couleurs" tag="8" id="435"/>
-                                                        <menuItem title="milliers" tag="15" id="383"/>
                                                         <menuItem title="millions" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

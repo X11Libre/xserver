@@ -324,7 +324,6 @@
                                                     <items>
                                                         <menuItem title="як у дисплея" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 кольорів" tag="8" id="435"/>
-                                                        <menuItem title="тисячі" tag="15" id="383"/>
                                                         <menuItem title="мільйони" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

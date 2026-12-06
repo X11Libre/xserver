@@ -324,7 +324,6 @@
                                                     <items>
                                                         <menuItem title="С экрана" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 цветов" tag="8" id="435"/>
-                                                        <menuItem title="Тысячи" tag="15" id="383"/>
                                                         <menuItem title="Миллионы" tag="24" id="381"/>
                                                     </items>
                                                 </menu>
