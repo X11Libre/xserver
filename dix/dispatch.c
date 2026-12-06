@@ -1335,7 +1335,9 @@ ProcListFonts(ClientPtr client)
 int
 ProcListFontsWithInfo(ClientPtr client)
 {
-    REQUEST(xListFontsWithInfoReq);
+    X_REQUEST_HEAD_AT_LEAST(xListFontsWithInfoReq);
+    X_REQUEST_FIELD_CARD16(maxNames);
+    X_REQUEST_FIELD_CARD16(nbytes);
 
     REQUEST_FIXED_SIZE(xListFontsWithInfoReq, stuff->nbytes);
 
