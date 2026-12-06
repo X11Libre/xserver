@@ -57,6 +57,7 @@ jobs:
               run:  .github/scripts/ubuntu/run-xserver-build-and-test.sh
 
             - name: archive build logs
+              if: always()
               uses: actions/upload-artifact@v4
               with:
                   name: build-logs
@@ -302,13 +303,17 @@ jobs:
             - name: build and test
               run:  .github/scripts/ubuntu/run-xserver-build-and-test.sh
 
-            - name: archive build logs
+            - name: archive build logs and debug servers
+              if: always()
               uses: actions/upload-artifact@v4
               with:
                   name: build-logs-debug
+                  if-no-files-found: ignore
                   path: |
                       __BUILD/meson-logs/*
                       __BUILD/test/piglit-results/*
+                      __BUILD/hw/vfb/Xvfb
+                      __BUILD/hw/kdrive/ephyr/Xephyr
 
     xserver-unit-asan:
         # Run the real XTEST request-path regression under ASan. The ordinary
