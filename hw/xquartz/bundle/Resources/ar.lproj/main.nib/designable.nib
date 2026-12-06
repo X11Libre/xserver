@@ -439,7 +439,6 @@
                                                     <items>
                                                         <menuItem title="من شاشة العرض" state="on" tag="-1" id="384"/>
                                                         <menuItem title="٢٥٦ لونًا" tag="8" id="435"/>
-                                                        <menuItem title="آلاف" tag="15" id="383"/>
                                                         <menuItem title="ملايين" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

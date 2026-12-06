@@ -323,7 +323,6 @@
                                                     <items>
                                                         <menuItem title="Od zaslona" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 boja" tag="8" id="435"/>
-                                                        <menuItem title="Tisuće" tag="15" id="383"/>
                                                         <menuItem title="Milijuni" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

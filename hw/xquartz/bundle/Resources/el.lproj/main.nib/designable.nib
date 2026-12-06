@@ -324,7 +324,6 @@
                                                     <items>
                                                         <menuItem title="Από την προβολή" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 χρώματα" tag="8" id="435"/>
-                                                        <menuItem title="Χιλιάδες" tag="15" id="383"/>
                                                         <menuItem title="Εκατομμύρια" tag="24" id="381"/>
                                                     </items>
                                                 </menu>

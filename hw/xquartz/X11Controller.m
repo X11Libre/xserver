@@ -828,7 +828,12 @@ extern char *bundle_id_prefix;
     [self.enable_auth setIntValue:![defaults boolForKey:XQuartzPrefKeyNoAuth]];
     [self.enable_tcp setIntValue:![defaults boolForKey:XQuartzPrefKeyNoTCP]];
 
-    [self.depth selectItemAtIndex:[self.depth indexOfItemWithTag:[defaults integerForKey:XQuartzPrefKeyDepth]]];
+    /* Show From Display if the stored depth is not a valid choice. */
+    NSInteger depthIndex = [self.depth indexOfItemWithTag:[defaults integerForKey:XQuartzPrefKeyDepth]];
+    if (depthIndex == -1) {
+        depthIndex = [self.depth indexOfItemWithTag:-1];
+    }
+    [self.depth selectItemAtIndex:depthIndex];
 
     [self.sync_pasteboard setIntValue:pbproxy_active];
     [self.sync_pasteboard_to_clipboard setIntValue:[defaults boolForKey:XQuartzPrefKeySyncPasteboardToClipboard]];

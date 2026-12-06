@@ -324,7 +324,6 @@
                                                     <items>
                                                         <menuItem title="De la pantalla" state="on" tag="-1" id="384"/>
                                                         <menuItem title="256 colores" tag="8" id="435"/>
-                                                        <menuItem title="Miles" tag="15" id="383"/>
                                                         <menuItem title="Millones" tag="24" id="381"/>
                                                     </items>
                                                 </menu>
