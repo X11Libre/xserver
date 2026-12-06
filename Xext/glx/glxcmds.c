@@ -910,10 +910,8 @@ __glXDisp_GetVisualConfigs(__GLXclientState * cl, GLbyte * pc)
         .numProps = GLX_VIS_CONFIG_TOTAL
     };
 
-    if (client->swapped) {
-        swapl(&reply.numVisuals);
-        swapl(&reply.numProps);
-    }
+    X_REPLY_FIELD_CARD32(numVisuals);
+    X_REPLY_FIELD_CARD32(numProps);
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
