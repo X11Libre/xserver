@@ -617,6 +617,13 @@ x11_front_window_id(void)
 
     darwinSyncKeymap = [defaults boolForKey:XQuartzPrefKeySyncKeymap];
 
+    /* OS X 10.8 removed 15-bit backing stores, so depth 15 cannot work.
+     * Use the registered default (From Display).
+     */
+    if ([defaults integerForKey:XQuartzPrefKeyDepth] == 15) {
+        [defaults removeObjectForKey:XQuartzPrefKeyDepth];
+    }
+
     darwinDesiredDepth = [defaults integerForKey:XQuartzPrefKeyDepth];
 
     noTestExtensions = ![defaults boolForKey:XQuartzPrefKeyTESTExtension];
