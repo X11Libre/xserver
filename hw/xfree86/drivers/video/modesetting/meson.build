@@ -3,6 +3,7 @@ modesetting_srcs = [
     'driver.c',
     'drmmode_bo.c',
     'drmmode_display.c',
+    'dumb_bo.c',
     'pageflip.c',
     'present.c',
     'vblank.c',
