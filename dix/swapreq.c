@@ -128,16 +128,6 @@ SProcConfigureWindow(ClientPtr client)
 }
 
 int _X_COLD
-SProcUngrabButton(ClientPtr client)
-{
-    REQUEST(xUngrabButtonReq);
-    REQUEST_SIZE_MATCH(xUngrabButtonReq);
-    swapl(&stuff->grabWindow);
-    swaps(&stuff->modifiers);
-    return ((*ProcVector[X_UngrabButton]) (client));
-}
-
-int _X_COLD
 SProcChangeActivePointerGrab(ClientPtr client)
 {
     REQUEST(xChangeActivePointerGrabReq);
