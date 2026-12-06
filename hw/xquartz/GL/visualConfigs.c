@@ -42,7 +42,6 @@
 #include <OpenGL/CGLContext.h>
 
 #include <GL/glxproto.h>
-#include <GL/glxint.h>
 #include <GL/glxtokens.h>
 
 #include "Xext/glx/glxscreens.h"
