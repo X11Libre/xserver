@@ -378,7 +378,7 @@ struct _XaveriusPhysicalDevice {
 struct _XaveriusModuleRole {
     char *owner_key;
     XaveriusModuleLease *module_lease;            /* server-owned module lease */
-    ModuleDescPtr module_desc;                    /* loader module descriptor for pinning */
+    ModuleOwnerPtr module_owner;                  /* loader module owner for pinning (Stage 2) */
     uint64_t role_generation;
     uint32_t admission;                /* open / quiescing / closed */
     uint32_t quiesce_state;            /* PENDING / SUCCESS / FAILURE */

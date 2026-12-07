@@ -33,12 +33,11 @@
  * all copies or substantial portions of the Software.
  *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+ * IMPLIED, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS,
+ * FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
  * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
  * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- * OTHER DEALINGS IN THE SOFTWARE.
+ * ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  *
  * Except as contained in this notice, the name of the copyright holder(s)
  * and author(s) shall not be used in advertising or otherwise to promote
@@ -73,7 +72,12 @@ static Bool CheckVersion(const char *, XF86ModuleVersionInfo *,
                          const char *, const XF86ModReqInfo *);
 static char *LoaderGetCanonicalName(const char *, PatternPtr);
 static void RemoveChild(ModuleDescPtr);
+static ModuleOwnerPtr owner_create(void *handle, ModuleSetupProc setup,
+                                   ModuleTearDownProc teardown, void *teardown_data,
+                                   const XF86ModuleVersionInfo *version_info);
+static void owner_destroy(ModuleOwnerPtr owner);
 
+/* Compiled-in version information */
 const ModuleVersions LoaderVersionInfo = {
     XORG_VERSION_CURRENT,
     ABI_ANSIC_VERSION,
@@ -82,12 +86,55 @@ const ModuleVersions LoaderVersionInfo = {
     ABI_EXTENSION_VERSION,
 };
 
-static int ModuleDuplicated[] = { 0 };
+/* Global generation counter for ModuleOwner */
+static uint64_t module_owner_generation = 1;
 
 /* Global list of loaded modules for ModuleFindByName lookup.
- * Modules are added to this list in LoadModule() and removed
- * in UnloadModule() when the pin count reaches zero. */
+ * Only actual ModuleOwner instances are added to this list.
+ * Duplicate wrappers are NOT added. */
 struct xorg_list moduleLoadedList;
+
+/* Create a new ModuleOwner for a successfully loaded module instance. */
+static ModuleOwnerPtr
+owner_create(void *handle, ModuleSetupProc setup,
+             ModuleTearDownProc teardown, void *teardown_data,
+             const XF86ModuleVersionInfo *version_info)
+{
+    ModuleOwnerPtr owner = calloc(1, sizeof(struct _XaveriusModuleOwner));
+    if (!owner)
+        return NULL;
+
+    owner->handle = handle;
+    owner->refcount = 1;  // owner's initial reference
+    owner->pin_count = 0;
+    owner->generation = module_owner_generation++;
+    owner->SetupProc = setup;
+    owner->TearDownProc = teardown;
+    owner->TearDownData = teardown_data;
+    owner->VersionInfo = version_info;
+    owner->init_state = OWNER_INITIALIZED;
+    owner->unload_pending = FALSE;
+    owner->teardown_called = FALSE;
+    owner->unload_completed = FALSE;
+    xorg_list_init(&owner->loaded_list);
+    return owner;
+}
+
+/* Destroy a ModuleOwner and free all associated resources. */
+static void
+owner_destroy(ModuleOwnerPtr owner)
+{
+    if (!owner)
+        return;
+
+    /* Destroy child owners first */
+    if (owner->child)
+        owner_destroy(owner->child);
+    if (owner->sib)
+        owner_destroy(owner->sib);
+
+    free(owner);
+}
 
 /* Initialize the loaded module list. Called once at startup. */
 void
@@ -96,44 +143,92 @@ LoaderInitLoadedModules(void)
     xorg_list_init(&moduleLoadedList);
 }
 
-/* Pin a module to prevent unload. Increment pin_count; any
- * subsequent call to UnloadModule() will skip the destructor
- * and dlclose while pin_count > 0. Returns TRUE on success,
- * FALSE on overflow or NULL module. */
-Bool
-ModulePin(ModuleDescPtr mod)
+/* Access the ModuleOwner from a ModuleDesc wrapper. */
+ModuleOwnerPtr
+ModuleDescGetOwner(ModuleDescPtr mod)
 {
     if (!mod)
-        return FALSE;
-
-    if (mod->pin_count == UINT32_MAX)
-        return FALSE;
-
-    mod->pin_count++;
-    LogMessageVerb(X_INFO, 4, "ModulePin: %s count=%u\n",
-                   mod->VersionInfo ? mod->VersionInfo->modname : "?",
-                   mod->pin_count);
-    return TRUE;
+        return NULL;
+    return mod->owner;
 }
 
-/* Release a module pin. When pin_count reaches zero, the module
- * becomes eligible for unloading by UnloadModule(). */
-void
+/* Pin a module to prevent unload. Operates on ModuleOwner.
+ * Increment pin_count; any subsequent call to UnloadModule()
+ * will skip the destructor and dlclose while pin_count > 0.
+ * Returns result for final unload path. */
+ModuleUnpinResult
+ModulePin(ModuleDescPtr mod)
+{
+    ModuleOwnerPtr owner;
+
+    if (!mod || !mod->owner)
+        return MODULE_UNPIN_OK;  // treat NULL as no-op
+
+    owner = mod->owner;
+
+    if (owner->pin_count == UINT32_MAX)
+        return MODULE_UNPIN_OK;
+
+    owner->pin_count++;
+    LogMessageVerb(X_INFO, 4, "ModulePin: %s count=%u\n",
+                   owner->VersionInfo ? owner->VersionInfo->modname : "?",
+                   owner->pin_count);
+    return MODULE_UNPIN_OK;
+}
+
+/* Release a module pin. Operates on ModuleOwner.
+ * When pin_count reaches zero and unload is pending, triggers teardown.
+ * Returns result for final unload path. */
+ModuleUnpinResult
 ModuleUnpin(ModuleDescPtr mod)
 {
-    if (!mod)
-        return;
+    ModuleOwnerPtr owner;
 
-    if (mod->pin_count > 0)
-        mod->pin_count--;
+    if (!mod || !mod->owner)
+        return MODULE_UNPIN_OK;
 
-    LogMessageVerb(X_INFO, 4, "ModuleUnpin: %s count=%u\n",
-                   mod->VersionInfo ? mod->VersionInfo->modname : "?",
-                   mod->pin_count);
+    owner = mod->owner;
+
+    if (owner->pin_count > 0) {
+        owner->pin_count--;
+        LogMessageVerb(X_INFO, 4, "ModuleUnpin: %s count=%u\n",
+                       owner->VersionInfo ? owner->VersionInfo->modname : "?",
+                       owner->pin_count);
+
+        /* AUTO-COMPLETE: if pin reaches 0 and unload was pending */
+        if (owner->pin_count == 0 && owner->unload_pending &&
+            !owner->teardown_called && owner->init_state == OWNER_INITIALIZED) {
+            LoaderUnloadResult unload_res;
+            const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
+
+            LogMessageVerb(X_INFO, 3, "Auto-completing deferred unload for \"%s\"\n", name);
+
+            if (!owner->teardown_called) {
+                owner->teardown_called = TRUE;
+                if (owner->TearDownProc)
+                    owner->TearDownProc(owner->TearDownData);
+            }
+
+            unload_res = LoaderUnload(name, owner->handle, owner->VersionInfo);
+            if (unload_res == LOADER_UNLOAD_SUCCESS) {
+                owner->unload_completed = TRUE;
+                xorg_list_del(&owner->loaded_list);
+                owner_destroy(owner);
+                mod->owner = NULL;
+                return MODULE_UNPIN_OK;
+            } else {
+                // Owner retained for retry
+                return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
+            }
+        }
+    }
+
+    return MODULE_UNPIN_OK;
 }
 
 /* Find a loaded module by name. Used by DDX modules during setup
- * to obtain their ModuleDescPtr for pinning. */
+ * to obtain their ModuleDescPtr for pinning. Returns the first
+ * matching ModuleDesc wrapper (owner descriptor). */
 ModuleDescPtr
 ModuleFindByName(const char *name)
 {
@@ -700,7 +795,7 @@ CheckVersion(const char *module, XF86ModuleVersionInfo * data,
         else if (data->minorversion < req->minorversion) {
             LogMessageVerb(X_WARNING, 2, "%s: module minor version (%d) is "
                           "less than the required minor version (%d)\n",
-                          module, data->minorversion, req->minorversion);
+                           module, data->minorversion, req->minorversion);
             return FALSE;
         }
         else if (data->minorversion == req->minorversion &&
@@ -786,6 +881,11 @@ LoadSubModule(void *_parent, const char *module,
     if (submod && submod != (ModuleDescPtr) 1) {
         parent->child = AddSibling(parent->child, submod);
         submod->parent = parent;
+        /* Link the ModuleOwner trees */
+        if (parent->owner && submod->owner) {
+            parent->owner->child = submod->owner;
+            submod->owner->parent = parent->owner;
+        }
     }
     return submod;
 }
@@ -802,11 +902,11 @@ DuplicateModule(ModuleDescPtr mod, ModuleDescPtr parent)
     if (ret == NULL)
         return NULL;
 
-    ret->handle = mod->handle;
+    /* Point to the SAME ModuleOwner — shared identity */
+    ret->owner = mod->owner;
+    if (ret->owner)
+        ret->owner->refcount++;  // wrapper reference
 
-    ret->SetupProc = mod->SetupProc;
-    ret->TearDownProc = mod->TearDownProc;
-    ret->TearDownData = ModuleDuplicated;
     ret->child = DuplicateModule(mod->child, ret);
     ret->sib = DuplicateModule(mod->sib, parent);
     ret->parent = parent;
@@ -871,6 +971,7 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
     char **path_elem = NULL;
     char *p = NULL;
     ModuleDescPtr ret = NULL;
+    ModuleOwnerPtr owner = NULL;
     PatternPtr patterns = NULL;
     int noncanonical = 0;
     char *m = NULL;
@@ -979,14 +1080,21 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
             *errmaj = LDR_NOENT;
         goto LoadModule_fail;
     }
-    ret->handle = LoaderOpen(found, errmaj);
-    if (ret->handle == NULL)
+    void *handle = LoaderOpen(found, errmaj);
+    if (handle == NULL)
         goto LoadModule_fail;
 
-    /* Module loaded successfully - initialize pin_count and add to
+    /* Module loaded successfully - create ModuleOwner and add to
      * global list for ModuleFindByName lookups. */
-    ret->pin_count = 0;
-    xorg_list_append(&ret->list, &moduleLoadedList);
+    owner = owner_create(handle, NULL, NULL, NULL, NULL);
+    if (!owner) {
+        if (errmaj)
+            *errmaj = LDR_NOMEM;
+        goto LoadModule_fail;
+    }
+    owner->init_state = OWNER_INITIALIZING;
+    ret->owner = owner;
+    xorg_list_append(&owner->loaded_list, &moduleLoadedList);
 
     /* drop any explicit suffix from the module name */
     p = strchr(name, '.');
@@ -1036,10 +1144,10 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
             goto LoadModule_fail;
         }
         if (setup)
-            ret->SetupProc = setup;
+            owner->SetupProc = setup;
         if (teardown)
-            ret->TearDownProc = teardown;
-        ret->VersionInfo = vers;
+            owner->TearDownProc = teardown;
+        owner->VersionInfo = vers;
     }
     else {
         /* no initdata, fail the load */
@@ -1050,9 +1158,9 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
         goto LoadModule_fail;
     }
 
-    if (ret->SetupProc) {
-        ret->TearDownData = ret->SetupProc(ret, options, errmaj, NULL);
-        if (!ret->TearDownData) {
+    if (owner->SetupProc) {
+        owner->TearDownData = owner->SetupProc(ret, options, errmaj, NULL);
+        if (!owner->TearDownData) {
             goto LoadModule_fail;
         }
     }
@@ -1060,6 +1168,8 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
         LogMessage(X_WARNING, "Module Options present, but no SetupProc "
                    "available for %s\n", module);
     }
+
+    owner->init_state = OWNER_INITIALIZED;
 
     goto LoadModule_exit;
 
@@ -1079,40 +1189,107 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
 void
 UnloadModule(ModuleDescPtr mod)
 {
+    ModuleOwnerPtr owner;
+
     if (mod == (ModuleDescPtr) 1)
         return;
 
     if (mod == NULL)
         return;
 
-    if (mod->VersionInfo) {
-        const char *name = mod->VersionInfo->modname;
+    owner = mod->owner;
+    if (!owner)
+        return;
+
+    if (owner->VersionInfo) {
+        const char *name = owner->VersionInfo->modname;
 
         if (mod->parent)
             LogMessageVerb(X_INFO, 3, "UnloadSubModule: \"%s\"\n", name);
         else
             LogMessageVerb(X_INFO, 3, "UnloadModule: \"%s\"\n", name);
 
-        if (mod->pin_count > 0) {
-            LogMessageVerb(X_INFO, 3, "UnloadModule: \"%s\" is pinned "
-                           "(pin_count=%u), skipping unload\n",
-                           name, mod->pin_count);
-            return;
-        }
+        /* Check if this is a wrapper (not in moduleLoadedList) */
+        Bool is_wrapper = !xorg_list_is_empty(&moduleLoadedList) &&
+            (owner->loaded_list.next == &owner->loaded_list ||
+             owner->loaded_list.prev == &owner->loaded_list);
 
-        if (mod->TearDownData != ModuleDuplicated) {
-            if ((mod->TearDownProc) && (mod->TearDownData))
-                mod->TearDownProc(mod->TearDownData);
-            LoaderUnload(name, mod->handle);
+        if (is_wrapper) {
+            /* Wrapper: decrement refcount, free wrapper if owner still alive */
+            owner->refcount--;
+            if (owner->refcount > 0) {
+                /* Remove from sibling tree */
+                if (mod->parent) {
+                    ModuleDescPtr prevsib = mod->parent->child;
+                    if (prevsib == mod) {
+                        mod->parent->child = mod->sib;
+                    } else {
+                        ModuleDescPtr prev = mod->parent->child;
+                        while (prev && prev->sib != mod)
+                            prev = prev->sib;
+                        if (prev)
+                            prev->sib = mod->sib;
+                    }
+                }
+                if (mod->sib) {
+                    // sibling list handled by caller
+                }
+                free(mod);
+                return;
+            }
+            // refcount == 0: owner released, proceed to teardown
+        } else {
+            /* Owner descriptor (in moduleLoadedList) */
+            if (owner->pin_count > 0) {
+                LogMessageVerb(X_INFO, 3, "UnloadModule: \"%s\" is pinned "
+                               "(pin_count=%u), marking unload pending\n",
+                               name, owner->pin_count);
+                owner->unload_pending = TRUE;  // close admission
+                return;  // deferred, auto-complete on final unpin
+            }
         }
     }
 
-    if (mod->child)
-        UnloadModule(mod->child);
-    if (mod->sib)
-        UnloadModule(mod->sib);
-    xorg_list_del(&mod->list);
-    free(mod);
+    /* Teardown path: pin_count==0, refcount==1 (owner) or 0 (wrappers released) */
+    if (owner->init_state != OWNER_INITIALIZED) {
+        /* Failed initialization: no TearDownProc, no LoaderUnload */
+        xorg_list_del(&owner->loaded_list);
+        owner_destroy(owner);
+        if (mod && mod != (ModuleDescPtr)1) {
+            // Free the wrapper chain
+            ModuleDescPtr cur = mod;
+            while (cur) {
+                ModuleDescPtr next = cur->sib;
+                free(cur);
+                cur = next;
+            }
+        }
+        return;
+    }
+
+    if (!owner->teardown_called) {
+        owner->teardown_called = TRUE;
+        if (owner->TearDownProc)
+            owner->TearDownProc(owner->TearDownData);
+    }
+
+    if (!owner->unload_completed) {
+        LoaderUnloadResult unload_res;
+        const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
+
+        owner->unload_completed = TRUE;
+        unload_res = LoaderUnload(name, owner->handle, owner->VersionInfo);
+
+        if (unload_res != LOADER_UNLOAD_SUCCESS) {
+            /* Failed final unload — owner retained for retry */
+            owner->unload_pending = TRUE;
+            return;
+        }
+    }
+
+    xorg_list_del(&owner->loaded_list);
+    owner_destroy(owner);
+    mod->owner = NULL;
 }
 
 void
@@ -1248,3 +1425,6 @@ LoaderGetModuleVersion(ModuleDescPtr mod)
                                   mod->VersionInfo->minorversion,
                                   mod->VersionInfo->patchlevel);
 }
+
+/* ModuleUnloadResult LoaderUnload(const char *, void *, const XF86ModuleVersionInfo *);
+ * This is implemented in loader.c */

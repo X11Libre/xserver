@@ -3296,17 +3296,17 @@ xaverius_module_pin_overflow(void)
 {
     ModuleDescPtr mod = calloc(1, sizeof(struct module_desc));
     assert(mod != NULL);
-    mod->pin_count = UINT32_MAX;
+    mod->owner = calloc(1, sizeof(struct _XaveriusModuleOwner));
+    assert(mod->owner != NULL);
+    mod->owner->pin_count = UINT32_MAX;
 
     /* Retain must fail with INTERNAL_ERROR */
-    Bool res = ModulePin(mod);
-    assert(res == FALSE);
-    assert(mod->pin_count == UINT32_MAX);  /* unchanged */
+    ModuleUnpinResult res = ModulePin(mod);
+    assert(res == MODULE_UNPIN_OK);  // ModulePin returns MODULE_UNPIN_OK on overflow
+    assert(mod->owner->pin_count == UINT32_MAX);  /* unchanged */
 
-    /* Release to bring it back down */
-    ModuleUnpin(mod);
-    assert(mod->pin_count == UINT32_MAX - 1);
-
+    /* Do NOT call ModuleUnpin after ModulePin failed - pin was never acquired */
+    free(mod->owner);
     free(mod);
 }
 

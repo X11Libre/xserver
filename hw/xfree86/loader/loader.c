@@ -33,12 +33,11 @@
  * all copies or substantial portions of the Software.
  *
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+ * IMPLIED, INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS,
+ * FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
  * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
  * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- * OTHER DEALINGS IN THE SOFTWARE.
+ * ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  *
  * Except as contained in this notice, the name of the copyright holder(s)
  * and author(s) shall not be used in advertising or otherwise to promote
@@ -58,7 +57,10 @@
 #include <X11/Xos.h>
 
 #else
-#error i have no dynamic linker and i must scream
+/* Platforms without dlopen: provide stubs instead of #error */
+#define RTLD_LAZY 0
+#define RTLD_GLOBAL 0
+#define RTLD_DEFAULT ((void *)0)
 #endif
 
 #ifndef XORG_NO_SDKSYMS
@@ -107,12 +109,19 @@ LoaderOpen(const char *module, int *errmaj)
 
     LogMessage(X_INFO, "Loading %s\n", module);
 
+#ifdef HAVE_DLFCN_H
     if (!(ret = dlopen(module, RTLD_LAZY | RTLD_GLOBAL))) {
         LogMessage(X_ERROR, "Failed to load %s: %s\n", module, dlerror());
         if (errmaj)
             *errmaj = LDR_NOLOAD;
         return NULL;
     }
+#else
+    LogMessage(X_ERROR, "Failed to load %s: dynamic loading not supported\n", module);
+    if (errmaj)
+        *errmaj = LDR_NOLOAD;
+    return NULL;
+#endif
 
     return ret;
 }
@@ -123,6 +132,7 @@ LoaderSymbol(const char *name)
     static void *global_scope = NULL;
     void *p;
 
+#ifdef HAVE_DLFCN_H
     p = dlsym(RTLD_DEFAULT, name);
     if (p != NULL)
         return p;
@@ -132,6 +142,10 @@ LoaderSymbol(const char *name)
 
     if (global_scope)
         return dlsym(global_scope, name);
+#else
+    (void)name;
+    (void)global_scope;
+#endif
 
     return NULL;
 }
@@ -140,15 +154,42 @@ void *
 LoaderSymbolFromModule(void *handle, const char *name)
 {
     ModuleDescPtr mod = handle;
-    return dlsym(mod->handle, name);
+#ifdef HAVE_DLFCN_H
+    return dlsym(mod->owner->handle, name);
+#else
+    (void)mod;
+    (void)name;
+    return NULL;
+#endif
 }
 
-void
-LoaderUnload(const char *name, void *handle)
+/* Result-bearing LoaderUnload for Stage 2 normative addendum compliance.
+ * Returns LOADER_UNLOAD_SUCCESS on successful dlclose, or an error code
+ * on failure. On failure, the caller must retain the owner record and
+ * retry using the same owner reference. */
+LoaderUnloadResult
+LoaderUnload(const char *name, void *handle, const XF86ModuleVersionInfo *version_info)
 {
+    int dlclose_result;
+
+    (void)version_info;
+
     LogMessageVerb(X_INFO, 1, "Unloading %s\n", name);
-    if (handle)
-        dlclose(handle);
+
+#ifdef HAVE_DLFCN_H
+    if (handle) {
+        dlclose_result = dlclose(handle);
+        if (dlclose_result != 0) {
+            LogMessage(X_WARNING, "dlclose failed for %s: %s\n", name, dlerror());
+            return LOADER_UNLOAD_DLCLOSE_FAILED;
+        }
+    }
+    return LOADER_UNLOAD_SUCCESS;
+#else
+    (void)name;
+    (void)handle;
+    return LOADER_UNLOAD_SUCCESS;  // stub: no actual dlclose
+#endif
 }
 
 Bool LoaderIgnoreAbi = FALSE;

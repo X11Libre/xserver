@@ -20,6 +20,7 @@ main(int argc, char **argv)
 #ifdef XAVERIUS_TESTS
     run_test(xaverius_registry_test);
     run_test(xaverius_qv_protocol_test);
+    run_test(xaverius_loader_test);
 #endif
     run_test(signal_logging_test);
     run_test(touch_test);

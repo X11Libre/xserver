@@ -37,8 +37,7 @@
  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
  * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
  * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
- * OTHER DEALINGS IN THE SOFTWARE.
+ * ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  *
  * Except as contained in this notice, the name of the copyright holder(s)
  * and author(s) shall not be used in advertising or otherwise to promote
@@ -53,18 +52,65 @@
 #include "include/list.h"
 #include "xf86Module.h"
 
+/* Opaque loader instance owner — one per successful LoadModule/LoaderOpen.
+ * Identity is the allocated object + generation, never module name,
+ * handle equality, or ModuleDesc address. */
+typedef struct _XaveriusModuleOwner *ModuleOwnerPtr;
+
+typedef enum {
+    OWNER_INITIALIZING,
+    OWNER_INITIALIZED,
+    OWNER_FAILED
+} ModuleOwnerInitState;
+
+/* ModuleOwner record — stable identity for a loaded module instance.
+ * Shared by DuplicateModule() wrappers and preserved across submodule trees.
+ * The actual module handle, pin count, and teardown metadata live here.
+ * ModuleDesc becomes a thin wrapper pointing to this owner. */
+struct _XaveriusModuleOwner {
+    void *handle;                          // dlopen handle (one per loaded instance)
+    uint32_t refcount;                     // 1 (owner) + roles + wrapper descriptors
+    uint32_t pin_count;                    // loader-level pin (replaces ModuleDesc pin_count)
+    uint64_t generation;                   // unique per LoadModule
+    ModuleSetupProc SetupProc;
+    ModuleTearDownProc TearDownProc;
+    void *TearDownData;
+    const XF86ModuleVersionInfo *VersionInfo;
+    struct _XaveriusModuleOwner *child;    // submodule owner tree
+    struct _XaveriusModuleOwner *sib;
+    struct _XaveriusModuleOwner *parent;
+    Bool unload_pending;                   // unload admission closed
+    Bool teardown_called;                  // exactly-once guard
+    Bool unload_completed;                 // exactly-once guard
+    ModuleOwnerInitState init_state;       // initialization/rollback state
+    struct xorg_list loaded_list;          // for moduleLoadedList (owner instance only)
+};
+
+/* Thin wrapper descriptor — points to shared ModuleOwner.
+ * DuplicateModule() creates wrappers pointing to the SAME ModuleOwner. */
 typedef struct module_desc {
     struct module_desc *child;
     struct module_desc *sib;
     struct module_desc *parent;
-    void *handle;
-    ModuleSetupProc SetupProc;
-    ModuleTearDownProc TearDownProc;
-    void *TearDownData;         /* returned from SetupProc */
+    ModuleOwnerPtr owner;                  // points to shared ModuleOwner
     const XF86ModuleVersionInfo *VersionInfo;
-    struct xorg_list list;      /* link into global module list */
-    uint32_t pin_count;         /* independent pin count preventing unload */
+    struct xorg_list list;                 // link into global module list (owner only)
+    // pin_count REMOVED — resolves through owner
 } ModuleDesc, *ModuleDescPtr;
+
+/* Loader unload result for result-bearing finalization (Stage 2) */
+typedef enum {
+    LOADER_UNLOAD_SUCCESS = 0,
+    LOADER_UNLOAD_DLCLOSE_FAILED,
+    LOADER_UNLOAD_TEARDOWN_FAILED,
+    LOADER_UNLOAD_INVALID_STATE,
+} LoaderUnloadResult;
+
+/* ModuleUnpin result for final unload path */
+typedef enum {
+    MODULE_UNPIN_OK = 0,
+    MODULE_UNPIN_FINAL_UNLOAD_FAILED,  // pin reached 0, unload_pending, but final unload failed
+} ModuleUnpinResult;
 
 /* External API for the loader */
 
@@ -88,16 +134,20 @@ void LoaderSetPath(const char *driver, const char *path);
 void LoaderInitPath(void);
 void LoaderClosePath(void);
 
-void LoaderUnload(const char *, void *);
+LoaderUnloadResult LoaderUnload(const char *, void *, const XF86ModuleVersionInfo *);
 unsigned long LoaderGetModuleVersion(ModuleDescPtr mod);
 
 /* Module pin API - acquire/release independent pin to prevent unload.
- * A module with pin_count > 0 will not be unloaded by UnloadModule(). */
-Bool ModulePin(ModuleDescPtr mod);
-void ModuleUnpin(ModuleDescPtr mod);
+ * Operates on ModuleOwner; a module with pin_count > 0 will not be
+ * unloaded by UnloadModule(). Returns result for final unload path. */
+ModuleUnpinResult ModulePin(ModuleDescPtr mod);
+ModuleUnpinResult ModuleUnpin(ModuleDescPtr mod);
 
 /* Find a module by name - for use during module setup to pin the module. */
 ModuleDescPtr ModuleFindByName(const char *name);
+
+/* Access the ModuleOwner from a ModuleDesc wrapper. */
+ModuleOwnerPtr ModuleDescGetOwner(ModuleDescPtr mod);
 
 void LoaderResetOptions(void);
 

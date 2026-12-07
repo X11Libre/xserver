@@ -781,17 +781,32 @@ xorg_c_args_xaverius += '-DHAVE_XORG_CONFIG_H'
 xorg_c_args_xaverius += '-DXORG_NO_SDKSYMS'
 xorg_c_args_xaverius += ('-DXORG_MODULE_ABI_TAG="'+module_abi_tag+'"')
 
+# Check for dlopen support
+has_dlfcn = cc.has_header('dlfcn.h')
+has_dl = dl_dep.found()
+
 srcs_xorg_loader = [
     'hw/xfree86/loader/loader.c',
     'hw/xfree86/loader/loadmod.c',
 ]
 
-xorg_loader = static_library('xorg_loader',
-    srcs_xorg_loader,
-    include_directories: [inc_xaverius],
-    dependencies: [common_dep, dl_dep],
-    c_args: xorg_c_args_xaverius,
-)
+# Conditional xorg_loader build for platforms with/without dlopen support
+if has_dlfcn and has_dl and build_xorg
+    xorg_loader = static_library('xorg_loader',
+        srcs_xorg_loader,
+        include_directories: [inc_xaverius],
+        dependencies: [common_dep, dl_dep],
+        c_args: xorg_c_args_xaverius,
+    )
+else
+    # MinGW/Cygwin without dlopen support: use stub implementation
+    xorg_loader = static_library('xorg_loader',
+        'hw/xfree86/loader/loader_stub.c',
+        include_directories: [inc_xaverius],
+        dependencies: [common_dep],
+        c_args: xorg_c_args_xaverius + ['-DXORG_LOADER_STUB'],
+    )
+endif
 
 # Include must come first, as it sets up dix-config.h
 subdir('include')

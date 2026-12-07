@@ -678,7 +678,7 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
     role->release_module_role = desc->release_module_role;
     role->quiesce_module_role = desc->quiesce_module_role;
     role->module_lease = desc->module_lease;
-    role->module_desc = module;
+    role->module_owner = module ? module->owner : NULL;
 
     xorg_list_init(&role->list);
     xorg_list_append(&role->list, &xaverius_module_roles);
@@ -706,7 +706,8 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
      * this role exists. The pin is released in XaveriusModuleRoleFinalize()
      * or XaveriusRegistryFinalizeModuleRoleShutdown(). */
     if (module != NULL) {
-        if (!ModulePin(module)) {
+        ModuleUnpinResult pin_res = ModulePin(module);
+        if (pin_res != MODULE_UNPIN_OK) {
             /* Pin failed (e.g., overflow). Roll back role registration. */
             xorg_list_del(&role->list);
             if (xaverius_module_role_count > 0)
@@ -1024,8 +1025,8 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
         r->release_module_role(r);
 
     /* Release loader pin if this role was pinning a module. */
-    if (r->module_desc != NULL)
-        ModuleUnpin(r->module_desc);
+    if (r->module_owner != NULL)
+        ModuleUnpin((ModuleDescPtr) r->module_owner);
 
     if (!xorg_list_is_empty(&r->list)) {
         xorg_list_del(&r->list);
@@ -1123,8 +1124,8 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     }
 
     /* Release loader pin if this role was pinning a module. */
-    if (r->module_desc != NULL)
-        ModuleUnpin(r->module_desc);
+    if (r->module_owner != NULL)
+        ModuleUnpin((ModuleDescPtr) r->module_owner);
 
     /* Lease released successfully — safe to free role storage. */
     if (!xorg_list_is_empty(&r->list)) {

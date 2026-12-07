@@ -232,7 +232,7 @@ if build_xorg
      'ddc-tests.c',
     ]
     unit_c_args = ['-DXORG_TESTS']
-    unit_includes = [inc, include_directories('../Xext/xaverius')]
+    unit_includes = [inc, include_directories('../Xext/xaverius'), include_directories('../hw/xfree86/loader')]
     if build_xorg
         unit_includes += [xorg_inc]
     endif
@@ -245,6 +245,7 @@ if build_xorg
     if get_option('xaverius')
         unit_sources += ['xaverius-registry.c']
         unit_sources += ['xaverius-qv-protocol.c']
+        unit_sources += ['xaverius-loader.c']
         unit_c_args += ['-DXAVERIUS_TESTS']
     endif
 
