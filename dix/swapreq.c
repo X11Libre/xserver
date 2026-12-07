@@ -188,17 +188,6 @@ SProcSetFontPath(ClientPtr client)
     return ((*ProcVector[X_SetFontPath]) (client));
 }
 
-int _X_COLD
-SProcChangeGC(ClientPtr client)
-{
-    REQUEST(xChangeGCReq);
-    REQUEST_AT_LEAST_SIZE(xChangeGCReq);
-    swapl(&stuff->gc);
-    swapl(&stuff->mask);
-    SwapRestL(stuff);
-    return ((*ProcVector[X_ChangeGC]) (client));
-}
-
 /* cannot use SProcPoly for this one, because xFillPolyReq
    is longer than xPolyPointReq, and we don't want to swap
    the difference as shorts! */
