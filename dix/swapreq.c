@@ -321,17 +321,6 @@ SProcCreateCursor(ClientPtr client)
 }
 
 int _X_COLD
-SProcQueryBestSize(ClientPtr client)
-{
-    REQUEST(xQueryBestSizeReq);
-    REQUEST_SIZE_MATCH(xQueryBestSizeReq);
-    swapl(&stuff->drawable);
-    swaps(&stuff->width);
-    swaps(&stuff->height);
-    return ((*ProcVector[X_QueryBestSize]) (client));
-}
-
-int _X_COLD
 SProcChangeKeyboardControl(ClientPtr client)
 {
     REQUEST(xChangeKeyboardControlReq);

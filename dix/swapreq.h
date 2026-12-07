@@ -42,7 +42,6 @@ int SProcFillPoly(ClientPtr client);
 int SProcListFonts(ClientPtr client);
 int SProcListFontsWithInfo(ClientPtr client);
 int SProcPutImage(ClientPtr client);
-int SProcQueryBestSize(ClientPtr client);
 int SProcReparentWindow(ClientPtr client);
 int SProcSetClipRectangles(ClientPtr client);
 int SProcSetFontPath(ClientPtr client);
