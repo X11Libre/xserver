@@ -152,10 +152,9 @@ ModuleDescGetOwner(ModuleDescPtr mod)
     return mod->owner;
 }
 
-/* Pin a module to prevent unload. Operates on ModuleOwner.
- * Increment pin_count; any subsequent call to UnloadModule()
- * will skip the destructor and dlclose while pin_count > 0.
- * Returns result for final unload path. */
+/* Pin a module to prevent unload. Operates on ModuleDesc; resolves through
+ * ModuleDesc->owner->pin_count. Returns MODULE_UNPIN_OK on success,
+ * MODULE_UNPIN_FINAL_UNLOAD_FAILED on pin overflow (counter unchanged). */
 ModuleUnpinResult
 ModulePin(ModuleDescPtr mod)
 {
@@ -167,7 +166,7 @@ ModulePin(ModuleDescPtr mod)
     owner = mod->owner;
 
     if (owner->pin_count == UINT32_MAX)
-        return MODULE_UNPIN_OK;
+        return MODULE_UNPIN_FINAL_UNLOAD_FAILED;  // overflow: counter unchanged
 
     owner->pin_count++;
     LogMessageVerb(X_INFO, 4, "ModulePin: %s count=%u\n",
@@ -176,7 +175,25 @@ ModulePin(ModuleDescPtr mod)
     return MODULE_UNPIN_OK;
 }
 
-/* Release a module pin. Operates on ModuleOwner.
+/* Pin an owner directly without a ModuleDesc wrapper.
+ * Owner-native API for ModuleRole finalizers. */
+ModuleUnpinResult
+ModuleOwnerPin(ModuleOwnerPtr owner)
+{
+    if (!owner)
+        return MODULE_UNPIN_OK;
+
+    if (owner->pin_count == UINT32_MAX)
+        return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
+
+    owner->pin_count++;
+    LogMessageVerb(X_INFO, 4, "ModuleOwnerPin: %s count=%u\n",
+                   owner->VersionInfo ? owner->VersionInfo->modname : "?",
+                   owner->pin_count);
+    return MODULE_UNPIN_OK;
+}
+
+/* Release a module pin. Operates on ModuleOwner via ModuleDesc->owner.
  * When pin_count reaches zero and unload is pending, triggers teardown.
  * Returns result for final unload path. */
 ModuleUnpinResult
@@ -217,7 +234,53 @@ ModuleUnpin(ModuleDescPtr mod)
                 mod->owner = NULL;
                 return MODULE_UNPIN_OK;
             } else {
-                // Owner retained for retry
+                // Owner retained for retry — unload_failed stays TRUE
+                owner->unload_failed = TRUE;
+                return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
+            }
+        }
+    }
+
+    return MODULE_UNPIN_OK;
+}
+
+/* Release an owner pin directly without a ModuleDesc wrapper.
+ * Owner-native API for ModuleRole finalizers. Does NOT clear the wrapper's
+ * owner pointer (caller is responsible for descriptor lifetime). */
+ModuleUnpinResult
+ModuleOwnerUnpin(ModuleOwnerPtr owner)
+{
+    if (!owner)
+        return MODULE_UNPIN_OK;
+
+    if (owner->pin_count > 0) {
+        owner->pin_count--;
+        LogMessageVerb(X_INFO, 4, "ModuleOwnerUnpin: %s count=%u\n",
+                       owner->VersionInfo ? owner->VersionInfo->modname : "?",
+                       owner->pin_count);
+
+        if (owner->pin_count == 0 && owner->unload_pending &&
+            !owner->teardown_called && owner->init_state == OWNER_INITIALIZED) {
+            LoaderUnloadResult unload_res;
+            const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
+
+            LogMessageVerb(X_INFO, 3, "Auto-completing deferred unload for \"%s\"\n", name);
+
+            if (!owner->teardown_called) {
+                owner->teardown_called = TRUE;
+                if (owner->TearDownProc)
+                    owner->TearDownProc(owner->TearDownData);
+            }
+
+            unload_res = LoaderUnload(name, owner->handle, owner->VersionInfo);
+            if (unload_res == LOADER_UNLOAD_SUCCESS) {
+                owner->unload_completed = TRUE;
+                xorg_list_del(&owner->loaded_list);
+                owner_destroy(owner);
+                return MODULE_UNPIN_OK;
+            } else {
+                // Owner retained for retry — unload_failed stays TRUE
+                owner->unload_failed = TRUE;
                 return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
             }
         }
@@ -232,15 +295,15 @@ ModuleUnpin(ModuleDescPtr mod)
 ModuleDescPtr
 ModuleFindByName(const char *name)
 {
-    ModuleDescPtr mod;
+    ModuleOwnerPtr owner;
 
     if (!name)
         return NULL;
 
-    xorg_list_for_each_entry(mod, &moduleLoadedList, list) {
-        if (mod->VersionInfo &&
-            strcmp(mod->VersionInfo->modname, name) == 0)
-            return mod;
+    xorg_list_for_each_entry(owner, &moduleLoadedList, loaded_list) {
+        if (owner->primary_desc && owner->primary_desc->VersionInfo &&
+            strcmp(owner->primary_desc->VersionInfo->modname, name) == 0)
+            return owner->primary_desc;
     }
 
     return NULL;
@@ -881,10 +944,12 @@ LoadSubModule(void *_parent, const char *module,
     if (submod && submod != (ModuleDescPtr) 1) {
         parent->child = AddSibling(parent->child, submod);
         submod->parent = parent;
-        /* Link the ModuleOwner trees */
+        /* Link the ModuleOwner trees: submod->owner is a sibling of
+         * parent->owner->child, not an overwrite. */
         if (parent->owner && submod->owner) {
-            parent->owner->child = submod->owner;
             submod->owner->parent = parent->owner;
+            submod->owner->sib = parent->owner->child;
+            parent->owner->child = submod->owner;
         }
     }
     return submod;
@@ -906,6 +971,7 @@ DuplicateModule(ModuleDescPtr mod, ModuleDescPtr parent)
     ret->owner = mod->owner;
     if (ret->owner)
         ret->owner->refcount++;  // wrapper reference
+    ret->is_wrapper = TRUE;
 
     ret->child = DuplicateModule(mod->child, ret);
     ret->sib = DuplicateModule(mod->sib, parent);
@@ -1094,6 +1160,8 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
     }
     owner->init_state = OWNER_INITIALIZING;
     ret->owner = owner;
+    owner->primary_desc = ret;
+    ret->is_wrapper = FALSE;
     xorg_list_append(&owner->loaded_list, &moduleLoadedList);
 
     /* drop any explicit suffix from the module name */
@@ -1148,6 +1216,7 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
         if (teardown)
             owner->TearDownProc = teardown;
         owner->VersionInfo = vers;
+        ret->VersionInfo = vers;  // mirror to descriptor-facing API
     }
     else {
         /* no initdata, fail the load */
@@ -1209,12 +1278,8 @@ UnloadModule(ModuleDescPtr mod)
         else
             LogMessageVerb(X_INFO, 3, "UnloadModule: \"%s\"\n", name);
 
-        /* Check if this is a wrapper (not in moduleLoadedList) */
-        Bool is_wrapper = !xorg_list_is_empty(&moduleLoadedList) &&
-            (owner->loaded_list.next == &owner->loaded_list ||
-             owner->loaded_list.prev == &owner->loaded_list);
-
-        if (is_wrapper) {
+        /* Wrapper descriptors are explicitly marked; they never tear down */
+        if (mod->is_wrapper) {
             /* Wrapper: decrement refcount, free wrapper if owner still alive */
             owner->refcount--;
             if (owner->refcount > 0) {
@@ -1231,13 +1296,10 @@ UnloadModule(ModuleDescPtr mod)
                             prev->sib = mod->sib;
                     }
                 }
-                if (mod->sib) {
-                    // sibling list handled by caller
-                }
                 free(mod);
                 return;
             }
-            // refcount == 0: owner released, proceed to teardown
+            // refcount == 0: all wrappers released, proceed to teardown
         } else {
             /* Owner descriptor (in moduleLoadedList) */
             if (owner->pin_count > 0) {
@@ -1273,16 +1335,20 @@ UnloadModule(ModuleDescPtr mod)
             owner->TearDownProc(owner->TearDownData);
     }
 
-    if (!owner->unload_completed) {
+    if (!owner->unload_completed && !owner->unload_failed) {
         LoaderUnloadResult unload_res;
         const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
 
-        owner->unload_completed = TRUE;
         unload_res = LoaderUnload(name, owner->handle, owner->VersionInfo);
 
-        if (unload_res != LOADER_UNLOAD_SUCCESS) {
-            /* Failed final unload — owner retained for retry */
-            owner->unload_pending = TRUE;
+        if (unload_res == LOADER_UNLOAD_SUCCESS) {
+            owner->unload_completed = TRUE;
+        } else {
+            /* Failed final unload — owner retained for retry.
+             * unload_completed stays FALSE, unload_failed stays TRUE
+             * so retry can attempt LoaderUnload again without
+             * repeating TearDownProc. */
+            owner->unload_failed = TRUE;
             return;
         }
     }

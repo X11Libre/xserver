@@ -3300,9 +3300,9 @@ xaverius_module_pin_overflow(void)
     assert(mod->owner != NULL);
     mod->owner->pin_count = UINT32_MAX;
 
-    /* Retain must fail with INTERNAL_ERROR */
+    /* Retain must fail with INTERNAL_ERROR (distinct failure code) */
     ModuleUnpinResult res = ModulePin(mod);
-    assert(res == MODULE_UNPIN_OK);  // ModulePin returns MODULE_UNPIN_OK on overflow
+    assert(res == MODULE_UNPIN_FINAL_UNLOAD_FAILED);  // distinct failure code on overflow
     assert(mod->owner->pin_count == UINT32_MAX);  /* unchanged */
 
     /* Do NOT call ModuleUnpin after ModulePin failed - pin was never acquired */

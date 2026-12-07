@@ -76,12 +76,14 @@ struct _XaveriusModuleOwner {
     ModuleTearDownProc TearDownProc;
     void *TearDownData;
     const XF86ModuleVersionInfo *VersionInfo;
+    struct module_desc *primary_desc;      // primary ModuleDesc wrapper (returned by ModuleFindByName)
     struct _XaveriusModuleOwner *child;    // submodule owner tree
     struct _XaveriusModuleOwner *sib;
     struct _XaveriusModuleOwner *parent;
     Bool unload_pending;                   // unload admission closed
     Bool teardown_called;                  // exactly-once guard
-    Bool unload_completed;                 // exactly-once guard
+    Bool unload_completed;                 // teardown+unload succeeded
+    Bool unload_failed;                    // final unload failed, retry possible
     ModuleOwnerInitState init_state;       // initialization/rollback state
     struct xorg_list loaded_list;          // for moduleLoadedList (owner instance only)
 };
@@ -94,7 +96,8 @@ typedef struct module_desc {
     struct module_desc *parent;
     ModuleOwnerPtr owner;                  // points to shared ModuleOwner
     const XF86ModuleVersionInfo *VersionInfo;
-    struct xorg_list list;                 // link into global module list (owner only)
+    struct xorg_list list;                 // link into global module list (owner descriptor only)
+    Bool is_wrapper;                       // TRUE for DuplicateModule wrappers
     // pin_count REMOVED — resolves through owner
 } ModuleDesc, *ModuleDescPtr;
 
@@ -138,10 +141,16 @@ LoaderUnloadResult LoaderUnload(const char *, void *, const XF86ModuleVersionInf
 unsigned long LoaderGetModuleVersion(ModuleDescPtr mod);
 
 /* Module pin API - acquire/release independent pin to prevent unload.
- * Operates on ModuleOwner; a module with pin_count > 0 will not be
- * unloaded by UnloadModule(). Returns result for final unload path. */
+ * Operates on ModuleDesc; resolves through ModuleDesc->owner->pin_count.
+ * Returns result for final unload path. */
 ModuleUnpinResult ModulePin(ModuleDescPtr mod);
 ModuleUnpinResult ModuleUnpin(ModuleDescPtr mod);
+
+/* Owner-native pin/unpin APIs. Operate directly on ModuleOwner without
+ * requiring a ModuleDesc wrapper. Used by XaveriusModuleRole finalizers
+ * to avoid casting unrelated object types. */
+ModuleUnpinResult ModuleOwnerPin(ModuleOwnerPtr owner);
+ModuleUnpinResult ModuleOwnerUnpin(ModuleOwnerPtr owner);
 
 /* Find a module by name - for use during module setup to pin the module. */
 ModuleDescPtr ModuleFindByName(const char *name);
