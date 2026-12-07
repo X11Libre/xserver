@@ -157,15 +157,6 @@ SProcSetInputFocus(ClientPtr client)
     return ((*ProcVector[X_SetInputFocus]) (client));
 }
 
-int _X_COLD
-SProcSetFontPath(ClientPtr client)
-{
-    REQUEST(xSetFontPathReq);
-    REQUEST_AT_LEAST_SIZE(xSetFontPathReq);
-    swaps(&stuff->nFonts);
-    return ((*ProcVector[X_SetFontPath]) (client));
-}
-
 /* cannot use SProcPoly for this one, because xFillPolyReq
    is longer than xPolyPointReq, and we don't want to swap
    the difference as shorts! */

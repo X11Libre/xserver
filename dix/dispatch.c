@@ -3430,9 +3430,8 @@ ProcSetFontPath(ClientPtr client)
     long nfonts;
     int n;
 
-    REQUEST(xSetFontPathReq);
-
-    REQUEST_AT_LEAST_SIZE(xSetFontPathReq);
+    X_REQUEST_HEAD_AT_LEAST(xSetFontPathReq);
+    X_REQUEST_FIELD_CARD16(nFonts);
 
     nbytes = (client->req_len << 2) - sizeof(xSetFontPathReq);
     total = nbytes;
