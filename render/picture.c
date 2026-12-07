@@ -1374,6 +1374,9 @@ FreePicture(void *value, XID pid)
 {
     PicturePtr pPicture = (PicturePtr) value;
 
+    if (!pPicture)
+        return Success;
+
     if (--pPicture->refcnt == 0) {
         free(pPicture->transform);
         free(pPicture->filter_params);
