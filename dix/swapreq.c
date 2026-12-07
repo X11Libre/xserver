@@ -157,16 +157,6 @@ SProcSetInputFocus(ClientPtr client)
     return ((*ProcVector[X_SetInputFocus]) (client));
 }
 
-int _X_COLD
-SProcCopyColormapAndFree(ClientPtr client)
-{
-    REQUEST(xCopyColormapAndFreeReq);
-    REQUEST_SIZE_MATCH(xCopyColormapAndFreeReq);
-    swapl(&stuff->mid);
-    swapl(&stuff->srcCmap);
-    return ((*ProcVector[X_CopyColormapAndFree]) (client));
-}
-
 void _X_COLD
 SwapColorItem(xColorItem * pItem)
 {
