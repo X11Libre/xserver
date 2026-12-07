@@ -5601,13 +5601,14 @@ ProcSendEvent(ClientPtr client)
 int
 ProcUngrabKey(ClientPtr client)
 {
-    REQUEST(xUngrabKeyReq);
+    X_REQUEST_HEAD_STRUCT(xUngrabKeyReq);
+    X_REQUEST_FIELD_CARD32(grabWindow);
+    X_REQUEST_FIELD_CARD16(modifiers);
+
     WindowPtr pWin;
     GrabPtr tempGrab;
     DeviceIntPtr keybd = PickKeyboard(client);
     int rc;
-
-    REQUEST_SIZE_MATCH(xUngrabKeyReq);
     rc = dixLookupWindow(&pWin, stuff->grabWindow, client, DixGetAttrAccess);
     if (rc != Success)
         return rc;

@@ -366,7 +366,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     SProcGrabKeyboard,
     ProcUngrabKeyboard,
     ProcGrabKey,
-    SProcUngrabKey,
+    ProcUngrabKey,
     ProcAllowEvents,
     ProcGrabServer,
     ProcUngrabServer,
