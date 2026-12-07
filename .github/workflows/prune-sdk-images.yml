@@ -4,8 +4,8 @@ name: Prune old SDK images
 
 # Step 5 of the driver-pipeline rework: build-sdk-image pushes a per-commit
 # xserver-sdk:<sha> on every driver-relevant run, so old tags accumulate in
-# GHCR. Keep the most recent $KEEP versions and delete the rest, weekly / on
-# demand.
+# GHCR. Keep images for at least KEEP_DAYS so queued driver jobs can still pull
+# their SDK even when the runner queue is busy. Prune weekly / on demand.
 #
 # Note: deleting org container-package versions may require more than the
 # default GITHUB_TOKEN packages:write (a PAT with delete:packages). The delete
@@ -23,21 +23,22 @@ jobs:
     prune-xserver-sdk:
         runs-on: ubuntu-latest
         env:
-            GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-            OWNER: ${{ github.repository_owner }}
+            GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+            OWNER: \${{ github.repository_owner }}
             PACKAGE: xserver-sdk
-            KEEP: '20'
+            KEEP_DAYS: '14'
         steps:
-            - name: Delete old ${{ env.PACKAGE }} versions (keep newest ${{ env.KEEP }})
+            - name: Delete old \${{ env.PACKAGE }} versions (older than \${{ env.KEEP_DAYS }} days)
               run: |
                   set -eu
                   base="/orgs/$OWNER/packages/container/$PACKAGE/versions"
-                  ids=$(gh api --paginate "$base" \
-                      --jq "sort_by(.created_at) | reverse | .[$KEEP:] | .[].id") || {
+                  cutoff=$(date -u -d "$KEEP_DAYS days ago" +%Y-%m-%dT%H:%M:%SZ)
+                  ids=$(gh api --paginate "$base" \\
+                      --jq "map(select(.created_at < \\"$cutoff\\")) | .[].id") || {
                           echo "could not list versions (package may not exist yet) — nothing to prune"
                           exit 0
                       }
-                  if [ -z "$ids" ]; then echo "nothing to prune (<= $KEEP versions)"; exit 0; fi
+                  if [ -z "$ids" ]; then echo "nothing to prune (all versions are recent)"; exit 0; fi
                   for id in $ids; do
                       echo "deleting $PACKAGE version $id"
                       gh api --method DELETE "$base/$id" || echo "  (delete denied/failed for $id — token may need delete:packages)"
