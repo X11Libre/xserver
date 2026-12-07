@@ -3005,9 +3005,18 @@ ProcCreateCursor(ClientPtr client)
     CursorMetricRec cm;
     int rc;
 
-    REQUEST(xCreateCursorReq);
-
-    REQUEST_SIZE_MATCH(xCreateCursorReq);
+    X_REQUEST_HEAD_STRUCT(xCreateCursorReq);
+    X_REQUEST_FIELD_CARD32(cid);
+    X_REQUEST_FIELD_CARD32(source);
+    X_REQUEST_FIELD_CARD32(mask);
+    X_REQUEST_FIELD_CARD16(foreRed);
+    X_REQUEST_FIELD_CARD16(foreGreen);
+    X_REQUEST_FIELD_CARD16(foreBlue);
+    X_REQUEST_FIELD_CARD16(backRed);
+    X_REQUEST_FIELD_CARD16(backGreen);
+    X_REQUEST_FIELD_CARD16(backBlue);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
     LEGAL_NEW_RESOURCE(stuff->cid, client);
 
     rc = dixLookupResourceByType((void **) &src, stuff->source, X11_RESTYPE_PIXMAP,
