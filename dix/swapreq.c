@@ -230,18 +230,6 @@ SProcChangeGC(ClientPtr client)
     return ((*ProcVector[X_ChangeGC]) (client));
 }
 
-int _X_COLD
-SProcSetClipRectangles(ClientPtr client)
-{
-    REQUEST(xSetClipRectanglesReq);
-    REQUEST_AT_LEAST_SIZE(xSetClipRectanglesReq);
-    swapl(&stuff->gc);
-    swaps(&stuff->xOrigin);
-    swaps(&stuff->yOrigin);
-    SwapRestS(stuff);
-    return ((*ProcVector[X_SetClipRectangles]) (client));
-}
-
 /* cannot use SProcPoly for this one, because xFillPolyReq
    is longer than xPolyPointReq, and we don't want to swap
    the difference as shorts! */
