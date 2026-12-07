@@ -404,7 +404,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     SProcFillPoly,
     ProcPolyFillRectangle,              /* 70 */
     ProcPolyFillArc,
-    SProcPutImage,
+    ProcPutImage,
     ProcGetImage,
     ProcPolyText,
     ProcPolyText,                       /* 75 */
