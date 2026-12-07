@@ -915,8 +915,9 @@ void DRI2InvalidateDrawableBuffersAll(DrawablePtr pDraw)
 {
     /* Composite can call this before any DRI2 screen has registered its keys. */
     if (!dixPrivateKeyRegistered(&dri2WindowPrivateKeyRec) ||
-        !dixPrivateKeyRegistered(&dri2PixmapPrivateKeyRec))
+        !dixPrivateKeyRegistered(&dri2PixmapPrivateKeyRec)) {
         return;
+    }
 
     if (pDraw->type == DRAWABLE_WINDOW) {
         WindowPtr pWin = (WindowPtr) pDraw;
