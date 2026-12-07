@@ -18,6 +18,7 @@ shared_module(
     ],
     link_with: [glamor ],
 
+    name_suffix: module_suffix,
     install: true,
     install_dir: module_abi_dir,
 )
