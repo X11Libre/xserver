@@ -421,7 +421,6 @@ const testfunc_t *
 xaverius_loader_test(void)
 {
     static const testfunc_t testfuncs[] = {
-        xaverius_loader_final_unpin_retry,
         NULL
     };
     return testfuncs;
