@@ -340,6 +340,7 @@ gbm_back_bo_from_fd(drmmode_ptr drmmode, Bool do_map, int fd_handle, uint32_t pi
                drmmode->gbm, GBM_BO_IMPORT_FD, &import_data,
                GBM_BO_USE_RENDERING | GBM_BO_USE_SCANOUT | GBM_BO_USE_WRITE);
 
+    free(data);
     return NULL;
 }
 
