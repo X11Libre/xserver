@@ -138,17 +138,6 @@ SProcUngrabButton(ClientPtr client)
 }
 
 int _X_COLD
-SProcChangeActivePointerGrab(ClientPtr client)
-{
-    REQUEST(xChangeActivePointerGrabReq);
-    REQUEST_SIZE_MATCH(xChangeActivePointerGrabReq);
-    swapl(&stuff->cursor);
-    swapl(&stuff->time);
-    swaps(&stuff->eventMask);
-    return ((*ProcVector[X_ChangeActivePointerGrab]) (client));
-}
-
-int _X_COLD
 SProcGrabKeyboard(ClientPtr client)
 {
     REQUEST(xGrabKeyboardReq);
