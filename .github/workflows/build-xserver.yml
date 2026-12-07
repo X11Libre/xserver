@@ -1051,7 +1051,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                rhelver: ['9', '10']
+                rhelver: ['10']
         container:
             # AlmaLinux is an ABI-identical RHEL rebuild; it stands in for
             # RHEL here since the real UBI images can't enable CRB without
