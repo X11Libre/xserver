@@ -848,10 +848,12 @@ ProcConfigureWindow(ClientPtr client)
 {
     WindowPtr pWin;
 
-    REQUEST(xConfigureWindowReq);
+    X_REQUEST_HEAD_AT_LEAST(xConfigureWindowReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD16(mask);
+    X_REQUEST_REST_CARD32();
     int len, rc;
 
-    REQUEST_AT_LEAST_SIZE(xConfigureWindowReq);
     rc = dixLookupWindow(&pWin, stuff->window, client,
                          DixManageAccess | DixSetAttrAccess);
     if (rc != Success)

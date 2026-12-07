@@ -344,7 +344,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     ProcMapSubwindows,
     ProcUnmapWindow,                    /* 10 */
     ProcUnmapSubwindows,
-    SProcConfigureWindow,
+    ProcConfigureWindow,
     ProcCirculateWindow,
     ProcGetGeometry,
     ProcQueryTree,                      /* 15 */
