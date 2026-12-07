@@ -24,6 +24,9 @@ concurrency:
 
 jobs:
     xserver-build-ubuntu-no-gbm:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         env:
             MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dgbm=false -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
             LIBGL_ALWAYS_SOFTWARE: 1
@@ -65,6 +68,9 @@ jobs:
                       __BUILD/test/piglit-results/*
 
     xserver-build-ubuntu:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         env:
             MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
             LIBGL_ALWAYS_SOFTWARE: 1
@@ -174,7 +180,10 @@ jobs:
     # the driver jobs always run for tags.
     abi-changes-check:
         runs-on: ubuntu-latest
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        if: >-
+            (github.event_name != 'pull_request' ||
+             github.event.pull_request.head.repo.full_name != github.repository) &&
+            !startsWith(github.ref, 'refs/tags/')
         outputs:
             abi_changed: ${{ steps.detect.outputs.abi_changed }}
         env:
@@ -272,6 +281,9 @@ jobs:
                   if-no-files-found: ignore
 
     xserver-build-ubuntu-debug:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         env:
             MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
             LIBGL_ALWAYS_SOFTWARE: 1
@@ -314,6 +326,9 @@ jobs:
         # Run the real XTEST request-path regression under ASan. The ordinary
         # unit suite only observes BadValue; ASan catches the historical
         # one-element stack write past valuators[MAX_VALUATORS].
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         env:
             MESON_BUILDDIR: "__BUILD-asan"
             MESON_ARGS: --buildtype=debug -Db_sanitize=address -Dprefix=/usr -Dwerror=true -Dxcsecurity=true -Dgbm=false -Dxorg=true -Dxvfb=false -Dxnest=false -Dxephyr=false -Dxfbdev=false -Dtest_xephyr_gles=false
@@ -360,6 +375,9 @@ jobs:
         # (out-of-bounds reads/writes, use-after-free, uninitialised-value
         # use). Kept separate from xserver-build-ubuntu* because valgrind is
         # slow and this only needs Xvfb, not the full DDX/XTS/piglit matrix.
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         env:
             MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxorg=false -Dxvfb=true -Dxnest=false -Dxephyr=false -Dwerror=true
         runs-on: ubuntu-latest
@@ -620,6 +638,9 @@ jobs:
               run: .github/scripts/ubuntu/compile-driver-single.sh ${{ matrix.driver }}
 
     xserver-build-mingw32-ubuntu:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         env:
             MESON_ARGS: -Dprefix=/home/runner/x11 --cross-file=.github/scripts/mingw32/cross-i686-w64-mingw32.txt -Dwerror=true -Dglx=false -Dlisten_tcp=true -Dxvmc=true -Dxv=true -Dxvfb=true -Dxnest=true -Dxephyr=true -Dxfbdev=false
@@ -715,6 +736,9 @@ jobs:
               run:  .github/scripts/manpages-check
 
     xserver-build-freebsd:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 90
         env:
@@ -771,6 +795,9 @@ jobs:
                   run:     ./.github/scripts/freebsd/run-xserver-build.sh
 
     xserver-build-dragonflybsd:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 90
         env:
@@ -827,6 +854,9 @@ jobs:
                   run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
 
     xserver-build-netbsd:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 90
         env:
@@ -886,6 +916,9 @@ jobs:
     # paths (procfs/psinfo, the sunos meson branch) that no other CI covers.
     # OpenIndiana packages the full X stack incl. Mesa, so GLX stays enabled.
     xserver-build-solaris:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         env:
             MESON_ARGS: -Dwerror=true -Dxvfb=true -Dxnest=true -Dxorg=false -Dxephyr=false -Dxfbdev=false -Ddrm=false -Ddri1=false -Ddri2=true -Ddri3=true
@@ -909,6 +942,9 @@ jobs:
     # enabled (indirect/software GLX against the base Mesa); dri2/dri3 stay off
     # (direct rendering needs a working DRM/KMS, n/a in the headless VM).
     xserver-build-openbsd:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 90
         env:
@@ -961,6 +997,9 @@ jobs:
                   run:     ./.github/scripts/openbsd/run-xserver-build.sh
 
     xserver-build-hurd:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 120
         env:
@@ -976,6 +1015,9 @@ jobs:
               run: ./.github/scripts/hurd/run-vm-build.sh
 
     xserver-build-alpine:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         container:
             image: alpine:latest
@@ -1002,6 +1044,9 @@ jobs:
         # branch (a few-second existence check, no 22min rebuild); a branch that
         # edits the Dockerfile automatically gets a fresh image — no waste and no
         # staleness. :latest is only moved by master.
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -1047,6 +1092,9 @@ jobs:
               run: ./.github/scripts/gentoo/run-xserver-build.sh
 
     xserver-build-rhel:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         strategy:
             fail-fast: false
