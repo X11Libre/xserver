@@ -201,13 +201,15 @@ ProcCompositeCreateRegionFromBorderClip(ClientPtr client)
     RegionPtr pBorderClip = (cw ? &cw->borderClip : &pWin->borderClip);
 
     RegionPtr pRegion = XFixesRegionCopy(pBorderClip);
-    if (!pRegion)
+    if (!pRegion) {
         return BadAlloc;
+    }
 
     RegionTranslate(pRegion, -pWin->drawable.x, -pWin->drawable.y);
 
-    if (!AddResource(stuff->region, RegionResType, (void *) pRegion))
+    if (!AddResource(stuff->region, RegionResType, (void *) pRegion)) {
         return BadAlloc;
+    }
 
     return Success;
 }
@@ -221,18 +223,21 @@ SingleCompositeNameWindowPixmap(ClientPtr client, xCompositeNameWindowPixmapReq 
 
     ScreenPtr pScreen = pWin->drawable.pScreen;
 
-    if (!pWin->viewable)
+    if (!pWin->viewable) {
         return BadMatch;
+    }
 
     LEGAL_NEW_RESOURCE(stuff->pixmap, client);
 
     CompWindowPtr cw = GetCompWindow(pWin);
-    if (!cw)
+    if (!cw) {
         return BadMatch;
+    }
 
     PixmapPtr pPixmap = pScreen->GetWindowPixmap(pWin);
-    if (!pPixmap)
+    if (!pPixmap) {
         return BadMatch;
+    }
 
     /* security creation/labeling check */
     int rc = XaceHookResourceAccess(client,
@@ -242,13 +247,15 @@ SingleCompositeNameWindowPixmap(ClientPtr client, xCompositeNameWindowPixmapReq 
                                     X11_RESTYPE_WINDOW,
                                     pWin,
                                     DixCreateAccess);
-    if (rc != Success)
+    if (rc != Success) {
         return rc;
+    }
 
     ++pPixmap->refcnt;
 
-    if (!AddResource(stuff->pixmap, X11_RESTYPE_PIXMAP, (void *) pPixmap))
+    if (!AddResource(stuff->pixmap, X11_RESTYPE_PIXMAP, (void *) pPixmap)) {
         return BadAlloc;
+    }
 
     if (pScreen->NameWindowPixmap) {
         rc = pScreen->NameWindowPixmap(pWin, pPixmap, stuff->pixmap);
@@ -274,18 +281,20 @@ SingleCompositeGetOverlayWindow(ClientPtr client, xCompositeGetOverlayWindowReq 
      * interest in the overlay window
      */
     CompOverlayClientPtr pOc = compCreateOverlayClient(pScreen, client);
-    if (pOc == NULL)
+    if (pOc == NULL) {
         return BadAlloc;
+    }
 
     /*
      * Make sure the overlay window exists
      */
     CompScreenPtr cs = GetCompScreen(pScreen);
-    if (cs->pOverlayWin == NULL)
+    if (cs->pOverlayWin == NULL) {
         if (!compCreateOverlayWindow(pScreen)) {
             FreeResource(pOc->resource, X11_RESTYPE_NONE);
             return BadAlloc;
         }
+    }
 
     int rc = XaceHookResourceAccess(client,
                                     cs->pOverlayWin->drawable.id,
@@ -319,8 +328,9 @@ SingleCompositeReleaseOverlayWindow(ClientPtr client, xCompositeReleaseOverlayWi
      * on this screen? If not, generate an error.
      */
     CompOverlayClientPtr pOc = compFindOverlayClient(pWin->drawable.pScreen, client);
-    if (pOc == NULL)
+    if (pOc == NULL) {
         return BadMatch;
+    }
 
     /* The delete function will free the client structure */
     FreeResource(pOc->resource, X11_RESTYPE_NONE);
@@ -400,49 +410,57 @@ CompositeExtensionInit(void)
          */
         VisualPtr vis;
         for (vis = walkScreen->visuals; vis->vid != walkScreen->rootVisual; vis++);
-        if ((vis->class | DynamicClass) == PseudoColor)
+        if ((vis->class | DynamicClass) == PseudoColor) {
             return;
+        }
 
         /* Ensure that Render is initialized, which is required for automatic
          * compositing.
          */
-        if (GetPictureScreenIfSet(walkScreen) == NULL)
+        if (GetPictureScreenIfSet(walkScreen) == NULL) {
             return;
+        }
     });
 
     CompositeClientWindowType = CreateNewResourceType
         (FreeCompositeClientWindow, "CompositeClientWindow");
-    if (!CompositeClientWindowType)
+    if (!CompositeClientWindowType) {
         return;
+    }
 
     coreGetWindowBytes = GetResourceTypeSizeFunc(X11_RESTYPE_WINDOW);
     SetResourceTypeSizeFunc(X11_RESTYPE_WINDOW, GetCompositeWindowBytes);
 
     CompositeClientSubwindowsType = CreateNewResourceType
         (FreeCompositeClientSubwindows, "CompositeClientSubwindows");
-    if (!CompositeClientSubwindowsType)
+    if (!CompositeClientSubwindowsType) {
         return;
+    }
 
     CompositeClientOverlayType = CreateNewResourceType
         (FreeCompositeClientOverlay, "CompositeClientOverlay");
-    if (!CompositeClientOverlayType)
+    if (!CompositeClientOverlayType) {
         return;
+    }
 
     if (!dixRegisterPrivateKey(&CompositeClientPrivateKeyRec, PRIVATE_CLIENT,
-                               sizeof(CompositeClientRec)))
+                               sizeof(CompositeClientRec))) {
         return;
+    }
 
     DIX_FOR_EACH_SCREEN({
-        if (!compScreenInit(walkScreen))
+        if (!compScreenInit(walkScreen)) {
             return;
+        }
     });
 
     ExtensionEntry *extEntry = AddExtension(COMPOSITE_NAME, 0, 0,
                             ProcCompositeDispatch,
                             ProcCompositeDispatch,
                             NULL, StandardMinorOpcode);
-    if (!extEntry)
+    if (!extEntry) {
         return;
+    }
 
     /* Initialization succeeded */
     noCompositeExtension = FALSE;
@@ -455,8 +473,9 @@ ProcCompositeRedirectWindow(ClientPtr client)
     X_REQUEST_FIELD_CARD32(window);
 
 #ifdef XINERAMA
-    if (!compositeUseXinerama)
+    if (!compositeUseXinerama) {
         return SingleCompositeRedirectWindow(client, stuff);
+    }
 
     PanoramiXRes *win;
     int rc = 0;
@@ -470,8 +489,9 @@ ProcCompositeRedirectWindow(ClientPtr client)
     XINERAMA_FOR_EACH_SCREEN_FORWARD({
         stuff->window = win->info[walkScreenIdx].id;
         rc = SingleCompositeRedirectWindow(client, stuff);
-        if (rc != Success)
+        if (rc != Success) {
             break;
+        }
     });
 
     return rc;
@@ -487,8 +507,9 @@ ProcCompositeRedirectSubwindows(ClientPtr client)
     X_REQUEST_FIELD_CARD32(window);
 
 #ifdef XINERAMA
-    if (!compositeUseXinerama)
+    if (!compositeUseXinerama) {
         return SingleRedirectSubwindows(client, stuff);
+    }
 
     PanoramiXRes *win;
     int rc = 0;
@@ -502,8 +523,9 @@ ProcCompositeRedirectSubwindows(ClientPtr client)
     XINERAMA_FOR_EACH_SCREEN_FORWARD({
         stuff->window = win->info[walkScreenIdx].id;
         rc = SingleRedirectSubwindows(client, stuff);
-        if (rc != Success)
+        if (rc != Success) {
             break;
+        }
     });
 
     return rc;
@@ -519,8 +541,9 @@ ProcCompositeUnredirectWindow(ClientPtr client)
     X_REQUEST_FIELD_CARD32(window);
 
 #ifdef XINERAMA
-    if (!compositeUseXinerama)
+    if (!compositeUseXinerama) {
         return SingleCompositeUnredirectWindow(client, stuff);
+    }
 
     PanoramiXRes *win;
     int rc = 0;
@@ -534,8 +557,9 @@ ProcCompositeUnredirectWindow(ClientPtr client)
     XINERAMA_FOR_EACH_SCREEN_FORWARD({
         stuff->window = win->info[walkScreenIdx].id;
         rc = SingleCompositeUnredirectWindow(client, stuff);
-        if (rc != Success)
+        if (rc != Success) {
             break;
+        }
     });
 
     return rc;
@@ -551,8 +575,9 @@ ProcCompositeUnredirectSubwindows(ClientPtr client)
     X_REQUEST_FIELD_CARD32(window);
 
 #ifdef XINERAMA
-    if (!compositeUseXinerama)
+    if (!compositeUseXinerama) {
         return SingleCompositeUnredirectSubwindows(client, stuff);
+    }
 
     PanoramiXRes *win;
     int rc = 0;
@@ -566,8 +591,9 @@ ProcCompositeUnredirectSubwindows(ClientPtr client)
     XINERAMA_FOR_EACH_SCREEN_FORWARD({
         stuff->window = win->info[walkScreenIdx].id;
         rc = SingleCompositeUnredirectSubwindows(client, stuff);
-        if (rc != Success)
+        if (rc != Success) {
             break;
+        }
     });
 
     return rc;
@@ -584,8 +610,9 @@ ProcCompositeNameWindowPixmap(ClientPtr client)
     X_REQUEST_FIELD_CARD32(pixmap);
 
 #ifdef XINERAMA
-    if (!compositeUseXinerama)
+    if (!compositeUseXinerama) {
         return SingleCompositeNameWindowPixmap(client, stuff);
+    }
 
     WindowPtr pWin;
     CompWindowPtr cw;
@@ -601,8 +628,9 @@ ProcCompositeNameWindowPixmap(ClientPtr client)
 
     LEGAL_NEW_RESOURCE(stuff->pixmap, client);
 
-    if (!(newPix = calloc(1, sizeof(PanoramiXRes))))
+    if (!(newPix = calloc(1, sizeof(PanoramiXRes)))) {
         return BadAlloc;
+    }
 
     newPix->type = XRT_PIXMAP;
     newPix->u.pix.shared = FALSE;
@@ -645,8 +673,9 @@ ProcCompositeNameWindowPixmap(ClientPtr client)
         }
     });
 
-    if (!AddResource(stuff->pixmap, XRT_PIXMAP, (void *) newPix))
+    if (!AddResource(stuff->pixmap, XRT_PIXMAP, (void *) newPix)) {
         return BadAlloc;
+    }
 
     return Success;
 #else
@@ -661,8 +690,9 @@ ProcCompositeGetOverlayWindow(ClientPtr client)
     X_REQUEST_FIELD_CARD32(window);
 
 #ifdef XINERAMA
-    if (!compositeUseXinerama)
+    if (!compositeUseXinerama) {
         return SingleCompositeGetOverlayWindow(client, stuff);
+    }
 
     WindowPtr pWin;
     ScreenPtr pScreen;
@@ -678,8 +708,9 @@ ProcCompositeGetOverlayWindow(ClientPtr client)
 
     CompScreenPtr cs = GetCompScreen(dixGetMasterScreen());
     if (!cs->pOverlayWin) {
-        if (!(overlayWin = calloc(1, sizeof(PanoramiXRes))))
+        if (!(overlayWin = calloc(1, sizeof(PanoramiXRes)))) {
             return BadAlloc;
+        }
 
         overlayWin->type = XRT_WINDOW;
         overlayWin->u.win.root = FALSE;
@@ -710,12 +741,13 @@ ProcCompositeGetOverlayWindow(ClientPtr client)
          * Make sure the overlay window exists
          */
         cs = GetCompScreen(pScreen);
-        if (cs->pOverlayWin == NULL)
+        if (cs->pOverlayWin == NULL) {
             if (!compCreateOverlayWindow(pScreen)) {
                 FreeResource(pOc->resource, X11_RESTYPE_NONE);
                 free(overlayWin);
                 return BadAlloc;
             }
+        }
 
         rc = XaceHookResourceAccess(client,
                       cs->pOverlayWin->drawable.id,
@@ -758,8 +790,9 @@ ProcCompositeReleaseOverlayWindow(ClientPtr client)
     X_REQUEST_FIELD_CARD32(window);
 
 #ifdef XINERAMA
-    if (!compositeUseXinerama)
+    if (!compositeUseXinerama) {
         return SingleCompositeReleaseOverlayWindow(client, stuff);
+    }
 
     WindowPtr pWin;
     CompOverlayClientPtr pOc;
@@ -785,8 +818,9 @@ ProcCompositeReleaseOverlayWindow(ClientPtr client)
          * on this screen? If not, generate an error.
          */
         pOc = compFindOverlayClient(pWin->drawable.pScreen, client);
-        if (pOc == NULL)
+        if (pOc == NULL) {
             return BadMatch;
+        }
 
         /* The delete function will free the client structure */
         FreeResource(pOc->resource, X11_RESTYPE_NONE);
