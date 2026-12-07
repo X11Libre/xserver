@@ -434,7 +434,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     ProcListExtensions,
     ProcChangeKeyboardMapping,         /* 100 */
     ProcGetKeyboardMapping,
-    SProcChangeKeyboardControl,
+    ProcChangeKeyboardControl,
     ProcGetKeyboardControl,
     ProcBell,
     ProcChangePointerControl,          /* 105 */

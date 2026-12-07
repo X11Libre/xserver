@@ -30,7 +30,6 @@ extern void SwapColorItem(xColorItem * /* pItem */ );
 
 extern void SwapConnClientPrefix(xConnClientPrefix * /* pCCP */ );
 
-int SProcChangeKeyboardControl(ClientPtr client);
 int SProcCopyColormapAndFree(ClientPtr client);
 int SProcFillPoly(ClientPtr client);
 int SProcPutImage(ClientPtr client);
