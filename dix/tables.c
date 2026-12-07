@@ -441,7 +441,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     ProcGetPointerControl,
     ProcSetScreenSaver,
     ProcGetScreenSaver,
-    SProcChangeHosts,
+    ProcChangeHosts,
     ProcListHosts,                      /* 110 */
     ProcChangeAccessControl,
     ProcChangeCloseDownMode,
