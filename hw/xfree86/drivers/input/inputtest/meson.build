@@ -11,6 +11,7 @@ shared_module(
     c_args: xorg_c_args,
     dependencies: [common_dep],
 
+    name_suffix: module_suffix,
     install: true,
     install_dir: join_paths(module_abi_dir, 'input'),
 

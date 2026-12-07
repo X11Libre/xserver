@@ -8,6 +8,7 @@ shared_module(
     link_whole: libxserver_wfb,
     link_with: xserver_exec,
 
+    name_suffix: module_suffix,
     install: true,
     install_dir: module_abi_dir,
 )
@@ -22,6 +23,7 @@ shared_module(
     link_whole: libxserver_miext_shadow,
     link_with: xserver_exec,
 
+    name_suffix: module_suffix,
     install: true,
     install_dir: module_abi_dir,
 )
@@ -37,6 +39,7 @@ if build_glx
         link_whole: libxserver_glx,
         link_with: xserver_exec,
 
+        name_suffix: module_suffix,
         install: true,
         install_dir: join_paths(module_abi_dir, 'extensions')
     )
