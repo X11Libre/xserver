@@ -452,11 +452,10 @@ ms_drm_socket_handler(int fd, int ready, void *data)
     if (data == NULL)
         return;
 
-    ScreenPtr screen = data;
-    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
-    modesettingPtr ms = modesettingPTR(scrn);
-
-    drmHandleEvent(fd, &ms->event_context);
+    /* An earlier callback in this poll batch may already have drained the
+     * fd, and drmHandleEvent() would then block in read().
+     */
+    ms_flush_drm_events(data);
 }
 
 /*
