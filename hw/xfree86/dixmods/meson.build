@@ -8,6 +8,7 @@ shared_module(
     link_whole: libxserver_wfb,
     link_with: xorg_server,
 
+    name_suffix: module_suffix,
     install: true,
     install_dir: module_dir,
 )
@@ -22,6 +23,7 @@ shadow_lib = shared_module(
     link_whole: libxserver_miext_shadow,
     link_with: xorg_server,
 
+    name_suffix: module_suffix,
     install: true,
     install_dir: module_dir,
 )
@@ -37,6 +39,7 @@ if build_glx
         link_whole: libxserver_glx,
         link_with: xorg_server,
 
+        name_suffix: module_suffix,
         install: true,
         install_dir: module_dir / 'extensions'
     )

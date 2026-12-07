@@ -114,6 +114,14 @@ xorg_server = executable(
     implib: true,
 )
 
+# The loader only looks for modules named *.so (see stdPatterns in loader/loadmod.c).
+# Meson names modules *.dylib on Darwin, so set the suffix there.
+if host_machine.system() == 'darwin'
+    module_suffix = 'so'
+else
+    module_suffix = []
+endif
+
 # subdirs for modules loadable by Xorg
 subdir('dixmods')
 subdir('exa')

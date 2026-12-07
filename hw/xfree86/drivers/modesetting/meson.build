@@ -22,6 +22,7 @@ modesetting_drv_lib = shared_module(
         gbm_dep,
     ],
 
+    name_suffix: module_suffix,
     install: true,
     install_dir: module_dir / 'drivers',
 )

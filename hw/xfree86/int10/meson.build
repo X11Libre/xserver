@@ -49,6 +49,7 @@ xorg_int10 = shared_module('int10',
     link_with: int10_link,
     c_args: int10_c_args,
 
+    name_suffix: module_suffix,
     install: true,
     install_dir: module_dir,
 )
