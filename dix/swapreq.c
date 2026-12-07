@@ -215,25 +215,6 @@ SwapColorItem(xColorItem * pItem)
 }
 
 int _X_COLD
-SProcCreateCursor(ClientPtr client)
-{
-    REQUEST(xCreateCursorReq);
-    REQUEST_SIZE_MATCH(xCreateCursorReq);
-    swapl(&stuff->cid);
-    swapl(&stuff->source);
-    swapl(&stuff->mask);
-    swaps(&stuff->foreRed);
-    swaps(&stuff->foreGreen);
-    swaps(&stuff->foreBlue);
-    swaps(&stuff->backRed);
-    swaps(&stuff->backGreen);
-    swaps(&stuff->backBlue);
-    swaps(&stuff->x);
-    swaps(&stuff->y);
-    return ((*ProcVector[X_CreateCursor]) (client));
-}
-
-int _X_COLD
 SProcChangeKeyboardControl(ClientPtr client)
 {
     REQUEST(xChangeKeyboardControlReq);
