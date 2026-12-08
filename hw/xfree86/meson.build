@@ -39,6 +39,13 @@ subdir('os-support')
 subdir('parser')
 subdir('ramdac')
 subdir('shadowfb')
+
+xorg_wfb = static_library('xorg_wfb',
+    'dixmods/fbmodule.c',
+    include_directories: [inc, xorg_inc],
+    dependencies: common_dep,
+    c_args: [xorg_c_args, wfb_args],
+)
 if build_vgahw
     subdir('vgahw')
 endif
@@ -69,6 +76,8 @@ xorg_link = [
     xorg_parser,
     xorg_ramdac,
     libxserver_fb,
+    libxserver_wfb,
+    xorg_wfb,
     libxserver_xext_vidmode,
     libxserver_main,
     libxserver_config,
