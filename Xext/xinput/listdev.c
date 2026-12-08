@@ -181,7 +181,7 @@ CopyDevice(DeviceIntPtr d, int num_classes, char **buf)
  */
 
 static void
-CopyKeyClass(KeyClassPtr k, char **buf)
+CopyDeviceKeyClass(KeyClassPtr k, char **buf)
 {
     xKeyInfoPtr k2;
 
@@ -245,7 +245,7 @@ static void
 CopyClasses(DeviceIntPtr dev, CARD8 *num_classes, char **classbuf)
 {
     if (dev->key != NULL) {
-        CopyKeyClass(dev->key, classbuf);
+        CopyDeviceKeyClass(dev->key, classbuf);
         (*num_classes)++;
     }
     if (dev->button != NULL) {
