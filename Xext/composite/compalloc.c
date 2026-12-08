@@ -672,12 +672,8 @@ compNewPixmap(WindowPtr pWin, int x, int y, int w, int h)
                              x - pParent->drawable.x,
                              y - pParent->drawable.y, 0, 0, 0, 0, w, h);
         }
-        if (pSrcPicture) {
-            FreePicture(pSrcPicture, 0);
-        }
-        if (pDstPicture) {
-            FreePicture(pDstPicture, 0);
-        }
+        FreePicture(pSrcPicture, 0);
+        FreePicture(pDstPicture, 0);
     }
     return pPixmap;
 }

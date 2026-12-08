@@ -136,8 +136,7 @@ miDCSwitchScreenCursor(ScreenPtr pScreen, CursorPtr pCursor, PixmapPtr sourceBit
     dixDestroyPixmap(pScreenPriv->maskBits, 0);
     pScreenPriv->maskBits = maskBits;
 
-    if (pScreenPriv->pPicture)
-        FreePicture(pScreenPriv->pPicture, 0);
+    FreePicture(pScreenPriv->pPicture, 0);
     pScreenPriv->pPicture = pPicture;
 
     pScreenPriv->pCursor = pCursor;
