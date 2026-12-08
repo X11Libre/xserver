@@ -2541,6 +2541,9 @@ static void
 drmmode_shadow_fb_destroy(xf86CrtcPtr crtc, PixmapPtr pixmap,
                           void *data, drmmode_bo *bo, uint32_t *fb_id)
 {
+    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+    drmmode_ptr drmmode = drmmode_crtc->drmmode;
+
     dixDestroyPixmap(pixmap, 0);
 
     if (data) {
