@@ -1398,9 +1398,26 @@ UnloadModule(ModuleDescPtr mod)
             if (owner->refcount > 0) {
                 /* Check if this was the last wrapper and owner wants to unload */
                 if (owner->refcount == 1 && owner->unload_pending && owner->pin_count == 0) {
-                    /* Last wrapper released, owner pending unload — trigger teardown */
+                    /* Last wrapper released, completing deferred unload for "%s"\n", name); */
                     LogMessageVerb(X_INFO, 3, "Last wrapper released, completing deferred unload for \"%s\"\n", name);
-                    goto teardown;
+                    /* Unlink wrapper from sibling tree before teardown */
+                    if (mod->parent) {
+                        ModuleDescPtr prevsib = mod->parent->child;
+                        if (prevsib == mod) {
+                            mod->parent->child = mod->sib;
+                        } else {
+                            ModuleDescPtr prev = mod->parent->child;
+                            while (prev && prev->sib != mod)
+                                prev = prev->sib;
+                            if (prev)
+                                prev->sib = mod->sib;
+                        }
+                    }
+                    free(mod);
+                    mod = NULL;
+                    /* Trigger teardown via owner descriptor */
+                    UnloadModule(owner->primary_desc);
+                    return;
                 }
                 /* Remove from sibling tree */
                 if (mod->parent) {

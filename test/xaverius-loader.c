@@ -28,6 +28,9 @@ void UnloadModule(ModuleDescPtr mod);
 static ModuleDescPtr test_module = NULL;
 static ModuleOwnerPtr test_owner = NULL;
 
+/* Counters for exactly-once test */
+static int teardown_call_count = 0;
+
 /* Simple module that does nothing - matches ModuleSetupProc signature */
 static void *
 dummy_setup(void *mod, void *options, int *errmaj, int *data)
