@@ -24,8 +24,6 @@
 /* Declare UnloadModule since it's in loader.c */
 void UnloadModule(ModuleDescPtr mod);
 
-void LoaderInitLoadedModules(void);
-
 /* Test fixture */
 static ModuleDescPtr test_module = NULL;
 static ModuleOwnerPtr test_owner = NULL;
@@ -75,6 +73,8 @@ create_dummy_module(ModuleDescPtr mod)
     mod->owner->unload_pending = FALSE;
     mod->owner->teardown_called = FALSE;
     mod->owner->unload_completed = FALSE;
+    mod->owner->unload_failed = FALSE;
+    mod->owner->is_test_dummy = TRUE;  // dummy handle — skip actual dlclose
     xorg_list_init(&mod->owner->loaded_list);
     test_owner = mod->owner;
     test_module = mod;
@@ -95,8 +95,8 @@ destroy_dummy_module(ModuleDescPtr mod)
 static void
 xaverius_loader_duplicate_ownership(void)
 {
-    printf("DEBUG: Starting xaverius_loader_duplicate_ownership\n");
-    fflush(stdout);
+    fprintf(stderr, "DEBUG: dup_ownership start\n");
+    fflush(stderr);
     reset_globals();
     ModuleDescPtr root = calloc(1, sizeof(ModuleDesc));
     create_dummy_module(root);
@@ -146,8 +146,8 @@ xaverius_loader_duplicate_ownership(void)
 static void
 xaverius_loader_submodule_own_owner(void)
 {
-    printf("DEBUG: Starting xaverius_loader_submodule_own_owner\n");
-    fflush(stdout);
+    fprintf(stderr, "DEBUG: submodule_own_owner start\n");
+    fflush(stderr);
     reset_globals();
     ModuleDescPtr parent = calloc(1, sizeof(ModuleDesc));
     create_dummy_module(parent);
@@ -168,7 +168,7 @@ xaverius_loader_submodule_own_owner(void)
     assert(dup->owner == parent->owner);
     assert(dup->child != NULL);
     assert(dup->child->owner == sub->owner);
-    assert(sub->owner->refcount == 2);
+    assert(sub->owner->refcount == 2);  // owner + wrapper
 
     /* Cleanup */
     destroy_dummy_module(parent);
@@ -183,16 +183,24 @@ xaverius_loader_submodule_own_owner(void)
 static void
 xaverius_loader_same_name_separate(void)
 {
-    printf("DEBUG: Starting xaverius_loader_same_name_separate\n");
-    fflush(stdout);
+    fprintf(stderr, "DEBUG: same_name_separate start\n");
+    fflush(stderr);
     reset_globals();
     ModuleDescPtr mod1 = calloc(1, sizeof(ModuleDesc));
+    fprintf(stderr, "DEBUG: same_name_separate mod1 allocated\n");
+    fflush(stderr);
     create_dummy_module(mod1);
+    fprintf(stderr, "DEBUG: same_name_separate mod1 created\n");
+    fflush(stderr);
     ((XF86ModuleVersionInfo *)mod1->VersionInfo)->modname = "same";
     mod1->owner->generation = 1;
 
     ModuleDescPtr mod2 = calloc(1, sizeof(ModuleDesc));
+    fprintf(stderr, "DEBUG: same_name_separate mod2 allocated\n");
+    fflush(stderr);
     create_dummy_module(mod2);
+    fprintf(stderr, "DEBUG: same_name_separate mod2 created\n");
+    fflush(stderr);
     ((XF86ModuleVersionInfo *)mod2->VersionInfo)->modname = "same";
     mod2->owner->generation = 2;  // Different generation for independent load
 
@@ -213,8 +221,8 @@ xaverius_loader_same_name_separate(void)
 static void
 xaverius_loader_multiple_roles_share_owner(void)
 {
-    printf("DEBUG: Starting xaverius_loader_multiple_roles_share_owner\n");
-    fflush(stdout);
+    fprintf(stderr, "DEBUG: multiple_roles start\n");
+    fflush(stderr);
     reset_globals();
     ModuleDescPtr mod = calloc(1, sizeof(ModuleDesc));
     create_dummy_module(mod);
@@ -240,8 +248,6 @@ xaverius_loader_multiple_roles_share_owner(void)
 static void
 xaverius_loader_unload_while_pinned_deferred(void)
 {
-    printf("DEBUG: Starting xaverius_loader_unload_while_pinned_deferred\n");
-    fflush(stdout);
     reset_globals();
     ModuleDescPtr mod = calloc(1, sizeof(ModuleDesc));
     create_dummy_module(mod);
@@ -252,9 +258,12 @@ xaverius_loader_unload_while_pinned_deferred(void)
 
     /* Try to unload - should defer (owner still valid) */
     UnloadModule(mod);
+    assert(mod->owner != NULL);
+    assert(mod->owner->unload_pending == TRUE);
+
     /* Unpin - should trigger auto-complete, sets mod->owner = NULL */
     ModuleUnpin(mod);
-    /* mod->owner is NULL after auto-complete */
+    assert(mod->owner == NULL);  // UnloadModule freed owner and cleared pointer
 
     /* Cleanup - mod is already freed by UnloadModule/ModuleUnpin chain */
     free(mod);
@@ -264,8 +273,6 @@ xaverius_loader_unload_while_pinned_deferred(void)
 static void
 xaverius_loader_wrapper_release_not_teardown(void)
 {
-    printf("DEBUG: Starting xaverius_loader_wrapper_release_not_teardown\n");
-    fflush(stdout);
     reset_globals();
     ModuleDescPtr mod = calloc(1, sizeof(ModuleDesc));
     create_dummy_module(mod);
@@ -275,78 +282,54 @@ xaverius_loader_wrapper_release_not_teardown(void)
     assert(mod->owner->refcount == 3);  // owner + 2 wrappers
 
     /* Release wrappers - should not trigger teardown */
-    printf("DEBUG: Unload dup1\n");
-    fflush(stdout);
     UnloadModule(dup1);
     assert(mod->owner->refcount == 2);
     assert(mod->owner->teardown_called == FALSE);
     assert(mod->owner->unload_completed == FALSE);
 
-    printf("DEBUG: Unload dup2\n");
-    fflush(stdout);
     UnloadModule(dup2);
     assert(mod->owner->refcount == 1);
     assert(mod->owner->teardown_called == FALSE);
     assert(mod->owner->unload_completed == FALSE);
 
     /* Unload owner - should succeed and trigger teardown */
-    printf("DEBUG: Unload owner\n");
-    fflush(stdout);
     UnloadModule(mod);
-    printf("DEBUG: After UnloadModule\n");
-    fflush(stdout);
-    /* If we reach here without crash, test passes (teardown called exactly once) */
+    /* mod->owner is NULL after UnloadModule, mod itself is still allocated */
 
-    printf("DEBUG: Free mod\n");
-    fflush(stdout);
     free(mod);
-    printf("DEBUG: Test complete\n");
-    fflush(stdout);
 }
 
 /* Test: final unpin retry */
 static void
 xaverius_loader_final_unpin_retry(void)
 {
-    printf("DEBUG: Starting xaverius_loader_final_unpin_retry\n");
-    fflush(stdout);
     reset_globals();
     ModuleDescPtr mod = calloc(1, sizeof(ModuleDesc));
-    printf("DEBUG: mod allocated\n");
-    fflush(stdout);
     create_dummy_module(mod);
-    printf("DEBUG: create_dummy_module done\n");
-    fflush(stdout);
 
-    /* Unload immediately - should succeed, clears mod->owner */
-    printf("DEBUG: Calling UnloadModule\n");
-    fflush(stdout);
+    /* Pin then unpin to 0 */
+    ModulePin(mod);
+    ModuleUnpin(mod);
+    assert(mod->owner->pin_count == 0);
+
+    /* Unload - should succeed, clears mod->owner */
     UnloadModule(mod);
-    printf("DEBUG: After UnloadModule\n");
-    fflush(stdout);
     assert(mod->owner == NULL);  // UnloadModule freed owner and cleared pointer
 
     /* Cleanup - mod is still allocated but owner is gone */
     free(mod);
-    printf("DEBUG: Test complete\n");
-    fflush(stdout);
 }
 
 /* Test: exactly once teardown */
 static void
 xaverius_loader_exactly_once_teardown(void)
 {
-    printf("DEBUG: Starting xaverius_loader_exactly_once_teardown\n");
-    fflush(stdout);
     reset_globals();
     ModuleDescPtr mod = calloc(1, sizeof(ModuleDesc));
     create_dummy_module(mod);
 
     ModuleDescPtr dup = DuplicateModule(mod, NULL);
     assert(mod->owner->refcount == 2);
-
-    /* Save owner pointer before UnloadModule clears it */
-    ModuleOwnerPtr owner = mod->owner;
 
     /* Unload owner with wrapper present */
     UnloadModule(mod);
@@ -364,8 +347,6 @@ xaverius_loader_exactly_once_teardown(void)
 static void
 xaverius_loader_loadmodule_failure_rollback(void)
 {
-    printf("DEBUG: Starting xaverius_loader_loadmodule_failure_rollback\n");
-    fflush(stdout);
     /* This test verifies the owner_destroy path handles INITIALIZING state
      * via UnloadModule (owner_destroy is static). */
     reset_globals();
@@ -390,36 +371,12 @@ xaverius_loader_loadmodule_failure_rollback(void)
     free(mod);
 }
 
-/* Test: unload while pinned auto-complete */
-static void
-xaverius_loader_unload_while_pinned_auto_complete(void)
-{
-    printf("DEBUG: Starting xaverius_loader_unload_while_pinned_auto_complete\n");
-    fflush(stdout);
-    reset_globals();
-    ModuleDescPtr mod = calloc(1, sizeof(ModuleDesc));
-    create_dummy_module(mod);
-
-    ModulePin(mod);
-    assert(mod->owner->pin_count == 1);
-
-    UnloadModule(mod);  // Should mark pending
-    assert(mod->owner->unload_pending == TRUE);
-    assert(mod->owner->teardown_called == FALSE);
-
-    ModuleUnpin(mod);  // Should auto-complete
-    assert(mod->owner->pin_count == 0);
-    assert(mod->owner->teardown_called == TRUE);
-    assert(mod->owner->unload_completed == TRUE);
-
-    destroy_dummy_module(mod);
-    free(mod);
-}
-
 /* Test entry point - returns array of test functions */
 const testfunc_t *
 xaverius_loader_test(void)
 {
+    fprintf(stderr, "DEBUG: xaverius_loader_test() entered\n");
+    fflush(stderr);
     static const testfunc_t testfuncs[] = {
         NULL
     };

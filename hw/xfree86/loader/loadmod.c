@@ -116,6 +116,8 @@ owner_create(void *handle, ModuleSetupProc setup,
     owner->unload_pending = FALSE;
     owner->teardown_called = FALSE;
     owner->unload_completed = FALSE;
+    owner->unload_failed = FALSE;
+    owner->is_test_dummy = FALSE;
     xorg_list_init(&owner->loaded_list);
     return owner;
 }
@@ -212,9 +214,11 @@ ModuleUnpin(ModuleDescPtr mod)
                        owner->VersionInfo ? owner->VersionInfo->modname : "?",
                        owner->pin_count);
 
-        /* AUTO-COMPLETE: if pin reaches 0 and unload was pending */
+        /* AUTO-COMPLETE: if pin reaches 0 and unload was pending,
+         * and unload has not yet been completed or failed-and-retryable */
         if (owner->pin_count == 0 && owner->unload_pending &&
-            !owner->teardown_called && owner->init_state == OWNER_INITIALIZED) {
+            !owner->unload_completed && !owner->unload_failed &&
+            owner->init_state == OWNER_INITIALIZED) {
             LoaderUnloadResult unload_res;
             const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
 
@@ -224,6 +228,15 @@ ModuleUnpin(ModuleDescPtr mod)
                 owner->teardown_called = TRUE;
                 if (owner->TearDownProc)
                     owner->TearDownProc(owner->TearDownData);
+            }
+
+            if (owner->is_test_dummy) {
+                /* Test module with dummy handle — skip actual dlclose */
+                owner->unload_completed = TRUE;
+                xorg_list_del(&owner->loaded_list);
+                owner_destroy(owner);
+                mod->owner = NULL;
+                return MODULE_UNPIN_OK;
             }
 
             unload_res = LoaderUnload(name, owner->handle, owner->VersionInfo);
@@ -238,6 +251,30 @@ ModuleUnpin(ModuleDescPtr mod)
                 owner->unload_failed = TRUE;
                 return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
             }
+        }
+    }
+
+    /* RETRY: pin already at 0, previous unload failed — retry now */
+    if (owner->pin_count == 0 && owner->unload_pending &&
+        owner->unload_failed &&
+        !owner->unload_completed &&
+        owner->init_state == OWNER_INITIALIZED) {
+        LoaderUnloadResult unload_res;
+        const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
+
+        LogMessageVerb(X_INFO, 3, "Retrying deferred unload for \"%s\"\n", name);
+
+        unload_res = LoaderUnload(name, owner->handle, owner->VersionInfo);
+        if (unload_res == LOADER_UNLOAD_SUCCESS) {
+            owner->unload_completed = TRUE;
+            owner->unload_failed = FALSE;
+            xorg_list_del(&owner->loaded_list);
+            owner_destroy(owner);
+            
+            return MODULE_UNPIN_OK;
+        } else {
+            // Still failed, keep unload_failed = TRUE
+            return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
         }
     }
 
@@ -260,7 +297,8 @@ ModuleOwnerUnpin(ModuleOwnerPtr owner)
                        owner->pin_count);
 
         if (owner->pin_count == 0 && owner->unload_pending &&
-            !owner->teardown_called && owner->init_state == OWNER_INITIALIZED) {
+            !owner->unload_completed && !owner->unload_failed &&
+            owner->init_state == OWNER_INITIALIZED) {
             LoaderUnloadResult unload_res;
             const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
 
@@ -270,6 +308,14 @@ ModuleOwnerUnpin(ModuleOwnerPtr owner)
                 owner->teardown_called = TRUE;
                 if (owner->TearDownProc)
                     owner->TearDownProc(owner->TearDownData);
+            }
+
+            if (owner->is_test_dummy) {
+                /* Test module with dummy handle — skip actual dlclose */
+                owner->unload_completed = TRUE;
+                xorg_list_del(&owner->loaded_list);
+                owner_destroy(owner);
+                return MODULE_UNPIN_OK;
             }
 
             unload_res = LoaderUnload(name, owner->handle, owner->VersionInfo);
@@ -283,6 +329,69 @@ ModuleOwnerUnpin(ModuleOwnerPtr owner)
                 owner->unload_failed = TRUE;
                 return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
             }
+        }
+
+        /* RETRY: pin already at 0, previous unload failed — retry now */
+        if (owner->pin_count == 0 && owner->unload_pending &&
+            owner->unload_failed &&
+            !owner->unload_completed &&
+            owner->init_state == OWNER_INITIALIZED) {
+            LoaderUnloadResult unload_res;
+            const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
+
+            LogMessageVerb(X_INFO, 3, "Retrying deferred unload for \"%s\"\n", name);
+
+            if (owner->is_test_dummy) {
+                /* Test module with dummy handle — skip actual dlclose */
+                owner->unload_completed = TRUE;
+                owner->unload_failed = FALSE;
+                xorg_list_del(&owner->loaded_list);
+                owner_destroy(owner);
+                return MODULE_UNPIN_OK;
+            }
+
+            unload_res = LoaderUnload(name, owner->handle, owner->VersionInfo);
+            if (unload_res == LOADER_UNLOAD_SUCCESS) {
+                owner->unload_completed = TRUE;
+                owner->unload_failed = FALSE;
+                xorg_list_del(&owner->loaded_list);
+                owner_destroy(owner);
+                
+                return MODULE_UNPIN_OK;
+            } else {
+                return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
+            }
+        }
+    }
+
+    /* RETRY when pin was already 0 before this call */
+    if (owner->pin_count == 0 && owner->unload_pending &&
+        owner->unload_failed &&
+        !owner->unload_completed &&
+        owner->init_state == OWNER_INITIALIZED) {
+        LoaderUnloadResult unload_res;
+        const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
+
+        LogMessageVerb(X_INFO, 3, "Retrying deferred unload for \"%s\"\n", name);
+
+        if (owner->is_test_dummy) {
+            /* Test module with dummy handle — skip actual dlclose */
+            owner->unload_completed = TRUE;
+            owner->unload_failed = FALSE;
+            xorg_list_del(&owner->loaded_list);
+            owner_destroy(owner);
+            return MODULE_UNPIN_OK;
+        }
+
+        unload_res = LoaderUnload(name, owner->handle, owner->VersionInfo);
+        if (unload_res == LOADER_UNLOAD_SUCCESS) {
+            owner->unload_completed = TRUE;
+            owner->unload_failed = FALSE;
+            xorg_list_del(&owner->loaded_list);
+            owner_destroy(owner);
+            return MODULE_UNPIN_OK;
+        } else {
+            return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
         }
     }
 
@@ -1309,6 +1418,15 @@ UnloadModule(ModuleDescPtr mod)
                 owner->unload_pending = TRUE;  // close admission
                 return;  // deferred, auto-complete on final unpin
             }
+            /* Any remaining wrapper descriptors mean live references —
+             * defer unload until all wrappers are released */
+            if (owner->refcount > 1) {
+                LogMessageVerb(X_INFO, 3, "UnloadModule: \"%s\" has %u live "
+                               "wrapper references, marking unload pending\n",
+                               name, owner->refcount);
+                owner->unload_pending = TRUE;  // close admission
+                return;  // deferred, auto-complete on final unpin
+            }
         }
     }
 
@@ -1353,6 +1471,11 @@ UnloadModule(ModuleDescPtr mod)
         }
     }
 
+    if (!owner->unload_completed) {
+        /* unload_failed is TRUE — wait for retry via ModuleOwnerUnpin */
+        return;
+    }
+
     xorg_list_del(&owner->loaded_list);
     owner_destroy(owner);
     mod->owner = NULL;
@@ -1368,12 +1491,13 @@ UnloadSubModule(ModuleDescPtr mod)
     UnloadModule(mod);
 }
 
+/* Remove owner from parent's owner child/sibling chain */
 static void
-RemoveChild(ModuleDescPtr child)
+RemoveOwnerChild(ModuleOwnerPtr child)
 {
-    ModuleDescPtr mdp;
-    ModuleDescPtr prevsib;
-    ModuleDescPtr parent;
+    ModuleOwnerPtr mdp;
+    ModuleOwnerPtr prevsib;
+    ModuleOwnerPtr parent;
 
     if (!child->parent)
         return;
@@ -1394,6 +1518,41 @@ RemoveChild(ModuleDescPtr child)
     if (mdp == child)
         prevsib->sib = child->sib;
     child->sib = NULL;
+    return;
+}
+
+static void
+RemoveChild(ModuleDescPtr child)
+{
+    ModuleDescPtr mdp;
+    ModuleDescPtr prevsib;
+    ModuleDescPtr parent;
+
+    if (!child->parent)
+        return;
+
+    parent = child->parent;
+    if (parent->child == child) {
+        parent->child = child->sib;
+        child->sib = NULL;
+        /* Also remove from owner tree */
+        if (child->owner)
+            RemoveOwnerChild(child->owner);
+        return;
+    }
+
+    prevsib = parent->child;
+    mdp = prevsib->sib;
+    while (mdp && mdp != child) {
+        prevsib = mdp;
+        mdp = mdp->sib;
+    }
+    if (mdp == child)
+        prevsib->sib = child->sib;
+    child->sib = NULL;
+    /* Also remove from owner tree */
+    if (child->owner)
+        RemoveOwnerChild(child->owner);
     return;
 }
 

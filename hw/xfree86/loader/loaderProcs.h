@@ -84,6 +84,7 @@ struct _XaveriusModuleOwner {
     Bool teardown_called;                  // exactly-once guard
     Bool unload_completed;                 // teardown+unload succeeded
     Bool unload_failed;                    // final unload failed, retry possible
+    Bool is_test_dummy;                    // test module with dummy handle, skip dlclose
     ModuleOwnerInitState init_state;       // initialization/rollback state
     struct xorg_list loaded_list;          // for moduleLoadedList (owner instance only)
 };

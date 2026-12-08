@@ -1025,8 +1025,15 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
         r->release_module_role(r);
 
     /* Release loader pin if this role was pinning a module. */
-    if (r->module_owner != NULL)
-        ModuleOwnerUnpin(r->module_owner);
+    if (r->module_owner != NULL) {
+        ModuleUnpinResult unpin_res = ModuleOwnerUnpin(r->module_owner);
+        if (unpin_res == MODULE_UNPIN_FINAL_UNLOAD_FAILED) {
+            /* Failed final unload — preserve role for retry.
+             * Do NOT free the role or its lease. */
+            r->quarantined = 1;
+            return;
+        }
+    }
 
     if (!xorg_list_is_empty(&r->list)) {
         xorg_list_del(&r->list);
@@ -1124,8 +1131,13 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     }
 
     /* Release loader pin if this role was pinning a module. */
-    if (r->module_owner != NULL)
-        ModuleOwnerUnpin(r->module_owner);
+    if (r->module_owner != NULL) {
+        ModuleUnpinResult unpin_res = ModuleOwnerUnpin(r->module_owner);
+        if (unpin_res == MODULE_UNPIN_FINAL_UNLOAD_FAILED) {
+            /* Failed final unload — preserve role for retry. */
+            return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+        }
+    }
 
     /* Lease released successfully — safe to free role storage. */
     if (!xorg_list_is_empty(&r->list)) {

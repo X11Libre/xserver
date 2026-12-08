@@ -82,6 +82,34 @@ LoaderUnload(const char *name, void *handle, const XF86ModuleVersionInfo *versio
     return LOADER_UNLOAD_SUCCESS;  // no actual dlclose on stub platforms
 }
 
+ModuleUnpinResult
+ModulePin(ModuleDescPtr mod)
+{
+    (void)mod;
+    return MODULE_UNPIN_OK;  // stub: no actual pinning on stub platforms
+}
+
+ModuleUnpinResult
+ModuleUnpin(ModuleDescPtr mod)
+{
+    (void)mod;
+    return MODULE_UNPIN_OK;  // stub: no actual unpinning on stub platforms
+}
+
+ModuleUnpinResult
+ModuleOwnerPin(ModuleOwnerPtr owner)
+{
+    (void)owner;
+    return MODULE_UNPIN_OK;  // stub: no actual pinning on stub platforms
+}
+
+ModuleUnpinResult
+ModuleOwnerUnpin(ModuleOwnerPtr owner)
+{
+    (void)owner;
+    return MODULE_UNPIN_OK;  // stub: no actual unpinning on stub platforms
+}
+
 Bool LoaderIgnoreAbi = FALSE;
 Bool is_nvidia_proprietary = FALSE;
 
