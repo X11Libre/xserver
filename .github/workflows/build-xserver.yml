@@ -186,6 +186,7 @@ jobs:
             !startsWith(github.ref, 'refs/tags/')
         outputs:
             abi_changed: ${{ steps.detect.outputs.abi_changed }}
+            sdk_pipeline_changed: ${{ steps.sdk-pipeline.outputs.changed }}
         env:
             BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         steps:
@@ -243,6 +244,15 @@ jobs:
             - name: compare base and head
               id: detect
               run: .github/scripts/abi-detect.sh abi-work "$BASE_SHA" "$GITHUB_SHA"
+
+            - name: detect SDK pipeline changes
+              id: sdk-pipeline
+              run: |
+                  if git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- .github/workflows/build-xserver.yml; then
+                      echo "changed=false" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "changed=true" >> "$GITHUB_OUTPUT"
+                  fi
 
             - name: pack the base stage
               id: pack-base
@@ -443,6 +453,7 @@ jobs:
             !cancelled() &&
             (needs.abi-changes-check.outputs.abi_changed == 'true' ||
              needs.abi-changes-check.result == 'failure' ||
+             needs.abi-changes-check.outputs.sdk_pipeline_changed == 'true' ||
              startsWith(github.ref, 'refs/tags/'))
         permissions:
             contents: read
@@ -492,6 +503,7 @@ jobs:
             !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
             (needs.abi-changes-check.outputs.abi_changed == 'true' ||
              needs.abi-changes-check.result == 'failure' ||
+             needs.abi-changes-check.outputs.sdk_pipeline_changed == 'true' ||
              startsWith(github.ref, 'refs/tags/'))
         permissions:
             contents: read
@@ -544,8 +556,12 @@ jobs:
             !cancelled() && needs.build-sdk-image.result == 'success' &&
             (needs.abi-changes-check.outputs.abi_changed == 'true' ||
              needs.abi-changes-check.result == 'failure' ||
+             needs.abi-changes-check.outputs.sdk_pipeline_changed == 'true' ||
              startsWith(github.ref, 'refs/tags/'))
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: read
         # The SDK + prereqs live at /opt/x11 in the image; override the
         # workflow-level X11_PREFIX (which points at the host /home/runner path)
         # so conf.sh derives PKG_CONFIG_PATH from the in-image prefix.
@@ -554,10 +570,12 @@ jobs:
             X11_BUILD_DIR: /opt/x11-build
         # Run in the per-commit SDK image: the xserver SDK + all build deps are
         # baked in under /opt/x11, so each driver job only compiles the driver
-        # (no apt, no prereq build, no cache restore). The image is public, so it
-        # pulls anonymously — no credentials / packages permission needed.
+        # (no apt, no prereq build, no cache restore).
         container:
             image: ${{ needs.build-sdk-image.outputs.image }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
         strategy:
             fail-fast: false
             matrix:
