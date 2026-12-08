@@ -25,7 +25,7 @@ concurrency:
 jobs:
     xserver-build-ubuntu-no-gbm:
         env:
-            MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dgbm=false -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
+            MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dgbm=false -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false -Dxsixel=true
             LIBGL_ALWAYS_SOFTWARE: 1
             GALLIUM_DRIVER: llvmpipe
             PIGLIT_PLATFORM: x11_egl
@@ -66,7 +66,7 @@ jobs:
 
     xserver-build-ubuntu:
         env:
-            MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
+            MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false -Dxsixel=true
             LIBGL_ALWAYS_SOFTWARE: 1
             GALLIUM_DRIVER: llvmpipe
             PIGLIT_PLATFORM: x11_egl
@@ -273,7 +273,7 @@ jobs:
 
     xserver-build-ubuntu-debug:
         env:
-            MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
+            MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false -Dxsixel=true
             LIBGL_ALWAYS_SOFTWARE: 1
             GALLIUM_DRIVER: llvmpipe
             PIGLIT_PLATFORM: x11_egl
@@ -316,7 +316,7 @@ jobs:
         # one-element stack write past valuators[MAX_VALUATORS].
         env:
             MESON_BUILDDIR: "__BUILD-asan"
-            MESON_ARGS: --buildtype=debug -Db_sanitize=address -Dprefix=/usr -Dwerror=true -Dxcsecurity=true -Dgbm=false -Dxorg=true -Dxvfb=false -Dxnest=false -Dxephyr=false -Dxfbdev=false -Dtest_xephyr_gles=false
+            MESON_ARGS: --buildtype=debug -Db_sanitize=address -Dprefix=/usr -Dwerror=true -Dxcsecurity=true -Dgbm=false -Dxorg=true -Dxvfb=false -Dxnest=false -Dxephyr=false -Dxfbdev=false -Dtest_xephyr_gles=false -Dxsixel=true
             ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
             XLIBRE_TEST: xtest_test
         runs-on: ubuntu-latest
@@ -347,6 +347,9 @@ jobs:
 
             - name: run XTEST request-path test under AddressSanitizer
               run: meson test -C "$MESON_BUILDDIR" unit --no-rebuild --print-errorlogs
+
+            - name: run Xsixel tests under AddressSanitizer
+              run: meson test -C "$MESON_BUILDDIR" --suite xsixel --no-rebuild --print-errorlogs
 
             - name: archive ASan build logs
               if: always()
