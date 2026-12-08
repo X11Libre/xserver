@@ -350,6 +350,7 @@ conf_data.set('XORGSERVER', build_xorg ? '1' : false)
 conf_data.set_quoted('XCONFIGFILE', 'xorg.conf')
 conf_data.set_quoted('__XSERVERNAME__', 'Xorg')
 conf_data.set('WITH_VGAHW', build_vgahw ? '1' : false)
+conf_data.set('WITH_INT10', int10 != 'false' ? '1' : false)
 
 conf_data.set('CSRG_BASED', csrg_based ? '1' : false)
 conf_data.set('CONFIG_BSD_CONSOLE',
