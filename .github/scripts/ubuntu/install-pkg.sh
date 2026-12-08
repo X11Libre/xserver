@@ -7,6 +7,9 @@ set -e
 # Packages which are needed by this script, but not for the xserver build
 EPHEMERAL="
 	libexpat-dev
+	ffmpeg
+	libsixel-bin
+	python3-xlib
 	libgles2-mesa-dev
 	libxkbcommon-dev
 	python3-pytest
@@ -41,6 +44,8 @@ apt-get install -y \
 	libgles2 \
 	libglx-mesa0 \
 	libinput10 \
+	libncurses-dev \
+	libsixel-dev \
 	libinput-dev \
 	libpciaccess-dev \
 	libpixman-1-dev \
