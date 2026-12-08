@@ -48,6 +48,18 @@ LoaderClose(void)
     LoaderClosePath();
 }
 
+void
+LoaderInitPath(void)
+{
+    /* Stub: no path initialization on stub platforms */
+}
+
+void
+LoaderClosePath(void)
+{
+    /* Stub: no path cleanup on stub platforms */
+}
+
 void *
 LoaderOpen(const char *module, int *errmaj)
 {

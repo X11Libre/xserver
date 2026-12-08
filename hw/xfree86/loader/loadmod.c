@@ -1457,8 +1457,7 @@ UnloadModule(ModuleDescPtr mod)
         }
     }
 
-teardown:
-    /* Teardown path: pin_count==0, refcount==1 (owner) or 0 (wrappers released) */
+/* Teardown path: pin_count==0, refcount==1 (owner) or 0 (wrappers released) */
     if (owner->init_state != OWNER_INITIALIZED) {
         /* Failed initialization: no TearDownProc, no LoaderUnload */
         xorg_list_del(&owner->loaded_list);
