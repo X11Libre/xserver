@@ -2131,6 +2131,32 @@ RecordConvertMinorOpInfoToRanges(RecordMinorOpPtr pMinOpInfo,
     return Success;
 }                               /* RecordConvertMinorOpInfoToRanges */
 
+
+/* RecordSwapRanges
+ *
+ * Arguments:
+ *     pRanges is an array of xRecordRanges.
+ *     nRanges is the number of elements in pRanges.
+ *
+ * Returns: nothing.
+ *
+ * Side Effects:
+ *     The 16 bit fields of each xRecordRange are byte swapped.
+ */
+static void
+RecordSwapRanges(xRecordRange *pRanges, int nRanges)
+{
+    int i;
+
+    for (i = 0; i < nRanges; i++, pRanges++) {
+        swaps(&pRanges->extRequestsMinorFirst);
+        swaps(&pRanges->extRequestsMinorLast);
+        swaps(&pRanges->extRepliesMinorFirst);
+        swaps(&pRanges->extRepliesMinorLast);
+    }
+}                               /* RecordSwapRanges */
+
+
 static int
 ProcRecordGetContext(ClientPtr client)
 {
