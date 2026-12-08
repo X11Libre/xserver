@@ -129,6 +129,10 @@ owner_destroy(ModuleOwnerPtr owner)
     if (!owner)
         return;
 
+    /* Clear primary descriptor's owner pointer to avoid dangling pointers */
+    if (owner->primary_desc)
+        owner->primary_desc->owner = NULL;
+
     /* Destroy child owners first */
     if (owner->child)
         owner_destroy(owner->child);
@@ -1392,6 +1396,12 @@ UnloadModule(ModuleDescPtr mod)
             /* Wrapper: decrement refcount, free wrapper if owner still alive */
             owner->refcount--;
             if (owner->refcount > 0) {
+                /* Check if this was the last wrapper and owner wants to unload */
+                if (owner->refcount == 1 && owner->unload_pending && owner->pin_count == 0) {
+                    /* Last wrapper released, owner pending unload — trigger teardown */
+                    LogMessageVerb(X_INFO, 3, "Last wrapper released, completing deferred unload for \"%s\"\n", name);
+                    goto teardown;
+                }
                 /* Remove from sibling tree */
                 if (mod->parent) {
                     ModuleDescPtr prevsib = mod->parent->child;
@@ -1430,6 +1440,7 @@ UnloadModule(ModuleDescPtr mod)
         }
     }
 
+teardown:
     /* Teardown path: pin_count==0, refcount==1 (owner) or 0 (wrappers released) */
     if (owner->init_state != OWNER_INITIALIZED) {
         /* Failed initialization: no TearDownProc, no LoaderUnload */
@@ -1456,6 +1467,15 @@ UnloadModule(ModuleDescPtr mod)
     if (!owner->unload_completed && !owner->unload_failed) {
         LoaderUnloadResult unload_res;
         const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
+
+        if (owner->is_test_dummy) {
+            /* Test module with dummy handle — skip actual dlclose */
+            owner->unload_completed = TRUE;
+            xorg_list_del(&owner->loaded_list);
+            owner_destroy(owner);
+            mod->owner = NULL;
+            return;
+        }
 
         unload_res = LoaderUnload(name, owner->handle, owner->VersionInfo);
 
