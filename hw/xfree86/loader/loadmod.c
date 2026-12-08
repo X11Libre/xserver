@@ -782,6 +782,9 @@ extern XF86ModuleData exaModuleData;
 #ifdef WITH_INT10
 extern XF86ModuleData int10ModuleData;
 #endif
+#if defined(GLAMOR) && defined(GLAMOR_HAS_GBM)
+extern XF86ModuleData glamoreglModuleData;
+#endif
 
 /* Modules linked into the server register their module data here. */
 static const BuiltinModule builtin_modules[] = {
@@ -795,6 +798,9 @@ static const BuiltinModule builtin_modules[] = {
     { "exa", &exaModuleData },
 #ifdef WITH_INT10
     { "int10", &int10ModuleData },
+#endif
+#if defined(GLAMOR) && defined(GLAMOR_HAS_GBM)
+    { "glamoregl", &glamoreglModuleData },
 #endif
     { NULL, NULL }
 };
