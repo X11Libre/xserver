@@ -140,6 +140,12 @@ void *
 LoaderSymbolFromModule(void *handle, const char *name)
 {
     ModuleDescPtr mod = handle;
+    if (!mod) {
+        return NULL;
+    }
+    if (!mod->handle) {
+        return LoaderSymbol(name);
+    }
     return dlsym(mod->handle, name);
 }
 
