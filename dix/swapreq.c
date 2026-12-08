@@ -136,18 +136,6 @@ SProcUngrabKey(ClientPtr client)
 }
 
 int _X_COLD
-SProcTranslateCoords(ClientPtr client)
-{
-    REQUEST(xTranslateCoordsReq);
-    REQUEST_SIZE_MATCH(xTranslateCoordsReq);
-    swapl(&stuff->srcWid);
-    swapl(&stuff->dstWid);
-    swaps(&stuff->srcX);
-    swaps(&stuff->srcY);
-    return ((*ProcVector[X_TranslateCoords]) (client));
-}
-
-int _X_COLD
 SProcSetInputFocus(ClientPtr client)
 {
     REQUEST(xSetInputFocusReq);
