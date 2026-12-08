@@ -62,6 +62,9 @@ if build_vgahw
 endif
 subdir('xext')
 subdir('xkb')
+if build_glamor and build_gbm
+    subdir('glamor_egl')
+endif
 
 srcs_xorg = [
     '../../mi/miinitext.c',
@@ -97,6 +100,9 @@ xorg_link = [
     libxserver_exa,
     xorg_exa,
 ]
+if build_glamor and build_gbm
+    xorg_link += [xorg_glamoregl]
+endif
 xorg_link += [xorg_fbdevhw]
 xorg_link += [xorg_shadowfb]
 if build_vgahw
@@ -152,9 +158,6 @@ xserver_exec = executable(
 
 # subdirs for modules loadable by Xorg
 subdir('dixmods')
-if build_glamor and build_gbm
-    subdir('glamor_egl')
-endif
 subdir('drivers')
 
 install_symlink(
