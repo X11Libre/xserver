@@ -774,12 +774,14 @@ typedef struct {
 #ifdef WITH_VGAHW
 extern XF86ModuleData vgahwModuleData;
 #endif
+extern XF86ModuleData shadowfbModuleData;
 
 /* Modules linked into the server register their module data here. */
 static const BuiltinModule builtin_modules[] = {
 #ifdef WITH_VGAHW
     { "vgahw", &vgahwModuleData },
 #endif
+    { "shadowfb", &shadowfbModuleData },
     { NULL, NULL }
 };
 
