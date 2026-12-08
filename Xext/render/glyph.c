@@ -86,6 +86,7 @@ GlyphUninit(ScreenPtr pScreen)
 {
     PictureScreenPtr ps = GetPictureScreen(pScreen);
     GlyphPtr glyph;
+    PicturePtr pPicture;
     int fdepth, i;
 
     for (fdepth = 0; fdepth < GlyphFormatNum; fdepth++) {
@@ -95,10 +96,10 @@ GlyphUninit(ScreenPtr pScreen)
         for (i = 0; i < globalGlyphs[fdepth].hashSet->size; i++) {
             glyph = globalGlyphs[fdepth].table[i].glyph;
             if (glyph && glyph != DeletedGlyph) {
-                if (GetGlyphPicture(glyph, pScreen)) {
-                    FreePicture((void *) GetGlyphPicture(glyph, pScreen), 0);
+                pPicture = GetGlyphPicture(glyph, pScreen);
+                FreePicture((void *) pPicture, 0);
+                if (pPicture)
                     SetGlyphPicture(glyph, pScreen, NULL);
-                }
                 (*ps->UnrealizeGlyph) (pScreen, glyph);
             }
         }
@@ -234,8 +235,7 @@ static void
 FreeGlyphPicture(GlyphPtr glyph)
 {
     DIX_FOR_EACH_SCREEN({
-        if (GetGlyphPicture(glyph, walkScreen))
-            FreePicture((void *) GetGlyphPicture(glyph, walkScreen), 0);
+        FreePicture((void *) GetGlyphPicture(glyph, walkScreen), 0);
 
         PictureScreenPtr ps = GetPictureScreenIfSet(walkScreen);
         if (ps)
