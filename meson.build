@@ -782,8 +782,10 @@ xorg_c_args_xaverius += '-DXORG_NO_SDKSYMS'
 xorg_c_args_xaverius += ('-DXORG_MODULE_ABI_TAG="'+module_abi_tag+'"')
 
 # Check for dlopen support
-has_dlfcn = cc.has_header('dlfcn.h')
-has_dl = dl_dep.found()
+has_dlopen = cc.has_function('dlopen', prefix: 'dlfcn.h', dependencies: dl_dep)
+has_dlclose = cc.has_function('dlclose', prefix: 'dlfcn.h', dependencies: dl_dep)
+has_dlsym = cc.has_function('dlsym', prefix: 'dlfcn.h', dependencies: dl_dep)
+has_dlopen_support = has_dlopen and has_dlclose and has_dlsym
 
 srcs_xorg_loader = [
     'hw/xfree86/loader/loader.c',
@@ -791,7 +793,9 @@ srcs_xorg_loader = [
 ]
 
 # Conditional xorg_loader build for platforms with/without dlopen support
-if has_dlfcn and has_dl and build_xorg
+has_dl = dl_dep.found()
+
+if has_dl and build_xorg
     xorg_loader = static_library('xorg_loader',
         srcs_xorg_loader,
         include_directories: [inc_xaverius],
@@ -805,6 +809,14 @@ else
         include_directories: [inc_xaverius],
         dependencies: [common_dep],
         c_args: xorg_c_args_xaverius + ['-DXORG_LOADER_STUB'],
+    )
+endif
+
+# Xaverius loader symbol test - only on platforms with dlopen support
+if has_dl
+    xorg_symbol_test = executable('xorg_symbol_test',
+        'hw/xfree86/loader/symbol-test.c',
+        dependencies: dl_dep,
     )
 endif
 

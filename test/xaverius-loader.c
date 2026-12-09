@@ -29,7 +29,8 @@ static ModuleDescPtr test_module = NULL;
 static ModuleOwnerPtr test_owner = NULL;
 
 /* Counters for exactly-once test */
-static int teardown_call_count = 0;
+int teardown_call_count = 0;
+int loader_unload_call_count = 0;
 
 /* Simple module that does nothing - matches ModuleSetupProc signature */
 static void *
@@ -100,7 +101,6 @@ destroy_dummy_module(ModuleDescPtr mod)
 static void
 xaverius_loader_duplicate_ownership(void)
 {
-    fprintf(stderr, "DEBUG: dup_ownership start\n");
     fflush(stderr);
     reset_globals();
     ModuleDescPtr root = calloc(1, sizeof(ModuleDesc));
@@ -151,7 +151,6 @@ xaverius_loader_duplicate_ownership(void)
 static void
 xaverius_loader_submodule_own_owner(void)
 {
-    fprintf(stderr, "DEBUG: submodule_own_owner start\n");
     fflush(stderr);
     reset_globals();
     ModuleDescPtr parent = calloc(1, sizeof(ModuleDesc));
@@ -188,23 +187,18 @@ xaverius_loader_submodule_own_owner(void)
 static void
 xaverius_loader_same_name_separate(void)
 {
-    fprintf(stderr, "DEBUG: same_name_separate start\n");
     fflush(stderr);
     reset_globals();
     ModuleDescPtr mod1 = calloc(1, sizeof(ModuleDesc));
-    fprintf(stderr, "DEBUG: same_name_separate mod1 allocated\n");
     fflush(stderr);
     create_dummy_module(mod1);
-    fprintf(stderr, "DEBUG: same_name_separate mod1 created\n");
     fflush(stderr);
     ((XF86ModuleVersionInfo *)mod1->VersionInfo)->modname = "same";
     mod1->owner->generation = 1;
 
     ModuleDescPtr mod2 = calloc(1, sizeof(ModuleDesc));
-    fprintf(stderr, "DEBUG: same_name_separate mod2 allocated\n");
     fflush(stderr);
     create_dummy_module(mod2);
-    fprintf(stderr, "DEBUG: same_name_separate mod2 created\n");
     fflush(stderr);
     ((XF86ModuleVersionInfo *)mod2->VersionInfo)->modname = "same";
     mod2->owner->generation = 2;  // Different generation for independent load
@@ -226,31 +220,24 @@ xaverius_loader_same_name_separate(void)
 static void
 xaverius_loader_multiple_roles_share_owner(void)
 {
-    fprintf(stderr, "DEBUG: multiple_roles start\n");
     fflush(stderr);
     reset_globals();
     ModuleDescPtr mod = calloc(1, sizeof(ModuleDesc));
     create_dummy_module(mod);
 
     /* Simulate multiple roles pinning the same owner */
-    fprintf(stderr, "DEBUG: multiple_roles ModulePin 1\n");
     fflush(stderr);
     ModulePin(mod);
-    fprintf(stderr, "DEBUG: multiple_roles ModulePin 2\n");
     fflush(stderr);
     ModulePin(mod);
-    fprintf(stderr, "DEBUG: multiple_roles ModulePin 3\n");
     fflush(stderr);
     ModulePin(mod);
     assert(mod->owner->pin_count == 3);
 
-    fprintf(stderr, "DEBUG: multiple_roles ModuleUnpin 1\n");
     fflush(stderr);
     ModuleUnpin(mod);
-    fprintf(stderr, "DEBUG: multiple_roles ModuleUnpin 2\n");
     fflush(stderr);
     ModuleUnpin(mod);
-    fprintf(stderr, "DEBUG: multiple_roles ModuleUnpin 3\n");
     fflush(stderr);
     ModuleUnpin(mod);
     assert(mod->owner->pin_count == 0);
@@ -396,7 +383,6 @@ xaverius_loader_loadmodule_failure_rollback(void)
 const testfunc_t *
 xaverius_loader_test(void)
 {
-    fprintf(stderr, "DEBUG: xaverius_loader_test() entered\n");
     fflush(stderr);
     static const testfunc_t testfuncs[] = {
         xaverius_loader_duplicate_ownership,
