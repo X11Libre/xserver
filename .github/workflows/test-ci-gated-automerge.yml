@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+name: Test CI-gated auto-merge
+
+on:
+    pull_request:
+
+permissions:
+    contents: read
+
+jobs:
+    unit-tests:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v6
+
+            - name: Run auto-merge gate unit tests
+              run: python3 -m unittest discover -s .github/scripts -p 'test_ci_gated_automerge.py' -v
