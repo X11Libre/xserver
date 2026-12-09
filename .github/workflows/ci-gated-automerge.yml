@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+name: CI-gated auto-merge
+
+on:
+    issue_comment:
+        types: [created]
+    pull_request_target:
+        types: [opened, synchronize, reopened, ready_for_review, edited]
+    check_run:
+        types: [completed]
+    status:
+    workflow_run:
+        workflows:
+            - Build X servers
+            - Build foreign architectures
+            - Test CI-gated auto-merge
+        types: [completed]
+
+permissions:
+    actions: read
+    checks: read
+    contents: write
+    issues: write
+    pull-requests: write
+    statuses: read
+
+concurrency:
+    group: ci-gated-automerge-${{ github.event.issue.number || github.event.pull_request.number || github.event.check_run.pull_requests[0].number || github.event.check_run.head_sha || github.event.workflow_run.pull_requests[0].number || github.event.workflow_run.head_branch || github.event.sha || github.run_id }}
+    cancel-in-progress: false
+
+jobs:
+    gate:
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+                github.event_name == 'workflow_run' ||
+                github.event_name == 'pull_request_target' ||
+                github.event_name == 'status' ||
+                (
+                    github.event_name == 'check_run' &&
+                    github.event.check_run.app.slug != 'github-actions'
+                ) ||
+                (
+                    github.event_name == 'issue_comment' &&
+                    (
+                        github.event.comment.body == '/ci-automerge' ||
+                        github.event.comment.body == '/ci-automerge cancel'
+                    )
+                )
+            )
+        runs-on: ubuntu-latest
+        steps:
+            - name: Check out the default branch
+              uses: actions/checkout@v6
+              with:
+                  ref: ${{ github.event.repository.default_branch }}
+
+            - name: Evaluate CI and merge opted-in PRs
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+              run: python3 .github/scripts/ci_gated_automerge.py

@@ -1,0 +1,284 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+
+import importlib.util
+import pathlib
+import unittest
+from unittest.mock import patch
+
+
+SCRIPT = pathlib.Path(__file__).with_name("ci_gated_automerge.py")
+SPEC = importlib.util.spec_from_file_location("ci_gated_automerge", SCRIPT)
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+class AutoMergeGateTests(unittest.TestCase):
+    def test_single_persistent_label_identifies_the_opt_in_actor(self):
+        labels = [{"name": "bug"}, {"name": "ci-am-metux"}]
+        self.assertEqual(MODULE.active_opt_in_actor(labels), "metux")
+
+    def test_no_or_ambiguous_state_labels_fail_closed(self):
+        self.assertIsNone(MODULE.active_opt_in_actor([]))
+        self.assertIsNone(
+            MODULE.active_opt_in_actor(
+                [{"name": "ci-am-metux"}, {"name": "ci-am-someone"}]
+            )
+        )
+        self.assertIsNone(MODULE.active_opt_in_actor([{"name": "ci-am-"}]))
+
+    def test_comment_deletion_does_not_change_persistent_opt_in_state(self):
+        labels = [{"name": "ci-am-metux"}]
+        self.assertEqual(MODULE.active_opt_in_actor(labels), "metux")
+        labels_after_comment_deletion = list(labels)
+        self.assertEqual(
+            MODULE.active_opt_in_actor(labels_after_comment_deletion), "metux"
+        )
+
+    def test_opt_in_is_read_from_pr_labels_not_comment_history(self):
+        with patch.object(
+            MODULE, "api_request", return_value=[{"name": "ci-am-metux"}]
+        ) as request, patch.object(
+            MODULE, "user_has_merge_permission", return_value=True
+        ):
+            self.assertTrue(MODULE.opt_in_is_active(4524))
+            request.assert_called_once_with(
+                "GET", "/issues/4524/labels?per_page=100"
+            )
+
+    def test_revoked_actor_permission_clears_the_persistent_opt_in(self):
+        with patch.object(
+            MODULE, "api_request", return_value=[{"name": "ci-am-former"}]
+        ), patch.object(
+            MODULE, "user_has_merge_permission", return_value=False
+        ), patch.object(MODULE, "set_opt_in_state") as clear_state:
+            self.assertFalse(MODULE.opt_in_is_active(4524))
+            clear_state.assert_called_once_with(4524, False, "former")
+
+    def test_enable_replaces_previous_actor_label(self):
+        with patch.object(
+            MODULE,
+            "api_request",
+            side_effect=[
+                [{"name": "ci-am-old"}, {"name": "bug"}],
+                {},
+                {},  # Existing actor label.
+                {},
+            ],
+        ) as request:
+            MODULE.set_opt_in_state(4524, True, "new")
+        self.assertEqual(
+            [call.args[:2] for call in request.call_args_list],
+            [
+                ("GET", "/issues/4524/labels?per_page=100"),
+                ("DELETE", "/issues/4524/labels/ci-am-old"),
+                ("GET", "/labels/ci-am-new"),
+                ("POST", "/issues/4524/labels"),
+            ],
+        )
+        self.assertEqual(
+            request.call_args_list[-1].args[2],
+            {"labels": ["ci-am-new"]},
+        )
+
+    def test_cancel_removes_persistent_state_without_replaying_comments(self):
+        with patch.object(
+            MODULE,
+            "api_request",
+            side_effect=[
+                [{"name": "ci-am-metux"}, {"name": "bug"}],
+                {},
+            ],
+        ) as request:
+            MODULE.set_opt_in_state(4524, False, "metux")
+        self.assertEqual(request.call_count, 2)
+        request.assert_any_call(
+            "DELETE", "/issues/4524/labels/ci-am-metux"
+        )
+
+    def test_opt_in_actor_permission_is_rechecked(self):
+        with patch.object(
+            MODULE, "user_has_merge_permission", return_value=False
+        ) as permission:
+            actor = MODULE.active_opt_in_actor(
+                [{"name": "ci-am-former-maintainer"}]
+            )
+            self.assertFalse(MODULE.user_has_merge_permission(actor))
+            permission.assert_called_once_with("former-maintainer")
+
+    def test_opt_in_label_is_normalized_and_namespaced(self):
+        self.assertEqual(MODULE.opt_in_label("Metux"), "ci-am-metux")
+
+    def test_only_merge_capable_roles_are_authorized(self):
+        with patch.object(
+            MODULE,
+            "api_request",
+            side_effect=[
+                {"permission": "admin"},
+                {"permission": "write"},
+                {"permission": "read"},
+                {"permission": "none"},
+            ],
+        ):
+            self.assertTrue(MODULE.user_has_merge_permission("admin-user"))
+            self.assertTrue(MODULE.user_has_merge_permission("maintainer-user"))
+            self.assertFalse(MODULE.user_has_merge_permission("triage-user"))
+            self.assertFalse(MODULE.user_has_merge_permission("outsider"))
+
+    def test_not_found_means_no_merge_permission(self):
+        with patch.object(
+            MODULE, "api_request", side_effect=MODULE.ApiError("HTTP 404: not found")
+        ):
+            self.assertFalse(MODULE.user_has_merge_permission("outsider"))
+
+    def test_no_legacy_status_contexts_do_not_block_ci(self):
+        self.assertTrue(
+            MODULE.legacy_statuses_are_green({"state": "pending", "statuses": []})[0]
+        )
+
+    def test_pending_legacy_status_context_blocks_ci(self):
+        combined = {
+            "state": "pending",
+            "statuses": [{"context": "external-ci", "state": "pending"}],
+        }
+        self.assertFalse(MODULE.legacy_statuses_are_green(combined)[0])
+
+    def test_successful_legacy_status_context_passes(self):
+        combined = {
+            "state": "success",
+            "statuses": [{"context": "external-ci", "state": "success"}],
+        }
+        self.assertTrue(MODULE.legacy_statuses_are_green(combined)[0])
+
+    def test_external_check_run_resolves_associated_pr(self):
+        previous = MODULE.EVENT_NAME
+        MODULE.EVENT_NAME = "check_run"
+        event = {
+            "check_run": {
+                "app": {"slug": "external-ci"},
+                "pull_requests": [{"number": 4524}],
+            }
+        }
+        try:
+            self.assertEqual(MODULE.get_event_pr_numbers(event), [4524])
+            event["check_run"]["app"]["slug"] = "github-actions"
+            self.assertEqual(MODULE.get_event_pr_numbers(event), [])
+        finally:
+            MODULE.EVENT_NAME = previous
+
+    def test_status_event_looks_up_associated_prs(self):
+        previous = MODULE.EVENT_NAME
+        MODULE.EVENT_NAME = "status"
+        try:
+            with patch.object(
+                MODULE, "api_request", return_value=[{"number": 4524}]
+            ) as request:
+                self.assertEqual(
+                    MODULE.get_event_pr_numbers({"sha": "abc"}),
+                    [4524],
+                )
+                request.assert_called_once_with("GET", "/commits/abc/pulls")
+        finally:
+            MODULE.EVENT_NAME = previous
+
+    def test_pull_request_target_event_resolves_the_pr_number(self):
+        previous = MODULE.EVENT_NAME
+        MODULE.EVENT_NAME = "pull_request_target"
+        try:
+            self.assertEqual(
+                MODULE.get_event_pr_numbers({"pull_request": {"number": 4524}}),
+                [4524],
+            )
+        finally:
+            MODULE.EVENT_NAME = previous
+
+    def test_foreign_arch_workflow_is_required_only_on_its_trigger_branches(self):
+        self.assertTrue(MODULE.branch_requires_foreign_arch_build("qemu/topic"))
+        self.assertTrue(MODULE.branch_requires_foreign_arch_build("release/25.0"))
+        self.assertFalse(MODULE.branch_requires_foreign_arch_build("feature/topic"))
+
+    def test_skipped_jobs_are_allowed_but_failures_are_not(self):
+        jobs = [
+            {"name": "build", "status": "completed", "conclusion": "success"},
+            {"name": "optional", "status": "completed", "conclusion": "skipped"},
+        ]
+        self.assertTrue(MODULE.jobs_are_green(jobs)[0])
+        self.assertTrue(MODULE.jobs_are_green(jobs, ("build",))[0])
+        self.assertFalse(MODULE.jobs_are_green(jobs, ("optional", "missing"))[0])
+        jobs.append(
+            {"name": "regression", "status": "completed", "conclusion": "failure"}
+        )
+        self.assertFalse(MODULE.jobs_are_green(jobs)[0])
+
+    def test_all_skipped_jobs_are_not_a_green_ci_run(self):
+        jobs = [
+            {"name": "optional", "status": "completed", "conclusion": "skipped"},
+        ]
+        self.assertFalse(MODULE.jobs_are_green(jobs)[0])
+
+    def test_incomplete_jobs_are_not_green(self):
+        jobs = [
+            {"name": "build", "status": "in_progress", "conclusion": None},
+        ]
+        self.assertFalse(MODULE.jobs_are_green(jobs)[0])
+
+    def test_latest_run_is_selected_per_workflow(self):
+        runs = [
+            {
+                "id": 10,
+                "workflow_id": 1,
+                "created_at": "2026-12-09T10:00:00Z",
+                "run_attempt": 1,
+            },
+            {
+                "id": 11,
+                "workflow_id": 1,
+                "created_at": "2026-12-09T10:01:00Z",
+                "run_attempt": 1,
+            },
+            {
+                "id": 12,
+                "workflow_id": 2,
+                "created_at": "2026-12-09T10:02:00Z",
+                "run_attempt": 1,
+            },
+        ]
+        selected = {run["workflow_id"]: run for run in MODULE.latest_runs_by_workflow(runs)}
+        self.assertEqual(selected[1]["id"], 11)
+        self.assertEqual(selected[2]["id"], 12)
+
+    def test_pr_association_is_exact(self):
+        run = {
+            "pull_requests": [
+                {
+                    "number": 45,
+                    "head": {"sha": "abc"},
+                    "base": {"sha": "def"},
+                }
+            ]
+        }
+        self.assertEqual(MODULE.pr_association(run, 45)["base"]["sha"], "def")
+        self.assertIsNone(MODULE.pr_association(run, 46))
+
+    def test_fork_and_draft_prs_are_rejected(self):
+        pr = {
+            "state": "open",
+            "draft": False,
+            "base": {"ref": "master"},
+            "head": {"repo": {"full_name": "X11Libre/xserver"}},
+            "mergeable": True,
+        }
+        self.assertTrue(MODULE.current_pr_is_eligible(pr)[0])
+        pr["head"]["repo"]["full_name"] = "contributor/xserver"
+        self.assertFalse(MODULE.current_pr_is_eligible(pr)[0])
+        pr["head"]["repo"]["full_name"] = "X11Libre/xserver"
+        pr["draft"] = True
+        self.assertFalse(MODULE.current_pr_is_eligible(pr)[0])
+        pr["draft"] = False
+        pr["mergeable_state"] = "behind"
+        self.assertFalse(MODULE.current_pr_is_eligible(pr)[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

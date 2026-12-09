@@ -1,0 +1,85 @@
+# CI-gated auto-merge
+
+This is a deliberately separate merge path. It does not add required status
+checks or change branch protection, so it does not block a maintainer from
+merging a PR manually.
+
+## Opt in and opt out
+
+Any repository collaborator whose effective repository permission allows
+merging (`write`, `maintain`, or `admin`) can post this exact comment on an
+open PR. GitHub reports `maintain` as the legacy `write` permission; `triage`
+and read-only access are not sufficient. The workflow checks the current
+permission through GitHub's collaborator-permission API both when accepting a
+command and when evaluating the stored opt-in, so revoked access does not
+leave an active authorization behind.
+
+```
+/ci-automerge
+```
+
+To cancel:
+
+```
+/ci-automerge cancel
+```
+
+A command is accepted only from a collaborator whose current
+repository permission allows merging. The workflow records the resulting
+state on the PR using an internal label of the form `ci-am-<login>`.
+The evaluator checks that exactly one such label exists and rechecks that
+actor's current merge permission before every merge attempt. If that permission
+has been revoked, the stored state is cleared. A later command from another
+authorized collaborator replaces the previous actor; `cancel` removes the
+state label.
+
+The label is the durable state, not the comment history. Deleting an enable or
+cancel comment therefore has no effect, and deleting a cancel comment cannot
+reactivate an older enable command. Do not manually add, remove, or edit
+`ci-am-*` labels; use the commands so the actor and authorization are tracked.
+
+Do not use GitHub's native per-PR **Enable auto-merge** control as a substitute:
+native auto-merge is not governed by this gate and could merge as soon as the
+repository's existing merge requirements allow it.
+
+## Merge gate
+
+The workflow waits for the latest run of every observed `push` and
+`pull_request` workflow on the exact PR head SHA. At minimum, both event runs
+of **Build X servers** must exist and succeed. On `master`, `release/*`, and
+`qemu/*` head branches, the corresponding **Build foreign architectures**
+push run is also required. The current CI intentionally runs the full internal
+build matrix on `push`; the same-repository `pull_request` run skips duplicate
+build jobs.
+
+Every selected workflow run must conclude successfully, and every job must
+be completed with `success` or `skipped`; each run must contain at least one
+successful job. The Build X servers push run must pass `xserver-build-ubuntu`
+and `abi-changes-check`; its PR run must pass `Check Signed-Off-By`. The
+separate read-only **Test CI-gated auto-merge** workflow must also pass on the
+PR event. Legacy commit statuses and non-GitHub-Actions check runs must be
+successful. Scheduled workflows are not considered CI for a PR.
+
+The gate rejects draft PRs, fork PRs, non-`master` targets, stale base SHAs,
+branches that GitHub reports as behind, changed head SHAs,
+failed/cancelled/incomplete jobs, and PRs that GitHub does not currently
+report as mergeable. It uses the REST merge API with the exact
+head SHA and `merge_method: rebase`.
+
+The workflow is triggered by CI completion, external check/status updates,
+PR lifecycle events, and PR comments. Opting in after CI has finished is
+supported, and a previously opted-in PR is reevaluated after synchronization
+or when it is marked ready for review. The lifecycle hook uses
+`pull_request_target`, checks out only the default branch, and never executes
+or checks out PR code. If the base branch moves after the CI runs were created,
+update the PR branch and let CI run again.
+
+## Maintenance
+
+The unit tests run in a separate read-only workflow so they do not alter the
+result of **Build X servers** or affect manual merges. When adding another
+workflow that is part of PR CI, add its exact name both to the
+`workflow_run.workflows` list in `.github/workflows/ci-gated-automerge.yml`
+and to `CI_WORKFLOWS` in `.github/scripts/ci_gated_automerge.py`. The
+evaluator discovers and checks all `push` and `pull_request` runs for the
+exact head SHA.
