@@ -766,6 +766,19 @@ static const char *compiled_in_modules[] = {
     NULL
 };
 
+typedef struct {
+    const char *name;
+    XF86ModuleData *data;
+} BuiltinModule;
+
+/*
+ * Modules linked into the server can register their module data here.
+ * Keep the list empty unless a module is explicitly built into Xorg.
+ */
+static const BuiltinModule builtin_modules[] = {
+    { NULL, NULL }
+};
+
 /*
  * LoadModule: load a module
  *
@@ -807,6 +820,9 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
     int noncanonical = 0;
     char *m = NULL;
     const char **cim;
+    const BuiltinModule *builtin;
+    XF86ModuleData *builtin_data = NULL;
+    Bool use_builtin = FALSE;
 
     LogMessageVerb(X_INFO, 3, "LoadModule: \"%s\"", module);
 
@@ -862,6 +878,13 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
             goto LoadModule_exit;
         }
 
+    for (builtin = builtin_modules; builtin->name; builtin++) {
+        if (!noncanonical && !strcmp(m, builtin->name)) {
+            builtin_data = builtin->data;
+            break;
+        }
+    }
+
     if (!name) {
         if (errmaj)
             *errmaj = LDR_BADUSAGE;
@@ -883,11 +906,17 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
     }
 
     /*
-     * if the module name is not a full pathname, we need to
-     * check the elements in the path
+     * Search the configured module path first so an external module can
+     * replace a built-in module with the same canonical name.
      */
-    if (PathIsAbsolute(module))
+    if (PathIsAbsolute(module)) {
         found = Xstrdup(module);
+        if (!found) {
+            if (errmaj)
+                *errmaj = LDR_NOMEM;
+            goto LoadModule_fail;
+        }
+    }
     path_elem = pathlist;
     while (!found && *path_elem != NULL) {
         found = FindModule(m, *path_elem, patterns);
@@ -902,18 +931,21 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
         }
     }
 
-    /*
-     * did we find the module?
-     */
-    if (!found) {
+    if (found) {
+        ret->handle = LoaderOpen(found, errmaj);
+        if (ret->handle == NULL)
+            goto LoadModule_fail;
+    }
+    else if (builtin_data) {
+        use_builtin = TRUE;
+        LogMessageVerb(X_INFO, 3, "Module \"%s\" is built into the server\n", m);
+    }
+    else {
         LogMessage(X_WARNING, "Warning, couldn't open module %s\n", module);
         if (errmaj)
             *errmaj = LDR_NOENT;
         goto LoadModule_fail;
     }
-    ret->handle = LoaderOpen(found, errmaj);
-    if (ret->handle == NULL)
-        goto LoadModule_fail;
 
     /* drop any explicit suffix from the module name */
     p = strchr(name, '.');
@@ -930,7 +962,7 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
             *errmaj = LDR_NOMEM;
         goto LoadModule_fail;
     }
-    initdata = LoaderSymbolFromModule(ret, p);
+    initdata = use_builtin ? builtin_data : LoaderSymbolFromModule(ret, p);
     if (initdata) {
         ModuleSetupProc setup;
         ModuleTearDownProc teardown;
@@ -962,10 +994,9 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
                 *errmaj = LDR_INVALID;
             goto LoadModule_fail;
         }
-        if (setup)
-            ret->SetupProc = setup;
-        if (teardown)
-            ret->TearDownProc = teardown;
+        /* Setup and teardown callbacks are optional for a module. */
+        ret->SetupProc = setup;
+        ret->TearDownProc = teardown;
         ret->VersionInfo = vers;
     }
     else {
