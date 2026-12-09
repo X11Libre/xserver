@@ -46,6 +46,7 @@ static void
 dummy_teardown(void *data)
 {
     (void)data;
+    teardown_call_count++;
 }
 
 static void
