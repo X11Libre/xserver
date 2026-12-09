@@ -9,29 +9,29 @@
 #include "dix/dix_priv.h"
 #include "dix/rpcbuf_priv.h"
 
-static inline Bool __x_rpcbuf_write_bin_pad(
+static inline bool __x_rpcbuf_write_bin_pad(
     x_rpcbuf_t *rpcbuf, const char *val, size_t len)
 {
     const size_t blen = pad_to_int32(len);
 
     char *reserved = x_rpcbuf_reserve(rpcbuf, blen);
     if (!reserved)
-        return FALSE;
+        return false;
 
     memcpy(reserved, val, len);
     memset(reserved + len, 0, blen - len);
-    return TRUE;
+    return true;
 }
 
-Bool x_rpcbuf_makeroom(x_rpcbuf_t *rpcbuf, size_t needed)
+bool x_rpcbuf_makeroom(x_rpcbuf_t *rpcbuf, size_t needed)
 {
     /* break out of alreay in error state */
     if (rpcbuf->error)
-        return FALSE;
+        return false;
 
     /* still enough space */
     if (rpcbuf->size > rpcbuf->wpos + needed)
-        return TRUE;
+        return true;
 
     const size_t newsize = (((rpcbuf->wpos + needed) / XLIBRE_RPCBUF_CHUNK_SIZE) + 1)
                                 * XLIBRE_RPCBUF_CHUNK_SIZE;
@@ -43,15 +43,15 @@ Bool x_rpcbuf_makeroom(x_rpcbuf_t *rpcbuf, size_t needed)
     rpcbuf->buffer = newbuf;
     rpcbuf->size = newsize;
 
-    return TRUE;
+    return true;
 
 err:
-    rpcbuf->error = TRUE;
+    rpcbuf->error = true;
     if (rpcbuf->err_clear) {
         free(rpcbuf->buffer);
         rpcbuf->buffer = NULL;
     }
-    return FALSE;
+    return false;
 }
 
 _X_EXPORT /* only for GLX, not part of public ABI */
@@ -93,16 +93,16 @@ void *x_rpcbuf_reserve0(x_rpcbuf_t *rpcbuf, size_t needed)
     return buf;
 }
 
-Bool x_rpcbuf_write_string_pad(x_rpcbuf_t *rpcbuf, const char *str)
+bool x_rpcbuf_write_string_pad(x_rpcbuf_t *rpcbuf, const char *str)
 {
     if (!str)
-        return TRUE;
+        return true;
 
     return __x_rpcbuf_write_bin_pad(rpcbuf, str, strlen(str));
 }
 
 _X_EXPORT /* only for GLX, not part of public ABI */
-Bool x_rpcbuf_write_string_0t_pad(x_rpcbuf_t *rpcbuf, const char *str)
+bool x_rpcbuf_write_string_0t_pad(x_rpcbuf_t *rpcbuf, const char *str)
 {
     if (!str)
         return x_rpcbuf_write_CARD32(rpcbuf, 0);
@@ -110,122 +110,122 @@ Bool x_rpcbuf_write_string_0t_pad(x_rpcbuf_t *rpcbuf, const char *str)
     return __x_rpcbuf_write_bin_pad(rpcbuf, str, strlen(str)+1);
 }
 
-Bool x_rpcbuf_write_CARD8(x_rpcbuf_t *rpcbuf, CARD8 value)
+bool x_rpcbuf_write_CARD8(x_rpcbuf_t *rpcbuf, CARD8 value)
 {
     CARD8 *reserved = x_rpcbuf_reserve(rpcbuf, sizeof(value));
     if (!reserved)
-        return FALSE;
+        return false;
 
     *reserved = value;
 
-    return TRUE;
+    return true;
 }
 
-Bool x_rpcbuf_write_CARD16(x_rpcbuf_t *rpcbuf, CARD16 value)
+bool x_rpcbuf_write_CARD16(x_rpcbuf_t *rpcbuf, CARD16 value)
 {
     CARD16 *reserved = x_rpcbuf_reserve(rpcbuf, sizeof(value));
     if (!reserved)
-        return FALSE;
+        return false;
 
     *reserved = value;
 
     if (rpcbuf->swapped)
         swaps(reserved);
 
-    return TRUE;
+    return true;
 }
 
 _X_EXPORT /* only for GLX, not part of public ABI */
-Bool x_rpcbuf_write_CARD32(x_rpcbuf_t *rpcbuf, CARD32 value)
+bool x_rpcbuf_write_CARD32(x_rpcbuf_t *rpcbuf, CARD32 value)
 {
     CARD32 *reserved = x_rpcbuf_reserve(rpcbuf, sizeof(value));
     if (!reserved)
-        return FALSE;
+        return false;
 
     *reserved = value;
 
     if (rpcbuf->swapped)
         swapl(reserved);
 
-    return TRUE;
+    return true;
 }
 
-Bool x_rpcbuf_write_CARD64(x_rpcbuf_t *rpcbuf, CARD64 value)
+bool x_rpcbuf_write_CARD64(x_rpcbuf_t *rpcbuf, CARD64 value)
 {
     CARD64 *reserved = x_rpcbuf_reserve(rpcbuf, sizeof(value));
     if (!reserved)
-        return FALSE;
+        return false;
 
     *reserved = value;
 
     if (rpcbuf->swapped)
         swapll(reserved);
 
-    return TRUE;
+    return true;
 }
 
 _X_EXPORT /* only for GLX, not part of public ABI */
-Bool x_rpcbuf_write_CARD8s(x_rpcbuf_t *rpcbuf, const CARD8 *values,
+bool x_rpcbuf_write_CARD8s(x_rpcbuf_t *rpcbuf, const CARD8 *values,
                            size_t count)
 {
     if ((!values) || (!count))
-        return TRUE;
+        return true;
 
     INT16 *reserved = x_rpcbuf_reserve(rpcbuf, count);
     if (!reserved)
-        return FALSE;
+        return false;
 
     memcpy(reserved, values, count);
 
-    return TRUE;
+    return true;
 }
 
-Bool x_rpcbuf_write_CARD16s(x_rpcbuf_t *rpcbuf, const CARD16 *values,
+bool x_rpcbuf_write_CARD16s(x_rpcbuf_t *rpcbuf, const CARD16 *values,
                             size_t count)
 {
     if ((!values) || (!count))
-        return TRUE;
+        return true;
 
     INT16 *reserved = x_rpcbuf_reserve(rpcbuf, sizeof(CARD16) * count);
     if (!reserved)
-        return FALSE;
+        return false;
 
     memcpy(reserved, values, sizeof(CARD16) * count);
 
     if (rpcbuf->swapped)
         SwapShorts(reserved, count);
 
-    return TRUE;
+    return true;
 }
 
 _X_EXPORT /* only for GLX, not part of public ABI */
-Bool x_rpcbuf_write_CARD32s(x_rpcbuf_t *rpcbuf, const CARD32 *values,
+bool x_rpcbuf_write_CARD32s(x_rpcbuf_t *rpcbuf, const CARD32 *values,
                             size_t count)
 {
     if ((!values) || (!count))
-        return TRUE;
+        return true;
 
     CARD32 *reserved = x_rpcbuf_reserve(rpcbuf, sizeof(CARD32) * count);
     if (!reserved)
-        return FALSE;
+        return false;
 
     memcpy(reserved, values, sizeof(CARD32) * count);
 
     if (rpcbuf->swapped)
         SwapLongs(reserved, count);
 
-    return TRUE;
+    return true;
 }
 
-Bool x_rpcbuf_write_CARD64s(x_rpcbuf_t *rpcbuf, const CARD64 *values,
+bool x_rpcbuf_write_CARD64s(x_rpcbuf_t *rpcbuf, const CARD64 *values,
                             size_t count)
 {
     if ((!values) || (!count))
-        return TRUE;
+        return true;
 
     CARD64 *reserved = x_rpcbuf_reserve(rpcbuf, sizeof(CARD64) * count);
     if (!reserved)
-        return FALSE;
+        return false;
 
     memcpy(reserved, values, sizeof(CARD64) * count);
 
@@ -233,15 +233,15 @@ Bool x_rpcbuf_write_CARD64s(x_rpcbuf_t *rpcbuf, const CARD64 *values,
         for (size_t x=0; x<count; x++)
             swapll(&reserved[x]);
 
-    return TRUE;
+    return true;
 }
 
 _X_EXPORT /* only for GLX, not part of public ABI */
-Bool x_rpcbuf_write_binary_pad(x_rpcbuf_t *rpcbuf, const void *values,
+bool x_rpcbuf_write_binary_pad(x_rpcbuf_t *rpcbuf, const void *values,
                                size_t size)
 {
     if ((!values) || (!size))
-        return TRUE;
+        return true;
 
     return __x_rpcbuf_write_bin_pad(rpcbuf, values, size);
 }

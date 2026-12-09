@@ -5,6 +5,7 @@
 #ifndef _XSERVER_DIX_RPCBUF_PRIV_H
 #define _XSERVER_DIX_RPCBUF_PRIV_H
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #include "include/misc.h"
@@ -31,9 +32,9 @@ typedef struct x_rpcbuf {
     size_t size;    /* total size of buffer */
     size_t wpos;    /* length of data inside the buffer / next write position */
     char *buffer;   /* pointer to whole buffer */
-    Bool swapped;   /* TRUE when typed write operation shall byte-swap */
-    Bool error;     /* TRUE when the last allocation failed */
-    Bool err_clear; /* set to TRUE if should automatically clear on error */
+    bool swapped;   /* true when typed write operation shall byte-swap */
+    bool error;     /* true when the last allocation failed */
+    bool err_clear; /* set to true if should automatically clear on error */
 } x_rpcbuf_t;
 
 #define XLIBRE_RPCBUF_CHUNK_SIZE 4096
@@ -43,9 +44,9 @@ typedef struct x_rpcbuf {
  *
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param needed    amount of free space needed in the buffer
- * @return          TRUE if there (now) is enough room, FALSE on alloc failure
+ * @return          true if there (now) is enough room, false on alloc failure
  */
-Bool x_rpcbuf_makeroom(x_rpcbuf_t *rpcbuf, size_t needed)
+bool x_rpcbuf_makeroom(x_rpcbuf_t *rpcbuf, size_t needed)
     _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /*
@@ -109,9 +110,9 @@ void *x_rpcbuf_reserve0(x_rpcbuf_t *rpcbuf, size_t needed)
  *
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param needed    string to plain C string
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-Bool x_rpcbuf_write_string_pad(x_rpcbuf_t *rpcbuf, const char *str)
+bool x_rpcbuf_write_string_pad(x_rpcbuf_t *rpcbuf, const char *str)
     _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /*
@@ -122,9 +123,9 @@ Bool x_rpcbuf_write_string_pad(x_rpcbuf_t *rpcbuf, const char *str)
  *
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param needed    string to plain C string
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-Bool x_rpcbuf_write_string_0t_pad(x_rpcbuf_t *rpcbuf, const char *str)
+bool x_rpcbuf_write_string_0t_pad(x_rpcbuf_t *rpcbuf, const char *str)
     _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /*
@@ -135,9 +136,9 @@ Bool x_rpcbuf_write_string_0t_pad(x_rpcbuf_t *rpcbuf, const char *str)
  *
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param needed    string to plain C string
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-Bool x_rpcbuf_write_binary_pad(x_rpcbuf_t *rpcbuf, const void *data,
+bool x_rpcbuf_write_binary_pad(x_rpcbuf_t *rpcbuf, const void *data,
                                size_t count) _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /*
@@ -149,39 +150,39 @@ Bool x_rpcbuf_write_binary_pad(x_rpcbuf_t *rpcbuf, const void *data,
  *
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param value     the CARD16 value to write
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-Bool x_rpcbuf_write_CARD8(x_rpcbuf_t *rpcbuf, CARD8 value)
+bool x_rpcbuf_write_CARD8(x_rpcbuf_t *rpcbuf, CARD8 value)
     _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /*
  * write a CARD16 and do byte-swapping (when needed).
  *
  * allocate a region for CARD16, write it into the buffer and do byte-swap
- * if buffer is configured to do so (`swapped` field is TRUE).
+ * if buffer is configured to do so (`swapped` field is true).
  *
  * doesn't do any padding.
  *
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param value     the CARD16 value to write
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-Bool x_rpcbuf_write_CARD16(x_rpcbuf_t *rpcbuf, CARD16 value)
+bool x_rpcbuf_write_CARD16(x_rpcbuf_t *rpcbuf, CARD16 value)
     _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /*
  * write a INT16 and do byte-swapping (when needed).
  *
  * allocate a region for INT16, write it into the buffer and do byte-swap
- * if buffer is configured to do so (`swapped` field is TRUE).
+ * if buffer is configured to do so (`swapped` field is true).
  *
  * doesn't do any padding.
  *
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param value     the CARD16 value to write
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-static inline Bool x_rpcbuf_write_INT16(x_rpcbuf_t *rpcbuf, INT16 value) {
+static inline bool x_rpcbuf_write_INT16(x_rpcbuf_t *rpcbuf, INT16 value) {
     return x_rpcbuf_write_CARD16(rpcbuf, (CARD16)value);
 }
 
@@ -189,30 +190,30 @@ static inline Bool x_rpcbuf_write_INT16(x_rpcbuf_t *rpcbuf, INT16 value) {
  * write a CARD32 and do byte-swapping (when needed).
  *
  * allocate a region for CARD32, write it into the buffer and do byte-swap
- * if buffer is configured to do so (`swapped` field is TRUE).
+ * if buffer is configured to do so (`swapped` field is true).
  *
  * doesn't do any padding.
  *
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param value     the CARD32 value to write
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-Bool x_rpcbuf_write_CARD32(x_rpcbuf_t *rpcbuf, CARD32 value)
+bool x_rpcbuf_write_CARD32(x_rpcbuf_t *rpcbuf, CARD32 value)
     _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /*
  * write a INT32 and do byte-swapping (when needed).
  *
  * allocate a region for INT32, write it into the buffer and do byte-swap
- * if buffer is configured to do so (`swapped` field is TRUE).
+ * if buffer is configured to do so (`swapped` field is true).
  *
  * doesn't do any padding.
  *
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param value     the CARD16 value to write
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-static inline Bool x_rpcbuf_write_INT32(x_rpcbuf_t *rpcbuf, INT32 value) {
+static inline bool x_rpcbuf_write_INT32(x_rpcbuf_t *rpcbuf, INT32 value) {
     return x_rpcbuf_write_CARD32(rpcbuf, (CARD32)value);
 }
 
@@ -220,15 +221,15 @@ static inline Bool x_rpcbuf_write_INT32(x_rpcbuf_t *rpcbuf, INT32 value) {
  * write a CARD64 and do byte-swapping (when needed).
  *
  * allocate a region for CARD64, write it into the buffer and do byte-swap
- * if buffer is configured to do so (`swapped` field is TRUE).
+ * if buffer is configured to do so (`swapped` field is true).
  *
  * doesn't do any padding.
  *
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param value     the CARD64 value to write
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-Bool x_rpcbuf_write_CARD64(x_rpcbuf_t *rpcbuf, CARD64 value)
+bool x_rpcbuf_write_CARD64(x_rpcbuf_t *rpcbuf, CARD64 value)
     _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /*
@@ -242,16 +243,16 @@ Bool x_rpcbuf_write_CARD64(x_rpcbuf_t *rpcbuf, CARD64 value)
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param values    pointer to CARD16 array to write
  * @param count     number of elements in the array
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-Bool x_rpcbuf_write_CARD8s(x_rpcbuf_t *rpcbuf, const CARD8 *values,
+bool x_rpcbuf_write_CARD8s(x_rpcbuf_t *rpcbuf, const CARD8 *values,
     size_t count) _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /*
  * write array of CARD16s and do byte-swapping (when needed).
  *
  * allocate a region for CARD16s, write them into the buffer and do byte-swap
- * if buffer is configured to do so (`swapped` field is TRUE).
+ * if buffer is configured to do so (`swapped` field is true).
  * when `values` or `count` are zero, does nothing.
  *
  * doesn't do any padding.
@@ -259,16 +260,16 @@ Bool x_rpcbuf_write_CARD8s(x_rpcbuf_t *rpcbuf, const CARD8 *values,
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param values    pointer to CARD16 array to write
  * @param count     number of elements in the array
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-Bool x_rpcbuf_write_CARD16s(x_rpcbuf_t *rpcbuf, const CARD16 *values,
+bool x_rpcbuf_write_CARD16s(x_rpcbuf_t *rpcbuf, const CARD16 *values,
     size_t count) _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /*
  * write array of CARD32s and do byte-swapping (when needed).
  *
  * allocate a region for CARD32s, write them into the buffer and do byte-swap
- * if buffer is configured to do so (`swapped` field is TRUE).
+ * if buffer is configured to do so (`swapped` field is true).
  * when `values` or `count` are zero, does nothing.
  *
  * doesn't do any padding.
@@ -276,16 +277,16 @@ Bool x_rpcbuf_write_CARD16s(x_rpcbuf_t *rpcbuf, const CARD16 *values,
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param values    pointer to CARD32 array to write
  * @param count     number of elements in the array
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-Bool x_rpcbuf_write_CARD32s(x_rpcbuf_t *rpcbuf, const CARD32 *values,
+bool x_rpcbuf_write_CARD32s(x_rpcbuf_t *rpcbuf, const CARD32 *values,
     size_t count) _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /*
  * write array of INT32s and do byte-swapping (when needed).
  *
  * allocate a region for INT32s, write them into the buffer and do byte-swap
- * if buffer is configured to do so (`swapped` field is TRUE).
+ * if buffer is configured to do so (`swapped` field is true).
  * when `values` or `count` are zero, does nothing.
  *
  * doesn't do any padding.
@@ -293,9 +294,9 @@ Bool x_rpcbuf_write_CARD32s(x_rpcbuf_t *rpcbuf, const CARD32 *values,
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param values    pointer to INT32 array to write
  * @param count     number of elements in the array
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-static inline Bool x_rpcbuf_write_INT32s(x_rpcbuf_t *rpcbuf,
+static inline bool x_rpcbuf_write_INT32s(x_rpcbuf_t *rpcbuf,
                                          const INT32 *values, size_t count)
 {
     return x_rpcbuf_write_CARD32s(rpcbuf, (CARD32*)values, count);
@@ -305,7 +306,7 @@ static inline Bool x_rpcbuf_write_INT32s(x_rpcbuf_t *rpcbuf,
  * write array of CARD64s and do byte-swapping (when needed).
  *
  * allocate a region for CARD64s, write them into the buffer and do byte-swap
- * if buffer is configured to do so (`swapped` field is TRUE).
+ * if buffer is configured to do so (`swapped` field is true).
  * when `values` or `count` are zero, does nothing.
  *
  * doesn't do any padding.
@@ -313,9 +314,9 @@ static inline Bool x_rpcbuf_write_INT32s(x_rpcbuf_t *rpcbuf,
  * @param rpcbuf    pointer to x_rpcbuf_t to operate on
  * @param values    pointer to CARD64 array to write
  * @param count     number of elements in the array
- * @return          TRUE on success, FALSE on allocation failure
+ * @return          true on success, false on allocation failure
  */
-Bool x_rpcbuf_write_CARD64s(x_rpcbuf_t *rpcbuf, const CARD64 *values,
+bool x_rpcbuf_write_CARD64s(x_rpcbuf_t *rpcbuf, const CARD64 *values,
     size_t count) _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /*
@@ -375,7 +376,7 @@ static inline void x_rpcbuf_write_rpcbuf_pad(
         return;
 
     if (source->error) {
-        rpcbuf->error = TRUE;
+        rpcbuf->error = true;
         if (rpcbuf->err_clear) {
             free(rpcbuf->buffer);
             rpcbuf->buffer = NULL;
