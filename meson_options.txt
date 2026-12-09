@@ -2,6 +2,8 @@ option('xorg', type: 'combo', choices: ['true', 'false', 'auto'], value: 'auto',
        description: 'Enable Xorg X Server')
 option('xorg-sdk', type: 'boolean', value: false,
        description: 'Enable Xorg X Server SDK (enabled with xorg)')
+option('xf86-proc-vector-debug', type: 'boolean', value: true,
+       description: 'Log xf86 driver modifications of the global ProcVector tables')
 option('xephyr', type: 'boolean', value: false,
        description: 'Enable Xephyr nested X server')
 option('xsixel', type: 'boolean', value: false,
