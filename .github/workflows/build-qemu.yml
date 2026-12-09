@@ -13,13 +13,17 @@ env:
 
 on:
     push:
-        branches:
-            - master
-            - 'release/*'
-            - 'qemu/*'
+    pull_request:
 
 jobs:
     xserver-build-qemu-user:
+        # Keep the foreign-architecture matrix on its original push branches;
+        # pull_request events are enabled here for the GNU/Hurd VM job below.
+        if: >-
+            github.event_name == 'push' &&
+            (github.ref == 'refs/heads/master' ||
+             startsWith(github.ref, 'refs/heads/release/') ||
+             startsWith(github.ref, 'refs/heads/qemu/'))
         # Native (non-cross) build of the foreign CPU architectures referenced
         # in include/compiler.h (__alpha__, __sparc__, __arm32__, __mips__,
         # __powerpc__). Runs the real target-arch gcc under QEMU user-mode
@@ -82,3 +86,23 @@ jobs:
               with:
                 path: /tmp/qemu-rootfs-${{ matrix.name }}
                 key: ${{ steps.cache-key.outputs.key }}
+
+    # GNU/Hurd uses a hand-rolled QEMU system-emulation VM rather than
+    # vmactions. Keep it alongside the other QEMU jobs.
+    xserver-build-hurd:
+        if: >-
+            github.event_name != 'pull_request' ||
+            github.event.pull_request.head.repo.full_name != github.repository
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        env:
+            REPO: ${{ github.repository }}
+            SHA: ${{ github.sha }}
+        steps:
+            - uses: actions/checkout@v6
+            - name: Install QEMU
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y qemu-system-x86 qemu-utils openssh-client
+            - name: Boot GNU/Hurd VM and build (Xvfb + Xnest)
+              run: ./.github/scripts/hurd/run-vm-build.sh
