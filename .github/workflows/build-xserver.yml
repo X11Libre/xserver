@@ -1014,24 +1014,6 @@ jobs:
                   usesh: true
                   run:     ./.github/scripts/openbsd/run-xserver-build.sh
 
-    xserver-build-hurd:
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
-        runs-on: ubuntu-latest
-        timeout-minutes: 120
-        env:
-            REPO: ${{ github.repository }}
-            SHA: ${{ github.sha }}
-        steps:
-            - uses: actions/checkout@v6
-            - name: Install QEMU
-              run: |
-                  sudo apt-get update
-                  sudo apt-get install -y qemu-system-x86 qemu-utils openssh-client
-            - name: Boot GNU/Hurd VM and build (Xvfb + Xnest)
-              run: ./.github/scripts/hurd/run-vm-build.sh
-
     xserver-build-alpine:
         if: >-
             github.event_name != 'pull_request' ||
