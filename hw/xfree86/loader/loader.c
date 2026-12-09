@@ -51,6 +51,8 @@
 #include "loader.h"
 #include "loaderProcs.h"
 
+extern int loader_unload_call_count;
+
 #ifdef HAVE_DLFCN_H
 
 #include <dlfcn.h>

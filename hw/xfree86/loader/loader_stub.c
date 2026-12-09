@@ -7,33 +7,22 @@
  * copyright notice and this permission notice appear in supporting
  * documentation, and that the name of the copyright holder(s) not be used in
  * advertising or publicity pertaining to distribution of the software without
- * specific, written prior permission.
+ * specific, written prior authorization.  Metro Link, Inc. makes no
+ * representations about the suitability of this software for any purpose.
+ *  It is provided "as is" without express or implied warranty.
  *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
- * THE COPYRIGHT HOLDER(S) OR AUTHOR(S) BE LIABLE FOR ANY CLAIM, DAMAGES OR
- * OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
- * ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ * METRO LINK, INC. DISCLAIMS ALL WARRANTIES WITH REGARD TO THIS SOFTWARE,
+ * INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS, IN NO
+ * EVENT SHALL METRO LINK, INC. BE LIABLE FOR ANY SPECIAL, INDIRECT OR
+ * CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM THE USE OR
+ * PERFORMANCE OF THIS SOFTWARE.
  */
-
-/* Loader stub for platforms without dlopen support (MinGW, Cygwin, etc.)
- * Provides no-op implementations of loader functions. */
 
 #include <xorg-config.h>
 
 #include "os.h"
 #include "loader.h"
 #include "loaderProcs.h"
-
-/* Compiled-in version information */
-const ModuleVersions LoaderVersionInfo = {
-    XORG_VERSION_CURRENT,
-    ABI_ANSIC_VERSION,
-    ABI_VIDEODRV_VERSION,
-    ABI_XINPUT_VERSION,
-    ABI_EXTENSION_VERSION,
-};
 
 void
 LoaderInit(void)
@@ -46,18 +35,6 @@ void
 LoaderClose(void)
 {
     LoaderClosePath();
-}
-
-void
-LoaderInitPath(void)
-{
-    /* Stub: no path initialization on stub platforms */
-}
-
-void
-LoaderClosePath(void)
-{
-    /* Stub: no path cleanup on stub platforms */
 }
 
 void *
@@ -92,34 +69,6 @@ LoaderUnload(const char *name, void *handle, const XF86ModuleVersionInfo *versio
     (void)handle;
     (void)version_info;
     return LOADER_UNLOAD_SUCCESS;  // no actual dlclose on stub platforms
-}
-
-ModuleUnpinResult
-ModulePin(ModuleDescPtr mod)
-{
-    (void)mod;
-    return MODULE_UNPIN_OK;  // stub: no actual pinning on stub platforms
-}
-
-ModuleUnpinResult
-ModuleUnpin(ModuleDescPtr mod)
-{
-    (void)mod;
-    return MODULE_UNPIN_OK;  // stub: no actual unpinning on stub platforms
-}
-
-ModuleUnpinResult
-ModuleOwnerPin(ModuleOwnerPtr owner)
-{
-    (void)owner;
-    return MODULE_UNPIN_OK;  // stub: no actual pinning on stub platforms
-}
-
-ModuleUnpinResult
-ModuleOwnerUnpin(ModuleOwnerPtr owner)
-{
-    (void)owner;
-    return MODULE_UNPIN_OK;  // stub: no actual unpinning on stub platforms
 }
 
 Bool LoaderIgnoreAbi = FALSE;
@@ -163,4 +112,16 @@ LoaderGetABIVersion(const char *abiclass)
     }
 
     return 0;
+}
+
+void
+LoaderInitPath(void)
+{
+    /* Stub: no path initialization on stub platforms */
+}
+
+void
+LoaderClosePath(void)
+{
+    /* Stub: no path cleanup on stub platforms */
 }

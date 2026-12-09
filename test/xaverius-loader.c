@@ -55,6 +55,8 @@ reset_globals(void)
 {
     test_module = NULL;
     test_owner = NULL;
+    teardown_call_count = 0;
+    loader_unload_call_count = 0;
     LoaderInitLoadedModules();
 }
 
@@ -343,7 +345,11 @@ xaverius_loader_exactly_once_teardown(void)
     /* Owner should now be freed, mod->owner cleared */
 
     /* Verify teardown called exactly once */
-    /* (no double-free, no double-call) */
+    assert(teardown_call_count == 1);
+    assert(loader_unload_call_count == 1);
+
+    /* Owner should now be freed, mod->owner cleared */
+    assert(mod->owner == NULL);
 
     /* mod->owner is NULL, so destroy_dummy_module does nothing */
     destroy_dummy_module(mod);

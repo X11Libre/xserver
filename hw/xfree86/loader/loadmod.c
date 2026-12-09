@@ -222,7 +222,8 @@ ModuleUnpin(ModuleDescPtr mod)
          * and unload has not yet been completed or failed-and-retryable */
         if (owner->pin_count == 0 && owner->unload_pending &&
             !owner->unload_completed && !owner->unload_failed &&
-            owner->init_state == OWNER_INITIALIZED) {
+            owner->init_state == OWNER_INITIALIZED &&
+            owner->refcount == 1) {
             LoaderUnloadResult unload_res;
             const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
 
@@ -262,7 +263,8 @@ ModuleUnpin(ModuleDescPtr mod)
     if (owner->pin_count == 0 && owner->unload_pending &&
         owner->unload_failed &&
         !owner->unload_completed &&
-        owner->init_state == OWNER_INITIALIZED) {
+        owner->init_state == OWNER_INITIALIZED &&
+        owner->refcount == 1) {
         LoaderUnloadResult unload_res;
         const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
 
@@ -302,7 +304,8 @@ ModuleOwnerUnpin(ModuleOwnerPtr owner)
 
         if (owner->pin_count == 0 && owner->unload_pending &&
             !owner->unload_completed && !owner->unload_failed &&
-            owner->init_state == OWNER_INITIALIZED) {
+            owner->init_state == OWNER_INITIALIZED &&
+            owner->refcount == 1) {
             LoaderUnloadResult unload_res;
             const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
 
@@ -339,7 +342,8 @@ ModuleOwnerUnpin(ModuleOwnerPtr owner)
         if (owner->pin_count == 0 && owner->unload_pending &&
             owner->unload_failed &&
             !owner->unload_completed &&
-            owner->init_state == OWNER_INITIALIZED) {
+            owner->init_state == OWNER_INITIALIZED &&
+            owner->refcount == 1) {
             LoaderUnloadResult unload_res;
             const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
 
