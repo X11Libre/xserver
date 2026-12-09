@@ -35,6 +35,9 @@ typedef struct x_rpcbuf {
     bool swapped;   /* true when typed write operation shall byte-swap */
     bool error;     /* true when the last allocation failed */
     bool err_clear; /* set to true if should automatically clear on error */
+    struct x_rpcbuf_region *regions; /* typed arrays requiring byte-swapping */
+    size_t region_count;     /* number of registered typed arrays */
+    size_t region_capacity;  /* allocated number of typed-array entries */
 } x_rpcbuf_t;
 
 #define XLIBRE_RPCBUF_CHUNK_SIZE 4096
@@ -84,6 +87,31 @@ void x_rpcbuf_reset(x_rpcbuf_t *rpcbuf)
  */
 void *x_rpcbuf_reserve(x_rpcbuf_t *rpcbuf, size_t needed)
     _X_ATTRIBUTE_NONNULL_ARG(1);
+
+/**
+ * @brief reserve typed arrays and register multi-byte elements for reply swapping
+ * @param rpcbuf the buffer to reserve space in
+ * @param count number of array elements
+ * @return pointer to the reserved array, or NULL on failure
+ */
+CARD8 *x_rpcbuf_reserve_CARD8s(x_rpcbuf_t *rpcbuf, size_t count)
+    _X_ATTRIBUTE_NONNULL_ARG(1);
+CARD16 *x_rpcbuf_reserve_CARD16s(x_rpcbuf_t *rpcbuf, size_t count)
+    _X_ATTRIBUTE_NONNULL_ARG(1);
+CARD32 *x_rpcbuf_reserve_CARD32s(x_rpcbuf_t *rpcbuf, size_t count)
+    _X_ATTRIBUTE_NONNULL_ARG(1);
+
+/**
+ * @brief propagate typed-region metadata when appending another rpcbuf
+ * @param rpcbuf destination buffer
+ * @param source source buffer whose typed regions are copied
+ * @param offset byte offset where source data was appended
+ * @return true on success, false if metadata cannot be propagated
+ */
+_X_EXPORT bool x_rpcbuf_append_regions(x_rpcbuf_t *rpcbuf,
+                                       const x_rpcbuf_t *source,
+                                       size_t offset)
+    _X_ATTRIBUTE_NONNULL_ARG(1) _X_ATTRIBUTE_NONNULL_ARG(2);
 
 /*
  * like x_rpcbuf_reserve(), but additionally clearing the reserved space.
@@ -380,9 +408,16 @@ static inline void x_rpcbuf_write_rpcbuf_pad(
         if (rpcbuf->err_clear) {
             free(rpcbuf->buffer);
             rpcbuf->buffer = NULL;
+            free(rpcbuf->regions);
+            rpcbuf->regions = NULL;
+            rpcbuf->region_count = 0;
+            rpcbuf->region_capacity = 0;
         }
     } else {
-        x_rpcbuf_write_binary_pad(rpcbuf, source->buffer, source->wpos);
+        size_t offset = rpcbuf->wpos;
+        if (x_rpcbuf_write_binary_pad(rpcbuf, source->buffer, source->wpos)) {
+            x_rpcbuf_append_regions(rpcbuf, source, offset);
+        }
     }
     x_rpcbuf_clear(source);
 }
