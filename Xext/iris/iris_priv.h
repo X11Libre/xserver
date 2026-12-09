@@ -501,7 +501,7 @@ void IrisSourceSnapshotWindowGeometry(IrisSourceSnapshotPtr snapshot,
  * @param pixmap Pixmap to check.
  * @return Success, BadAccess, or BadAlloc.
  */
-int IrisPixmapCanExposeWritable(PixmapPtr pixmap);
+_X_EXPORT int IrisPixmapCanExposeWritable(PixmapPtr pixmap);
 
 /**
  * Record that a writable client path has been admitted/handed off.
@@ -512,7 +512,7 @@ int IrisPixmapCanExposeWritable(PixmapPtr pixmap);
  * @param pixmap Pixmap whose storage is exposed.
  * @return Success, BadAccess, or BadAlloc.
  */
-int IrisPixmapMarkExposed(PixmapPtr pixmap);
+_X_EXPORT int IrisPixmapMarkExposed(PixmapPtr pixmap);
 
 /**
  * Drain protected backing reads before GLAMOR replaces its physical storage.
