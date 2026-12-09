@@ -26,6 +26,11 @@ srcs_xorg_common = [
     '../../stubs/ddxBeforeReset.c',
 ]
 
+xf86_proc_vector_debug_args = []
+if get_option('xf86-proc-vector-debug')
+    xf86_proc_vector_debug_args += '-DXF86_PROC_VECTOR_DEBUG'
+endif
+
 fallback_driver = get_option('fallback_input_driver')
 if fallback_driver == 'auto'
     if host_machine.system() == 'linux'
@@ -71,9 +76,11 @@ xorg_common = static_library('xorg_common',
         dbus_dep,
         pciaccess_dep,
         libdrm_dep,
+        dl_dep,
     ],
     c_args: [
         xorg_c_args,
+        xf86_proc_vector_debug_args,
         '-DFALLBACK_INPUT_DRIVER="@0@"'.format(fallback_driver)
     ],
 )

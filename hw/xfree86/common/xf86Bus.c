@@ -52,6 +52,8 @@
 
 #include "xf86_OSproc.h"
 #include "xf86VGAarbiter_priv.h"
+#include "../loader/xf86ProcVectorDebug.h"
+
 
 /* Entity data */
 EntityPtr *xf86Entities = NULL; /* Bus slots claimed by drivers */
@@ -102,8 +104,15 @@ xf86CallDriverProbe(DriverPtr drv, Bool detect_only)
     if (!foundScreen && (drv->Probe != NULL)) {
         LogMessageVerb(X_WARNING, 1, "Falling back to old probe method for %s\n",
                 drv->driverName);
+#ifdef XF86_PROC_VECTOR_DEBUG
+        xf86ProcVectorDebugSnapshot proc_vector_snapshot;
+        xf86ProcVectorDebugBegin(&proc_vector_snapshot);
+#endif
         foundScreen = (*drv->Probe) (drv, (detect_only) ? PROBE_DETECT
                                      : PROBE_DEFAULT);
+#ifdef XF86_PROC_VECTOR_DEBUG
+        xf86ProcVectorDebugEnd(&proc_vector_snapshot, drv->driverName, "Probe");
+#endif
     }
 
     return foundScreen;
