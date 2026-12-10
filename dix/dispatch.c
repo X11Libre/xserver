@@ -2754,7 +2754,6 @@ ProcAllocColorPlanes(ClientPtr client)
                                  client, DixAddAccess);
     if (rc == Success) {
         int npixels;
-        long length;
 
         npixels = stuff->colors;
         if (!npixels) {
@@ -2769,10 +2768,8 @@ ProcAllocColorPlanes(ClientPtr client)
         xAllocColorPlanesReply reply = {
             .nPixels = npixels
         };
-        length = (long) npixels *sizeof(Pixel);
-
         x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
-        Pixel *ppixels = x_rpcbuf_reserve(&rpcbuf, length);
+        Pixel *ppixels = x_rpcbuf_reserve_CARD32s(&rpcbuf, (size_t) npixels);
         if (!ppixels)
             return BadAlloc;
         if ((rc = AllocColorPlanes(client->index, pcmp, npixels,
@@ -2784,18 +2781,14 @@ ProcAllocColorPlanes(ClientPtr client)
             return rc;
         }
 
-        if (client->swapped) {
-            SwapLongs(ppixels, length / 4);
-            swaps(&reply.nPixels);
-            swapl(&reply.redMask);
-            swapl(&reply.greenMask);
-            swapl(&reply.blueMask);
-        }
-
 #ifdef XINERAMA
         if (PanoramiXIsDisabled() || !pcmp->pScreen->myNum)
 #endif /* XINERAMA */
         {
+            X_REPLY_FIELD_CARD16(nPixels);
+            X_REPLY_FIELD_CARD32(redMask);
+            X_REPLY_FIELD_CARD32(greenMask);
+            X_REPLY_FIELD_CARD32(blueMask);
             return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
         }
         x_rpcbuf_clear(&rpcbuf);
