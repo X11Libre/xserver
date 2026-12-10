@@ -446,13 +446,11 @@ ProcXFixesGetCursorImageAndName(ClientPtr client)
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-    CARD32 *image = x_rpcbuf_reserve(&rpcbuf, npixels * sizeof(CARD32));
+    CARD32 *image = x_rpcbuf_reserve_CARD32s(&rpcbuf, (size_t) npixels);
     if (!image)
         return BadAlloc;
 
     CopyCursorToImage(pCursor, image);
-    if (client->swapped)
-        SwapLongs(image, npixels);
 
     x_rpcbuf_write_string_pad(&rpcbuf, name);
 
