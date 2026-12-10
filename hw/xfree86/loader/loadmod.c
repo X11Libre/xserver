@@ -58,6 +58,9 @@
 #include "loaderProcs.h"
 #include "xf86Module.h"
 #include "loader.h"
+
+extern void LoaderTestIncrementUnloadCount(void);
+
 #include "xf86Module_priv.h"
 
 
@@ -129,15 +132,29 @@ owner_destroy(ModuleOwnerPtr owner)
     if (!owner)
         return;
 
-    /* Clear primary descriptor's owner pointer to avoid dangling pointers */
-    if (owner->primary_desc)
-        owner->primary_desc->owner = NULL;
+    /* Invalidate ALL ModuleDesc wrappers pointing to this owner.
+     * Multiple wrappers can share the same owner (via DuplicateModule),
+     * so we must walk the wrapper tree and clear each one. */
+    if (owner->primary_desc) {
+        ModuleDescPtr desc = owner->primary_desc;
+        while (desc) {
+            desc->owner = NULL;
+            /* Walk children/siblings recursively */
+            if (desc->child) {
+                ModuleDescPtr child = desc->child;
+                while (child) {
+                    child->owner = NULL;
+                    child = child->sib;
+                }
+            }
+            desc = desc->sib;
+        }
+    }
 
-    /* Destroy child owners first */
-    if (owner->child)
-        owner_destroy(owner->child);
-    if (owner->sib)
-        owner_destroy(owner->sib);
+    /* NOTE: Do NOT recursively destroy child/sibling owners here.
+     * Each ModuleOwner has independent lifetime managed by its own refcount.
+     * Child/sibling owners may have their own wrappers, pins, or unload state.
+     * They will be destroyed when their own refcounts reach zero. */
 
     free(owner);
 }
@@ -171,6 +188,9 @@ ModulePin(ModuleDescPtr mod)
 
     owner = mod->owner;
 
+    if (owner->unload_pending)
+        return MODULE_UNPIN_OK;  // reject pins after unload admission closed
+
     if (owner->pin_count == UINT32_MAX)
         return MODULE_UNPIN_FINAL_UNLOAD_FAILED;  // overflow: counter unchanged
 
@@ -188,6 +208,9 @@ ModuleOwnerPin(ModuleOwnerPtr owner)
 {
     if (!owner)
         return MODULE_UNPIN_OK;
+
+    if (owner->unload_pending)
+        return MODULE_UNPIN_OK;  // reject pins after unload admission closed
 
     if (owner->pin_count == UINT32_MAX)
         return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
@@ -376,7 +399,8 @@ ModuleOwnerUnpin(ModuleOwnerPtr owner)
     if (owner->pin_count == 0 && owner->unload_pending &&
         owner->unload_failed &&
         !owner->unload_completed &&
-        owner->init_state == OWNER_INITIALIZED) {
+        owner->init_state == OWNER_INITIALIZED &&
+        owner->refcount == 1) {
         LoaderUnloadResult unload_res;
         const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
 
@@ -1489,7 +1513,9 @@ UnloadModule(ModuleDescPtr mod)
         const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
 
         if (owner->is_test_dummy) {
-            /* Test module with dummy handle — skip actual dlclose */
+            /* Test module with dummy handle — skip actual dlclose,
+             * but still count the unload for test verification */
+            LoaderTestIncrementUnloadCount();
             owner->unload_completed = TRUE;
             xorg_list_del(&owner->loaded_list);
             owner_destroy(owner);

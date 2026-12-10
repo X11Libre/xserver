@@ -51,7 +51,25 @@
 #include "loader.h"
 #include "loaderProcs.h"
 
-extern int loader_unload_call_count;
+static int loader_unload_call_count = 0;
+
+int
+LoaderTestGetUnloadCount(void)
+{
+    return loader_unload_call_count;
+}
+
+void
+LoaderTestResetUnloadCount(void)
+{
+    loader_unload_call_count = 0;
+}
+
+void
+LoaderTestIncrementUnloadCount(void)
+{
+    loader_unload_call_count++;
+}
 
 #ifdef HAVE_DLFCN_H
 
@@ -177,6 +195,8 @@ LoaderUnload(const char *name, void *handle, const XF86ModuleVersionInfo *versio
     (void)version_info;
 
     LogMessageVerb(X_INFO, 1, "Unloading %s\n", name);
+
+    loader_unload_call_count++;
 
 #ifdef HAVE_DLFCN_H
     if (handle) {

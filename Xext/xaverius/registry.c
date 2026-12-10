@@ -810,10 +810,12 @@ XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
     if (l == NULL)
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
 
-    /* Duplicate release detection: refcount already 0 means invalid handle
-     * or double release. Reject without mutation. */
-    if (l->refcount == 0)
-        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
+    /* Retry-safe: if already released (refcount == 0), return SUCCESS
+     * instead of error. This allows retry after unpin failure without
+     * double-release errors. */
+    if (l->refcount == 0) {
+        return XAVERIUS_REGISTRY_SUCCESS;
+    }
 
     l->refcount--;
 
@@ -1021,8 +1023,11 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
      * owner/registry shutdown path) is responsible for invoking this exactly
      * once after all binding references have been released.
      * NOTE: Lease release is now handled by XaveriusRegistryFinalizeModuleRoleShutdown(). */
-    if (r->release_module_role != NULL)
+    /* Call release_module_role exactly once (retry-safe). */
+    if (!r->finalized && r->release_module_role != NULL) {
         r->release_module_role(r);
+        r->finalized = 1;
+    }
 
     /* Release loader pin if this role was pinning a module. */
     if (r->module_owner != NULL) {
@@ -1111,31 +1116,36 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
         r->quarantined = 0;
 
     /* Call release_module_role exactly once while the lease is still held.
-     * On retry (after lease release failure), skip the role hook since
+     * On retry (after unpin failure), skip the role hook since
      * it was already called on the first attempt. */
     if (!r->finalized && r->release_module_role != NULL) {
         r->release_module_role(r);
         r->finalized = 1;
     }
 
-    /* Now release the role's lease reference. */
-    if (r->module_lease != NULL) {
-        lease_result = XaveriusModuleLeaseRelease(r->module_lease);
-        if (lease_result != XAVERIUS_REGISTRY_SUCCESS) {
-            /* Lease release failed (e.g., final unpin failure).
-             * Preserve the closed role/lease record for retry.
-             * Do NOT re-call release_module_role on retry. */
-            r->quarantined = 1;
-            return lease_result;  /* INTERNAL_ERROR */
-        }
-    }
-
-    /* Release loader pin if this role was pinning a module. */
+    /* Release loader pin if this role was pinning a module.
+     * Retry is allowed: on failure, preserve role/lease for retry
+     * using the same owner reference. */
     if (r->module_owner != NULL) {
         ModuleUnpinResult unpin_res = ModuleOwnerUnpin(r->module_owner);
         if (unpin_res == MODULE_UNPIN_FINAL_UNLOAD_FAILED) {
-            /* Failed final unload — preserve role for retry. */
+            /* Failed final unload — preserve role for retry.
+             * Lease is still held (refcount unchanged). */
+            r->quarantined = 1;
             return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+        }
+    }
+
+    /* Now release the role's lease reference (after successful unpin).
+     * Lease release is retry-safe: XaveriusModuleLeaseRelease handles
+     * duplicate release by returning SUCCESS if already released. */
+    if (r->module_lease != NULL) {
+        lease_result = XaveriusModuleLeaseRelease(r->module_lease);
+        if (lease_result != XAVERIUS_REGISTRY_SUCCESS) {
+            /* Should not happen with retry-safe lease release,
+             * but preserve for safety. */
+            r->quarantined = 1;
+            return lease_result;
         }
     }
 

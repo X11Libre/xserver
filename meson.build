@@ -813,7 +813,7 @@ else
 endif
 
 # Xaverius loader symbol test - only on platforms with dlopen support
-if has_dl
+if has_dlopen_support
     xorg_symbol_test = executable('xorg_symbol_test',
         'hw/xfree86/loader/symbol-test.c',
         dependencies: dl_dep,
