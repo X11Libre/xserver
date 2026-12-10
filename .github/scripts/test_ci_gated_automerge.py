@@ -279,6 +279,74 @@ class AutoMergeGateTests(unittest.TestCase):
         pr["mergeable_state"] = "behind"
         self.assertFalse(MODULE.current_pr_is_eligible(pr)[0])
 
+    def test_missing_manual_unit_test_run_does_not_block_ci(self):
+        head_sha = "head-sha"
+        base_sha = "base-sha"
+        pr = {
+            "number": 4561,
+            "head": {"sha": head_sha, "ref": "feature/topic"},
+            "base": {"sha": base_sha},
+        }
+        runs = {
+            "push": [{
+                "id": 1,
+                "name": "Build X servers",
+                "workflow_id": 10,
+                "head_sha": head_sha,
+                "head_branch": "feature/topic",
+                "head_repository": {"full_name": MODULE.REPO},
+                "event": "push",
+                "status": "completed",
+                "conclusion": "success",
+            }],
+            "pull_request": [{
+                "id": 2,
+                "name": "Build X servers",
+                "workflow_id": 10,
+                "head_sha": head_sha,
+                "head_branch": "feature/topic",
+                "head_repository": {"full_name": MODULE.REPO},
+                "event": "pull_request",
+                "status": "completed",
+                "conclusion": "success",
+                "pull_requests": [{
+                    "number": 4561,
+                    "head": {"sha": head_sha},
+                    "base": {"sha": base_sha},
+                }],
+            }],
+        }
+
+        def fake_get_pages(path, key):
+            if path.startswith("/actions/runs?"):
+                return runs["push" if "event=push" in path else "pull_request"]
+            if path.endswith("/jobs?filter=latest"):
+                if "/1/" in path:
+                    return [
+                        {"name": "xserver-build-ubuntu", "status": "completed", "conclusion": "success"},
+                        {"name": "abi-changes-check", "status": "completed", "conclusion": "success"},
+                    ]
+                return [
+                    {"name": "Check Signed-Off-By", "status": "completed", "conclusion": "success"},
+                ]
+            if path.endswith("/check-runs"):
+                return []
+            self.fail(f"Unexpected paginated API request: {path}")
+
+        with patch.object(MODULE, "api_get_pages", side_effect=fake_get_pages), patch.object(
+            MODULE, "api_request", return_value={"state": "pending", "statuses": []}
+        ):
+            self.assertTrue(MODULE.check_ci(pr)[0])
+
+    def test_manual_unit_test_workflow_is_not_part_of_merge_gate(self):
+        self.assertNotIn("Test CI-gated auto-merge", MODULE.CI_WORKFLOWS)
+        previous = MODULE.EVENT_NAME
+        MODULE.EVENT_NAME = "workflow_dispatch"
+        try:
+            self.assertEqual(MODULE.get_event_pr_numbers({}), [])
+        finally:
+            MODULE.EVENT_NAME = previous
+
 
 if __name__ == "__main__":
     unittest.main()

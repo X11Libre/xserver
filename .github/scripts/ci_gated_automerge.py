@@ -20,7 +20,7 @@ MERGE_PERMISSIONS = {"admin", "write"}
 OPT_IN_COMMAND = "/ci-automerge"
 OPT_OUT_COMMAND = "/ci-automerge cancel"
 DEFAULT_BRANCH = "master"
-CI_WORKFLOWS = {"Build X servers", "Build foreign architectures", "Test CI-gated auto-merge"}
+CI_WORKFLOWS = {"Build X servers", "Build foreign architectures"}
 REQUIRED_WORKFLOW = "Build X servers"
 CI_EVENTS = ("push", "pull_request")
 OPT_IN_LABEL_PREFIX = "ci-am-"
@@ -362,11 +362,6 @@ def check_ci(pr):
         if not any(run.get("name") == REQUIRED_WORKFLOW for run in selected):
             return False, f"waiting for {REQUIRED_WORKFLOW} ({event_name})"
         if (
-            event_name == "pull_request"
-            and not any(run.get("name") == "Test CI-gated auto-merge" for run in selected)
-        ):
-            return False, "waiting for Test CI-gated auto-merge (pull_request)"
-        if (
             event_name == "push"
             and branch_requires_foreign_arch_build(branch)
             and not any(run.get("name") == "Build foreign architectures" for run in selected)
@@ -403,10 +398,7 @@ def check_ci(pr):
                 if event_name == "push":
                     required_jobs = ("xserver-build-ubuntu", "abi-changes-check")
                 elif event_name == "pull_request":
-                    required_jobs = (
-                        "CI-gated auto-merge unit tests",
-                        "Check Signed-Off-By",
-                    )
+                    required_jobs = ("Check Signed-Off-By",)
             green, reason = jobs_are_green(jobs, required_jobs)
             if not green:
                 return False, f"{name} ({event_name}): {reason}"

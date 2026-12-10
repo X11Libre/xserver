@@ -55,10 +55,10 @@ build jobs.
 Every selected workflow run must conclude successfully, and every job must
 be completed with `success` or `skipped`; each run must contain at least one
 successful job. The Build X servers push run must pass `xserver-build-ubuntu`
-and `abi-changes-check`; its PR run must pass `Check Signed-Off-By`. The
-separate read-only **Test CI-gated auto-merge** workflow must also pass on the
-PR event. Legacy commit statuses and non-GitHub-Actions check runs must be
-successful. Scheduled workflows are not considered CI for a PR.
+and `abi-changes-check`; its PR run must pass `Check Signed-Off-By`. Legacy
+commit statuses and non-GitHub-Actions check runs must be successful.
+Scheduled workflows and the manually dispatched auto-merge unit-test
+workflow are not considered CI for a PR.
 
 The gate rejects draft PRs, fork PRs, non-`master` targets, stale base SHAs,
 branches that GitHub reports as behind, changed head SHAs,
@@ -76,10 +76,12 @@ update the PR branch and let CI run again.
 
 ## Maintenance
 
-The unit tests run in a separate read-only workflow so they do not alter the
-result of **Build X servers** or affect manual merges. When adding another
-workflow that is part of PR CI, add its exact name both to the
-`workflow_run.workflows` list in `.github/workflows/ci-gated-automerge.yml`
-and to `CI_WORKFLOWS` in `.github/scripts/ci_gated_automerge.py`. The
-evaluator discovers and checks all `push` and `pull_request` runs for the
-exact head SHA.
+The unit tests for the auto-merge implementation are available through the
+manual **Test CI-gated auto-merge** workflow (`workflow_dispatch`). They are
+not part of routine PR CI and are deliberately not a prerequisite for the
+auto-merge gate. Run them manually when changing the gate implementation.
+When adding another workflow that is part of PR CI, add its exact name both
+to the `workflow_run.workflows` list in
+`.github/workflows/ci-gated-automerge.yml` and to `CI_WORKFLOWS` in
+`.github/scripts/ci_gated_automerge.py`. The evaluator discovers and checks
+all `push` and `pull_request` runs for the exact head SHA.
