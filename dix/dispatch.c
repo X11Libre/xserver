@@ -2690,8 +2690,6 @@ ProcAllocColorCells(ClientPtr client)
                                  client, DixAddAccess);
     if (rc == Success) {
         int npixels, nmasks;
-        long length;
-        Pixel *pmasks;
 
         npixels = stuff->colors;
         if (!npixels) {
@@ -2703,14 +2701,14 @@ ProcAllocColorCells(ClientPtr client)
             return BadValue;
         }
         nmasks = stuff->planes;
-        length = ((long) npixels + (long) nmasks) * sizeof(Pixel);
 
         x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-        Pixel *ppixels = x_rpcbuf_reserve(&rpcbuf, length);
+        Pixel *ppixels = x_rpcbuf_reserve_CARD32s(
+            &rpcbuf, (size_t) npixels + (size_t) nmasks);
         if (!ppixels)
             return BadAlloc;
-        pmasks = ppixels + npixels;
+        Pixel *pmasks = ppixels + npixels;
 
         if ((rc = AllocColorCells(client, pcmp, npixels, nmasks,
                                   (Bool) stuff->contiguous, ppixels, pmasks))) {
@@ -2725,11 +2723,8 @@ ProcAllocColorCells(ClientPtr client)
                 .nPixels = npixels,
                 .nMasks = nmasks
             };
-            if (client->swapped) {
-                swaps(&reply.nPixels);
-                swaps(&reply.nMasks);
-                SwapLongs(ppixels, length / 4);
-            }
+            X_REPLY_FIELD_CARD16(nPixels);
+            X_REPLY_FIELD_CARD16(nMasks);
 
             return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
         }
