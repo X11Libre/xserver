@@ -267,7 +267,7 @@ fbdev_open_device(int scrnIndex, const char *dev, char **namep)
         close(fd);
         return -1;
     }
-    *namep = malloc(16);
+    *namep = calloc(1, sizeof(fix.id) + 1);
     if (*namep) {
         strncpy(*namep, fix.id, 16);
     }
