@@ -14,7 +14,6 @@ on:
         workflows:
             - Build X servers
             - Build foreign architectures
-            - Test CI-gated auto-merge
         types: [completed]
 
 permissions:
