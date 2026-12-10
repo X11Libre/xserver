@@ -267,7 +267,7 @@ fbdev_open_pci(struct pci_device *pPci, char **namep)
             if (fd != -1) {
                 if (ioctl(fd, FBIOGET_FSCREENINFO, (void *) &fix) != -1) {
                     if (namep) {
-                        *namep = XNFalloc(16);
+                        *namep = XNFcallocarray(1, sizeof(fix.id) + 1);
                         strncpy(*namep, fix.id, 16);
                     }
 
@@ -376,7 +376,7 @@ fbdev_open(int scrnIndex, const char *dev, char **namep)
             return -1;
         }
         else {
-            *namep = XNFalloc(16);
+            *namep = XNFcallocarray(1, sizeof(fix.id) + 1);
             strncpy(*namep, fix.id, 16);
         }
     }
