@@ -849,9 +849,8 @@ ProcXvQueryImageAttributes(ClientPtr client)
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-    /* allocating for `offsets` as well as `pitches` in one block */
-    /* both having CARD32 * num_planes (actually int32_t put into CARD32) */
-    int *offsets = x_rpcbuf_reserve(&rpcbuf, 2 * num_planes * sizeof(int));
+    size_t n_values = (size_t) num_planes * 2;
+    int *offsets = (int *) x_rpcbuf_reserve_CARD32s(&rpcbuf, n_values);
     if (!offsets)
         return BadAlloc;
     int *pitches = offsets + num_planes;
@@ -873,12 +872,6 @@ ProcXvQueryImageAttributes(ClientPtr client)
         .height = height,
         .data_size = size
     };
-
-    if (client->swapped) {
-        /* needed here, because ddQueryImageAttributes() directly wrote into
-           our rpcbuf area */
-        SwapLongs((CARD32 *) offsets, x_rpcbuf_wsize_units(&rpcbuf));
-    }
 
     X_REPLY_FIELD_CARD32(num_planes);
     X_REPLY_FIELD_CARD32(data_size);
