@@ -48,9 +48,6 @@ typedef struct _fakeScreenConf {
 extern KdCardFuncs fakeFuncs;
 
 Bool
- fakeInitialize(KdCardInfo * card, FakePriv * priv);
-
-Bool
  fakeCardInit(KdCardInfo * card);
 
 Bool
