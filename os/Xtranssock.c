@@ -70,6 +70,7 @@ from the copyright holders.
  */
 
 #include <ctype.h>
+#include <errno.h>
 #ifdef XTHREADS
 #include <X11/Xthreads.h>
 #endif
