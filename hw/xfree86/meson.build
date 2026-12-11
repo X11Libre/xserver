@@ -28,6 +28,9 @@ endif
 subdir('common')
 subdir('compat')
 subdir('ddc')
+if int10 != 'false'
+    subdir('int10')
+endif
 subdir('exa')
 subdir('fbdevhw')
 if build_dri1
@@ -99,6 +102,9 @@ xorg_link += [xorg_shadowfb]
 if build_vgahw
     xorg_link += [xorg_vgahw]
 endif
+if int10 != 'false'
+    xorg_link += [xorg_int10]
+endif
 if build_dri1
     xorg_link += xorg_dri
 endif
@@ -148,12 +154,6 @@ xserver_exec = executable(
 subdir('dixmods')
 if build_glamor and build_gbm
     subdir('glamor_egl')
-endif
-if int10 != 'false'
-    if int10 == 'x86emu'
-        subdir('x86emu')
-    endif
-    subdir('int10')
 endif
 subdir('drivers')
 
