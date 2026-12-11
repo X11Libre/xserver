@@ -74,10 +74,19 @@ typedef enum {
     OPTION_TEARFREE,
 } modesettingOpts;
 
+typedef enum {
+    MS_DRM_FD_NONE,
+    MS_DRM_FD_CLOSE_HW,
+    MS_DRM_FD_DRM_CLOSE,
+    MS_DRM_FD_PASSED,
+    MS_DRM_FD_BORROWED,
+} ms_drm_fd_owner;
+
 typedef struct
 {
     int fd;
     int fd_ref;
+    ms_drm_fd_owner fd_owner;
     x_server_generation_t fd_wakeup_registered; /* server generation for which fd has been registered for wakeup handling */
     int fd_wakeup_ref;
     unsigned int assigned_crtcs;
@@ -108,7 +117,6 @@ struct ms_drm_queue {
 
 typedef struct _modesettingRec {
     int fd;
-    Bool fd_passed;
 
     int Chipset;
     EntityInfoPtr pEnt;
