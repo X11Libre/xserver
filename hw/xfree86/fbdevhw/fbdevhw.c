@@ -100,8 +100,8 @@ fbdevHWGetRec(ScrnInfoPtr pScrn)
     if (FBDEVHWPTR(pScrn) != NULL)
         return TRUE;
 
-    FBDEVHWPTRLVAL(pScrn) = XNFcallocarray(1, sizeof(fbdevHWRec));
-    return TRUE;
+    FBDEVHWPTRLVAL(pScrn) = calloc(1, sizeof(fbdevHWRec));
+    return FBDEVHWPTR(pScrn) != NULL;
 }
 
 /* -------------------------------------------------------------------- */
@@ -460,7 +460,8 @@ fbdevHWInit(ScrnInfoPtr pScrn, struct pci_device *pPci, const char *device)
 {
     fbdevHWPtr fPtr;
 
-    fbdevHWGetRec(pScrn);
+    if (!fbdevHWGetRec(pScrn))
+        return FALSE;
     fPtr = FBDEVHWPTR(pScrn);
 
     /* open device */

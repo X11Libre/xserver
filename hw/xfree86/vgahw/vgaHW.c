@@ -1544,12 +1544,18 @@ vgaHWGetHWRec(ScrnInfoPtr scrp)
      */
     if (VGAHWPTR(scrp))
         return TRUE;
-    hwp = VGAHWPTRLVAL(scrp) = XNFcallocarray(1, sizeof(vgaHWRec));
-    regp = &VGAHWPTR(scrp)->ModeReg;
+    hwp = VGAHWPTRLVAL(scrp) = calloc(1, sizeof(vgaHWRec));
+    if (!hwp)
+        return FALSE;
 
-    if ((!vgaHWAllocDefaultRegs(&VGAHWPTR(scrp)->SavedReg)) ||
-        (!vgaHWAllocDefaultRegs(&VGAHWPTR(scrp)->ModeReg))) {
+    regp = &hwp->ModeReg;
+
+    if (!vgaHWAllocDefaultRegs(&hwp->SavedReg) ||
+        !vgaHWAllocDefaultRegs(&hwp->ModeReg)) {
+        vgaHWFreeRegs(&hwp->SavedReg);
+        vgaHWFreeRegs(&hwp->ModeReg);
         free(hwp);
+        VGAHWPTRLVAL(scrp) = NULL;
         return FALSE;
     }
 
