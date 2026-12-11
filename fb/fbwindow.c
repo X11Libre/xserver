@@ -40,11 +40,13 @@ fbDestroyWindow(WindowPtr pWin)
     return TRUE;
 }
 
+#ifndef FB_ACCESS_WRAPPER
 Bool
 fbRealizeWindow(WindowPtr pWindow)
 {
     return TRUE;
 }
+#endif
 
 Bool
 fbPositionWindow(WindowPtr pWin, int x, int y)
