@@ -89,10 +89,11 @@ void *x_rpcbuf_reserve(x_rpcbuf_t *rpcbuf, size_t needed)
     _X_ATTRIBUTE_NONNULL_ARG(1);
 
 /**
- * @brief reserve typed arrays and register multi-byte elements for reply swapping
+ * @brief reserve and zero-initialize typed arrays, registering multi-byte
+ *        elements for reply swapping
  * @param rpcbuf the buffer to reserve space in
  * @param count number of array elements
- * @return pointer to the reserved array, or NULL on failure
+ * @return pointer to the zero-initialized reserved array, or NULL on failure
  */
 CARD8 *x_rpcbuf_reserve_CARD8s(x_rpcbuf_t *rpcbuf, size_t count)
     _X_ATTRIBUTE_NONNULL_ARG(1);
