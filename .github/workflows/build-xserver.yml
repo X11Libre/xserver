@@ -1069,7 +1069,7 @@ jobs:
         concurrency:
             # Keep builds independent per PR. A single global concurrency group
             # permits only one pending run, cancelling older pending PR jobs.
-            group: alpine-deps-image-${{ github.ref }}
+            group: alpine-deps-image-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
             cancel-in-progress: false
         permissions:
             contents: read
