@@ -40,13 +40,7 @@ jobs:
                     github.event_name == 'check_run' &&
                     github.event.check_run.app.slug != 'github-actions'
                 ) ||
-                (
-                    github.event_name == 'issue_comment' &&
-                    (
-                        github.event.comment.body == '/ci-automerge' ||
-                        github.event.comment.body == '/ci-automerge cancel'
-                    )
-                )
+                github.event_name == 'issue_comment'
             )
         runs-on: ubuntu-latest
         steps:
