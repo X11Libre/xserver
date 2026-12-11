@@ -45,7 +45,9 @@ install_man(configure_file(
     configuration: manpage_config,
 ))
 
-test('modesetting symbol test',
-    xorg_symbol_test,
-    args: symbol_test_args,
-)
+if has_dlopen_support
+  test('modesetting symbol test',
+      xorg_symbol_test,
+      args: symbol_test_args,
+  )
+endif

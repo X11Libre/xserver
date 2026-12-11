@@ -30,8 +30,6 @@ static ModuleOwnerPtr test_owner = NULL;
 
 /* Counters for exactly-once test */
 int teardown_call_count = 0;
-extern int LoaderTestGetUnloadCount(void);
-extern void LoaderTestResetUnloadCount(void);
 
 /* Simple module that does nothing - matches ModuleSetupProc signature */
 static void *

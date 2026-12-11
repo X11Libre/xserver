@@ -59,7 +59,6 @@
 #include "xf86Module.h"
 #include "loader.h"
 
-extern void LoaderTestIncrementUnloadCount(void);
 
 #include "xf86Module_priv.h"
 
@@ -79,6 +78,9 @@ static ModuleOwnerPtr owner_create(void *handle, ModuleSetupProc setup,
                                    ModuleTearDownProc teardown, void *teardown_data,
                                    const XF86ModuleVersionInfo *version_info);
 static void owner_destroy(ModuleOwnerPtr owner);
+
+/* Recursively clear all wrappers in the tree (siblings + children) */
+static void clear_wrapper_tree(ModuleDescPtr desc);
 
 /* Compiled-in version information */
 const ModuleVersions LoaderVersionInfo = {
@@ -125,6 +127,18 @@ owner_create(void *handle, ModuleSetupProc setup,
     return owner;
 }
 
+/* Recursively clear all wrappers in the tree (siblings + children) */
+static void
+clear_wrapper_tree(ModuleDescPtr desc)
+{
+    while (desc) {
+        desc->owner = NULL;
+        if (desc->child)
+            clear_wrapper_tree(desc->child);
+        desc = desc->sib;
+    }
+}
+
 /* Destroy a ModuleOwner and free all associated resources. */
 static void
 owner_destroy(ModuleOwnerPtr owner)
@@ -134,21 +148,9 @@ owner_destroy(ModuleOwnerPtr owner)
 
     /* Invalidate ALL ModuleDesc wrappers pointing to this owner.
      * Multiple wrappers can share the same owner (via DuplicateModule),
-     * so we must walk the wrapper tree and clear each one. */
+     * so we must walk the complete wrapper tree recursively and clear each one. */
     if (owner->primary_desc) {
-        ModuleDescPtr desc = owner->primary_desc;
-        while (desc) {
-            desc->owner = NULL;
-            /* Walk children/siblings recursively */
-            if (desc->child) {
-                ModuleDescPtr child = desc->child;
-                while (child) {
-                    child->owner = NULL;
-                    child = child->sib;
-                }
-            }
-            desc = desc->sib;
-        }
+        clear_wrapper_tree(owner->primary_desc);
     }
 
     /* NOTE: Do NOT recursively destroy child/sibling owners here.
@@ -189,7 +191,7 @@ ModulePin(ModuleDescPtr mod)
     owner = mod->owner;
 
     if (owner->unload_pending)
-        return MODULE_UNPIN_OK;  // reject pins after unload admission closed
+        return MODULE_UNPIN_FINAL_UNLOAD_FAILED;  // reject pins after unload admission closed
 
     if (owner->pin_count == UINT32_MAX)
         return MODULE_UNPIN_FINAL_UNLOAD_FAILED;  // overflow: counter unchanged
@@ -210,7 +212,7 @@ ModuleOwnerPin(ModuleOwnerPtr owner)
         return MODULE_UNPIN_OK;
 
     if (owner->unload_pending)
-        return MODULE_UNPIN_OK;  // reject pins after unload admission closed
+        return MODULE_UNPIN_FINAL_UNLOAD_FAILED;  // reject pins after unload admission closed
 
     if (owner->pin_count == UINT32_MAX)
         return MODULE_UNPIN_FINAL_UNLOAD_FAILED;

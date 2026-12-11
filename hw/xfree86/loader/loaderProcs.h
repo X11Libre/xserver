@@ -165,4 +165,9 @@ void LoaderSetIgnoreAbi(void);
 
 const char **LoaderListDir(const char *, const char **);
 
+/* Test-only accessors for loader unload counter — not part of public ABI */
+int LoaderTestGetUnloadCount(void);
+void LoaderTestResetUnloadCount(void);
+void LoaderTestIncrementUnloadCount(void);
+
 #endif                          /* _LOADERPROCS_H */
