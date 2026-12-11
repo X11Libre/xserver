@@ -1379,6 +1379,8 @@ PreInit(ScrnInfoPtr pScrn, int flags)
         return FALSE;
 
     pEnt = xf86GetEntityInfo(pScrn->entityList[0]);
+    if (!pEnt)
+        return FALSE;
 
     ms = modesettingPTR(pScrn);
     ms->SaveGeneration = -1;

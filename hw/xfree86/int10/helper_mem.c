@@ -166,6 +166,9 @@ xf86HandleInt10Options(ScrnInfoPtr pScrn, int entityIndex)
     EntityInfoPtr pEnt = xf86GetEntityInfo(entityIndex);
     OptionInfoPtr options = NULL;
 
+    if (!pEnt)
+        return NULL;
+
     if (pEnt->device) {
         void *configOptions = NULL;
 
