@@ -465,8 +465,12 @@ ms_setup_entity(ScrnInfoPtr scrn, int entity_num)
 
     xf86SetEntityInstanceForScreen(scrn, entity_num, xf86GetNumEntityInstances(entity_num) - 1);
 
-    if (!pPriv->ptr)
-        pPriv->ptr = XNFcallocarray(1, sizeof(modesettingEntRec));
+    if (!pPriv->ptr) {
+        modesettingEntPtr ms_ent = XNFcallocarray(1, sizeof(modesettingEntRec));
+
+        ms_ent->fd = -1;
+        pPriv->ptr = ms_ent;
+    }
 }
 
 #ifdef XSERVER_LIBPCIACCESS
@@ -1123,23 +1127,29 @@ FreeScreen(ScrnInfoPtr pScrn)
     if (!ms)
         return;
 
-    if (ms->fd > 0) {
-        modesettingEntPtr ms_ent;
-        int ret;
+    modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
 
-        ms_ent = ms_ent_priv(pScrn);
-        ms_ent->fd_ref--;
+    if (ms_ent->fd_owner != MS_DRM_FD_NONE) {
+        if (ms_ent->fd_ref > 0) {
+            ms_ent->fd_ref--;
+        }
         if (!ms_ent->fd_ref) {
-            if (ms->pEnt->location.type == BUS_PCI)
-                ret = drmClose(ms->fd);
-            else
-#ifdef XF86_PDEV_SERVER_FD
-                if (!(ms->pEnt->location.type == BUS_PLATFORM &&
-                      (ms->pEnt->location.id.plat->flags & XF86_PDEV_SERVER_FD)))
-#endif
-                    ret = ms_close_hw(ms->fd);
-            (void) ret;
-            ms_ent->fd = 0;
+            switch (ms_ent->fd_owner) {
+            case MS_DRM_FD_CLOSE_HW:
+                ms_close_hw(ms_ent->fd);
+                break;
+            case MS_DRM_FD_DRM_CLOSE:
+                drmClose(ms_ent->fd);
+                break;
+            case MS_DRM_FD_PASSED:
+                close(ms_ent->fd);
+                break;
+            case MS_DRM_FD_BORROWED:
+            case MS_DRM_FD_NONE:
+                break;
+            }
+            ms_ent->fd = -1;
+            ms_ent->fd_owner = MS_DRM_FD_NONE;
         }
     }
     pScrn->driverPrivate = NULL;
@@ -1278,7 +1288,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
     EntityInfoPtr pEnt = ms->pEnt;
 #endif
 
-    if (ms_ent->fd) {
+    if (ms_ent->fd_owner != MS_DRM_FD_NONE) {
         xf86DrvMsg(pScrn->scrnIndex, X_INFO,
                    " reusing fd for second head\n");
         ms->fd = ms_ent->fd;
@@ -1286,19 +1296,25 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
         return TRUE;
     }
 
-    ms->fd_passed = FALSE;
-    if ((ms->fd = get_passed_fd()) >= 0) {
-        ms->fd_passed = TRUE;
+    ms->fd = get_passed_fd();
+    if (ms->fd >= 0) {
+        ms_ent->fd = ms->fd;
+        ms_ent->fd_ref = 1;
+        ms_ent->fd_owner = MS_DRM_FD_PASSED;
         return TRUE;
     }
+
+    ms_drm_fd_owner fd_owner = MS_DRM_FD_CLOSE_HW;
 
 #ifdef XSERVER_PLATFORM_BUS
     if (pEnt->location.type == BUS_PLATFORM) {
 #ifdef XF86_PDEV_SERVER_FD
-        if (pEnt->location.id.plat->flags & XF86_PDEV_SERVER_FD)
+        if (pEnt->location.id.plat->flags & XF86_PDEV_SERVER_FD) {
             ms->fd =
                 xf86_platform_device_odev_attributes(pEnt->location.id.plat)->
                 fd;
+            fd_owner = MS_DRM_FD_BORROWED;
+        }
         else
 #endif
         {
@@ -1315,6 +1331,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
         char *BusID = NULL;
         struct pci_device *PciInfo;
 
+        fd_owner = MS_DRM_FD_DRM_CLOSE;
         PciInfo = xf86GetPciInfoForEntity(ms->pEnt->index);
         if (PciInfo) {
             if ((BusID = ms_DRICreatePCIBusID(PciInfo)) != NULL) {
@@ -1335,6 +1352,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
 
     ms_ent->fd = ms->fd;
     ms_ent->fd_ref = 1;
+    ms_ent->fd_owner = fd_owner;
     return TRUE;
 }
 
@@ -2055,6 +2073,7 @@ static Bool
 SetMaster(ScrnInfoPtr pScrn)
 {
     modesettingPtr ms = modesettingPTR(pScrn);
+    modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
     int ret;
 
 #ifdef XF86_PDEV_SERVER_FD
@@ -2063,8 +2082,9 @@ SetMaster(ScrnInfoPtr pScrn)
         return TRUE;
 #endif
 
-    if (ms->fd_passed)
+    if (ms_ent->fd_owner == MS_DRM_FD_PASSED) {
         return TRUE;
+    }
 
     ret = drmSetMaster(ms->fd);
     if (ret)
@@ -2376,6 +2396,7 @@ static void
 LeaveVT(ScrnInfoPtr pScrn)
 {
     modesettingPtr ms = modesettingPTR(pScrn);
+    modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
 
     xf86_hide_cursors(pScrn);
 
@@ -2387,8 +2408,9 @@ LeaveVT(ScrnInfoPtr pScrn)
         return;
 #endif
 
-    if (!ms->fd_passed)
+    if (ms_ent->fd_owner != MS_DRM_FD_PASSED) {
         drmDropMaster(ms->fd);
+    }
 }
 
 /*
