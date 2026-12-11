@@ -610,18 +610,21 @@ XaveriusRegistryResult xaverius_module_role_descriptor_validate(
  * out_result is set to the result code.
  */
 XaveriusModuleLease *XaveriusModuleLeaseCreate(
-    void *module_owner,
+    ModuleDescPtr module,
     XaveriusRegistryResult *out_result)
 {
     struct _XaveriusModuleLease *lease;
+    ModuleOwnerPtr owner;
 
     if (out_result == NULL)
         return NULL;
 
-    if (module_owner == NULL) {
+    if (module == NULL || module->owner == NULL) {
         *out_result = XAVERIUS_REGISTRY_INVALID_ARGUMENT;
         return NULL;
     }
+
+    owner = module->owner;
 
     lease = calloc(1, sizeof(*lease));
     if (lease == NULL) {
@@ -629,9 +632,19 @@ XaveriusModuleLease *XaveriusModuleLeaseCreate(
         return NULL;
     }
 
+    /* Acquire the loader pin for this owner - this is the lease's
+     * independent pin that represents the owner's original reference.
+     * The owner will be unpinned when the lease refcount reaches 0. */
+    ModuleUnpinResult pin_res = ModuleOwnerPin(owner);
+    if (pin_res != MODULE_UNPIN_OK) {
+        free(lease);
+        *out_result = XAVERIUS_REGISTRY_INTERNAL_ERROR;
+        return NULL;
+    }
+
     /* Owner's original reference. */
     lease->refcount = 1;
-    lease->module_owner = module_owner;
+    lease->module_owner = owner;
     lease->released = false;
 
     *out_result = XAVERIUS_REGISTRY_SUCCESS;
@@ -819,11 +832,12 @@ XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
 
     l->refcount--;
 
-    /* Final release: refcount reached 0. The lease is not freed at refcount 0.
-     * per Xorg's module lifetime semantics — DDX modules remain loaded
-     * for server lifetime. */
+    /* Final release: refcount reached 0 - release the owner pin. */
     if (l->refcount == 0) {
         l->released = true;
+        if (l->module_owner != NULL) {
+            ModuleOwnerUnpin(l->module_owner);
+        }
     }
 
     return XAVERIUS_REGISTRY_SUCCESS;

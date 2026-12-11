@@ -29,9 +29,53 @@ static int test_lease_release_calls;
 static int snapshot_calls;
 static int snapshot_result_mode;
 
+/* Test fixture module with owner for lease creation */
+static ModuleDescPtr test_fixture_module = NULL;
+static ModuleOwnerPtr test_fixture_owner = NULL;
+
 /* Test fixture lease: allocated via real API, managed by server refcount. */
 static XaveriusModuleLease *test_lease = NULL;
 static XaveriusRegistryResult test_lease_create_result;
+
+/* Create a dummy module with owner for testing (similar to xaverius-loader.c) */
+static void
+create_test_dummy_module(ModuleDescPtr mod)
+{
+    mod->owner = calloc(1, sizeof(struct _XaveriusModuleOwner));
+    assert(mod->owner != NULL);
+    mod->owner->handle = (void *)0xcafebabe;
+    mod->owner->refcount = 1;
+    mod->owner->pin_count = 0;
+    mod->owner->generation = 1;
+    mod->owner->SetupProc = NULL;
+    mod->owner->TearDownProc = NULL;
+    mod->owner->TearDownData = NULL;
+    mod->owner->VersionInfo = calloc(1, sizeof(XF86ModuleVersionInfo));
+    assert(mod->owner->VersionInfo != NULL);
+    ((XF86ModuleVersionInfo *)mod->owner->VersionInfo)->modname = "test_fixture";
+    mod->VersionInfo = mod->owner->VersionInfo;
+    mod->owner->init_state = OWNER_INITIALIZED;
+    mod->owner->unload_pending = FALSE;
+    mod->owner->teardown_called = FALSE;
+    mod->owner->unload_completed = FALSE;
+    mod->owner->unload_failed = FALSE;
+    mod->owner->is_test_dummy = TRUE;
+    mod->owner->primary_desc = mod;
+    xorg_list_init(&mod->owner->loaded_list);
+    test_fixture_owner = mod->owner;
+    test_fixture_module = mod;
+}
+
+static void
+destroy_test_dummy_module(ModuleDescPtr mod)
+{
+    if (mod->owner) {
+        if (mod->owner->VersionInfo)
+            free((void *)mod->owner->VersionInfo);
+        free(mod->owner);
+        mod->owner = NULL;
+    }
+}
 
 /* Ordered event log for tracking release sequence */
 #define MAX_EVENTS 32
@@ -134,17 +178,24 @@ reset_hook_counts(void)
     test_lease_release_calls = 0;
 }
 
-/* Create a test lease using the real API.
- * For tests, we use a simple opaque pointer as module_owner. */
+/* Create a test lease using the real API with a proper test module fixture */
 static void
 create_test_lease(void)
 {
-    /* Create a test lease using the real API with a simple opaque pointer */
+    /* Create a dummy module with owner for the lease */
+    if (!test_fixture_module) {
+        test_fixture_module = calloc(1, sizeof(ModuleDesc));
+        assert(test_fixture_module != NULL);
+    }
+    create_test_dummy_module(test_fixture_module);
+    LoaderInitLoadedModules();  /* Ensure module list is initialized */
+
     test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
-    test_lease = XaveriusModuleLeaseCreate((void *)0x1, &test_lease_create_result);
+    test_lease = XaveriusModuleLeaseCreate(test_fixture_module, &test_lease_create_result);
     assert(test_lease != NULL);
     assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
     assert(test_lease->refcount == 1);  /* owner only */
+    assert(test_lease->module_owner == test_fixture_owner);  /* lease owns the owner pin */
     /* No test_fixture flag needed — lease is not freed at refcount 0 */
 }
 
@@ -2909,7 +2960,11 @@ xaverius_registry_lease_refcount_overflow(void)
 
     /* Create a lease using real API */
     test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
-    lease = XaveriusModuleLeaseCreate((void *)0x1, &test_lease_create_result);
+    /* Create a test module for this lease */
+    ModuleDescPtr test_mod = calloc(1, sizeof(ModuleDesc));
+    assert(test_mod != NULL);
+    create_test_dummy_module(test_mod);
+    lease = XaveriusModuleLeaseCreate(test_mod, &test_lease_create_result);
     assert(lease != NULL);
     assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->refcount == 1);
@@ -2952,7 +3007,11 @@ xaverius_registry_lease_duplicate_release(void)
 
     /* Create a lease using real API */
     test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
-    lease = XaveriusModuleLeaseCreate((void *)0x1, &test_lease_create_result);
+    /* Create a test module for this lease */
+    ModuleDescPtr test_mod = calloc(1, sizeof(ModuleDesc));
+    assert(test_mod != NULL);
+    create_test_dummy_module(test_mod);
+    lease = XaveriusModuleLeaseCreate(test_mod, &test_lease_create_result);
     assert(lease != NULL);
     assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->refcount == 1);
