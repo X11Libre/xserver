@@ -686,7 +686,7 @@ jobs:
              github.event.pull_request.head.repo.full_name == github.repository)
         runs-on: ubuntu-latest
         concurrency:
-            group: mingw32-deps-image
+            group: mingw32-deps-image-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
             cancel-in-progress: false
         permissions:
             contents: read
