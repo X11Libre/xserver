@@ -497,9 +497,11 @@ DDCModesFromStandardTiming(DisplayModePtr pool, struct std_timings *timing,
         /* HDTV hack, because you can't say 1366 */
         if (refresh == 60 && hsize == 1366 && vsize == 768) {
             Mode = xf86CVTMode(1366, 768, 60, FALSE, FALSE);
-            Mode->HDisplay = 1366;
-            Mode->HSyncStart--;
-            Mode->HSyncEnd--;
+            if (Mode) {
+                Mode->HDisplay = 1366;
+                Mode->HSyncStart--;
+                Mode->HSyncEnd--;
+            }
         }
         else if (hsize && vsize && refresh) {
             Mode = FindDMTMode(hsize, vsize, refresh, rb);
