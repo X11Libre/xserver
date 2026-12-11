@@ -321,13 +321,30 @@ StringToBusType(const char *busID, const char **retID)
 int
 xf86AllocateEntity(void)
 {
-    xf86NumEntities++;
-    xf86Entities = XNFreallocarray(xf86Entities,
-                                   xf86NumEntities, sizeof(EntityPtr));
-    xf86Entities[xf86NumEntities - 1] = XNFcallocarray(1, sizeof(EntityRec));
-    xf86Entities[xf86NumEntities - 1]->entityPrivates =
-        XNFcallocarray(xf86EntityPrivateCount, sizeof(DevUnion));
-    return xf86NumEntities - 1;
+    EntityPtr *entities;
+    EntityPtr pEnt;
+
+    entities = reallocarray(xf86Entities, xf86NumEntities + 1,
+                            sizeof(EntityPtr));
+    if (!entities)
+        return -1;
+
+    xf86Entities = entities;
+    pEnt = calloc(1, sizeof(EntityRec));
+    if (!pEnt)
+        return -1;
+
+    if (xf86EntityPrivateCount) {
+        pEnt->entityPrivates =
+            calloc(xf86EntityPrivateCount, sizeof(DevUnion));
+        if (!pEnt->entityPrivates) {
+            free(pEnt);
+            return -1;
+        }
+    }
+
+    xf86Entities[xf86NumEntities] = pEnt;
+    return xf86NumEntities++;
 }
 
 Bool
