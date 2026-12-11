@@ -1045,10 +1045,54 @@ jobs:
                   usesh: true
                   run:     ./.github/scripts/openbsd/run-xserver-build.sh
 
-    xserver-build-alpine:
+    alpine-deps-image:
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (github.event_name != 'pull_request' ||
+             github.event.pull_request.head.repo.full_name == github.repository)
         runs-on: ubuntu-latest
+        concurrency:
+            group: alpine-deps-image
+            cancel-in-progress: false
+        permissions:
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: |
+                  {
+                      sha256sum .github/docker/alpine/Dockerfile \
+                          .github/scripts/alpine/install-pkg.sh \
+                          .github/actions/build-container-image/action.yml \
+                          .github/actions/build-alpine-image/action.yml
+                  } | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/tag"
+                  echo "tag=$(cat "$RUNNER_TEMP/tag")" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Build, publish and verify Alpine image
+              uses: ./.github/actions/build-alpine-image
+              with:
+                  image: ghcr.io/x11libre/xserver-alpine-build
+                  tag: ${{ steps.tag.outputs.tag }}
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v node && command -v git && test -x /usr/local/src/install-pkg.sh
+
+    xserver-build-alpine:
+        needs: alpine-deps-image
+        if: >-
+            !cancelled() && needs.alpine-deps-image.result == 'success'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: read
         container:
-            image: alpine:latest
+            image: ghcr.io/x11libre/xserver-alpine-build:${{ needs.alpine-deps-image.outputs.tag }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
         env:
             # werror stays off here: on musl, libbsd's <bsd/sys/cdefs.h> pulls the
             # system <sys/cdefs.h>, which emits a #warning ("non-standard ...
@@ -1057,10 +1101,6 @@ jobs:
             # it can't be fixed in-tree (unlike solaris/gentoo/openbsd, now tightened).
             MESON_ARGS: -Dprefix=/usr -Dxcsecurity=true -Dxorg=true -Dxephyr=true -Dxvfb=true -Dxnest=true -Dxfbdev=false -Dsystemd_logind=false -Dwerror=false
         steps:
-            # actions/checkout is a JS action; GitHub's bundled Node is
-            # glibc-linked, so musl-based Alpine needs gcompat to run it.
-            - name: prepare JS-action runtime
-              run: apk add --no-cache git gcompat libstdc++ nodejs
             - name: Check out repository code
               uses: actions/checkout@v6
             - name: build
