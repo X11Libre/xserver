@@ -177,7 +177,7 @@ void *x_rpcbuf_reserve(x_rpcbuf_t *rpcbuf, size_t needed)
 
 CARD8 *x_rpcbuf_reserve_CARD8s(x_rpcbuf_t *rpcbuf, size_t count)
 {
-    return x_rpcbuf_reserve(rpcbuf, count);
+    return x_rpcbuf_reserve0(rpcbuf, count);
 }
 
 CARD16 *x_rpcbuf_reserve_CARD16s(x_rpcbuf_t *rpcbuf, size_t count)
@@ -191,10 +191,11 @@ CARD16 *x_rpcbuf_reserve_CARD16s(x_rpcbuf_t *rpcbuf, size_t count)
         x_rpcbuf_set_error(rpcbuf);
         return NULL;
     }
-    CARD16 *ptr = x_rpcbuf_reserve(rpcbuf, count * sizeof(CARD16));
+    CARD16 *ptr = x_rpcbuf_reserve0(rpcbuf, count * sizeof(CARD16));
     if (!ptr || !x_rpcbuf_register_region(rpcbuf, offset, count, sizeof(CARD16))) {
         return NULL;
     }
+
     return ptr;
 }
 
@@ -209,10 +210,11 @@ CARD32 *x_rpcbuf_reserve_CARD32s(x_rpcbuf_t *rpcbuf, size_t count)
         x_rpcbuf_set_error(rpcbuf);
         return NULL;
     }
-    CARD32 *ptr = x_rpcbuf_reserve(rpcbuf, count * sizeof(CARD32));
+    CARD32 *ptr = x_rpcbuf_reserve0(rpcbuf, count * sizeof(CARD32));
     if (!ptr || !x_rpcbuf_register_region(rpcbuf, offset, count, sizeof(CARD32))) {
         return NULL;
     }
+
     return ptr;
 }
 
