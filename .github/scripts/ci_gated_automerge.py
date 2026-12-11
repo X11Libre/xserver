@@ -372,6 +372,16 @@ def check_ci(pr):
             name = run.get("name", "<unnamed workflow>")
             if run.get("status") != "completed":
                 return False, f"{name} ({event_name}) is {run.get('status')}"
+            if (
+                name == "Build foreign architectures"
+                and not branch_requires_foreign_arch_build(branch)
+                and run.get("conclusion") == "skipped"
+            ):
+                log(
+                    f"PASS: {name} ({event_name}) was intentionally skipped "
+                    f"for feature branch {branch}"
+                )
+                continue
             if run.get("conclusion") != "success":
                 return False, (
                     f"{name} ({event_name}) concluded {run.get('conclusion')}"
