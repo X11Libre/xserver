@@ -13,6 +13,12 @@ env:
 
 on:
     push:
+        branches:
+            - master
+            - 'release/**'
+            - 'qemu/**'
+        tags:
+            - '**'
     pull_request:
 
 # If a ref is pushed again (or a PR gets a new commit) while its previous run is
@@ -27,9 +33,7 @@ jobs:
         needs: ubuntu-deps-image
         if: >-
             !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
-            needs.ubuntu-deps-image.outputs.available == 'true' &&
-            (github.event_name != 'pull_request' ||
-             github.event.pull_request.head.repo.full_name != github.repository)
+            needs.ubuntu-deps-image.outputs.available == 'true'
         env:
             MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dgbm=false -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
             LIBGL_ALWAYS_SOFTWARE: 1
@@ -71,9 +75,7 @@ jobs:
         needs: ubuntu-deps-image
         if: >-
             !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
-            needs.ubuntu-deps-image.outputs.available == 'true' &&
-            (github.event_name != 'pull_request' ||
-             github.event.pull_request.head.repo.full_name != github.repository)
+            needs.ubuntu-deps-image.outputs.available == 'true'
         env:
             MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
             LIBGL_ALWAYS_SOFTWARE: 1
@@ -187,8 +189,6 @@ jobs:
         if: >-
             !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
             needs.ubuntu-deps-image.outputs.available == 'true' &&
-            (github.event_name != 'pull_request' ||
-             github.event.pull_request.head.repo.full_name != github.repository) &&
             !startsWith(github.ref, 'refs/tags/')
         permissions:
             contents: read
@@ -297,9 +297,7 @@ jobs:
         needs: ubuntu-deps-image
         if: >-
             !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
-            needs.ubuntu-deps-image.outputs.available == 'true' &&
-            (github.event_name != 'pull_request' ||
-             github.event.pull_request.head.repo.full_name != github.repository)
+            needs.ubuntu-deps-image.outputs.available == 'true'
         env:
             MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
             LIBGL_ALWAYS_SOFTWARE: 1
@@ -344,9 +342,7 @@ jobs:
         needs: ubuntu-deps-image
         if: >-
             !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
-            needs.ubuntu-deps-image.outputs.available == 'true' &&
-            (github.event_name != 'pull_request' ||
-             github.event.pull_request.head.repo.full_name != github.repository)
+            needs.ubuntu-deps-image.outputs.available == 'true'
         env:
             MESON_BUILDDIR: "__BUILD-asan"
             MESON_ARGS: --buildtype=debug -Db_sanitize=address -Dprefix=/usr -Dwerror=true -Dxcsecurity=true -Dgbm=false -Dxorg=true -Dxvfb=false -Dxnest=false -Dxephyr=false -Dxfbdev=false -Dtest_xephyr_gles=false
@@ -394,9 +390,7 @@ jobs:
         needs: ubuntu-deps-image
         if: >-
             !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
-            needs.ubuntu-deps-image.outputs.available == 'true' &&
-            (github.event_name != 'pull_request' ||
-             github.event.pull_request.head.repo.full_name != github.repository)
+            needs.ubuntu-deps-image.outputs.available == 'true'
         env:
             MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxorg=false -Dxvfb=true -Dxnest=false -Dxephyr=false -Dwerror=true
             X11_PREFIX: /opt/x11
@@ -448,12 +442,8 @@ jobs:
                   if-no-files-found: ignore
 
     ubuntu-deps-image:
-        # Same-repository PRs also trigger a push run for their head branch;
-        # let that run produce/reuse the image instead of racing it here.
-        # Fork PRs still need this check because they have no push run here.
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
+        # Every PR gets its own complete build; feature-branch pushes are filtered
+        # above, so this job is the sole dependency-image producer for PR runs.
         # Content-addressed base image (apt deps + from-source prereqs baked in),
         # consumed by the Ubuntu xserver jobs, abi-changes-check and
         # build-sdk-image. The tag is a hash of the image's build inputs
@@ -690,9 +680,6 @@ jobs:
               run: .github/scripts/ubuntu/compile-driver-single.sh ${{ matrix.driver }}
 
     xserver-build-mingw32-ubuntu:
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         env:
             MESON_ARGS: -Dprefix=/home/runner/x11 --cross-file=.github/scripts/mingw32/cross-i686-w64-mingw32.txt -Dwerror=true -Dglx=false -Dlisten_tcp=true -Dxvmc=true -Dxv=true -Dxvfb=true -Dxnest=true -Dxephyr=true -Dxfbdev=false
@@ -727,10 +714,6 @@ jobs:
               run: .github/scripts/meson-build.sh --run-install
 
     xserver-build-macos:
-        # skip the redundant same-repo PR rebuild (see ubuntu-install-pkg + ubuntu-apt-cache.yml)
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         env:
             MESON_ARGS: -Dprefix=/tmp -Dglx=false -Dxnest=false -Dxfbdev=false
             X11_PREFIX: /Users/runner/x11
@@ -788,9 +771,6 @@ jobs:
               run:  .github/scripts/manpages-check
 
     xserver-build-freebsd:
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 90
         env:
@@ -847,9 +827,6 @@ jobs:
                   run:     ./.github/scripts/freebsd/run-xserver-build.sh
 
     xserver-build-dragonflybsd:
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 90
         env:
@@ -906,9 +883,6 @@ jobs:
                   run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
 
     xserver-build-netbsd:
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 90
         env:
@@ -968,9 +942,6 @@ jobs:
     # paths (procfs/psinfo, the sunos meson branch) that no other CI covers.
     # OpenIndiana packages the full X stack incl. Mesa, so GLX stays enabled.
     xserver-build-solaris:
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         env:
             MESON_ARGS: -Dwerror=true -Dxvfb=true -Dxnest=true -Dxorg=false -Dxephyr=false -Dxfbdev=false -Ddrm=false -Ddri1=false -Ddri2=true -Ddri3=true
@@ -994,9 +965,6 @@ jobs:
     # enabled (indirect/software GLX against the base Mesa); dri2/dri3 stay off
     # (direct rendering needs a working DRM/KMS, n/a in the headless VM).
     xserver-build-openbsd:
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         timeout-minutes: 90
         env:
@@ -1049,9 +1017,6 @@ jobs:
                   run:     ./.github/scripts/openbsd/run-xserver-build.sh
 
     xserver-build-alpine:
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         container:
             image: alpine:latest
@@ -1078,9 +1043,7 @@ jobs:
         # branch (a few-second existence check, no 22min rebuild); a branch that
         # edits the Dockerfile automatically gets a fresh image — no waste and no
         # staleness. :latest is only moved by master.
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
+
         runs-on: ubuntu-latest
         permissions:
             contents: read
@@ -1126,9 +1089,6 @@ jobs:
               run: ./.github/scripts/gentoo/run-xserver-build.sh
 
     xserver-build-rhel:
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         strategy:
             fail-fast: false
@@ -1148,10 +1108,6 @@ jobs:
               run: ./.github/scripts/rhel/run-xserver-build.sh
 
     xserver-build-cygwin:
-        # skip the redundant same-repo PR rebuild (see ubuntu-install-pkg + ubuntu-apt-cache.yml)
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: windows-latest
         steps:
             - name: Cygwin packages cache
@@ -1210,10 +1166,6 @@ jobs:
               run: bash -c 'ninja -C build test'
 
     xserver-build-arch:
-        # skip the redundant same-repo PR rebuild (see ubuntu-install-pkg + ubuntu-apt-cache.yml)
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         steps:
           - uses: actions/checkout@v6
@@ -1247,6 +1199,15 @@ jobs:
           - uses: live627/check-pr-signoff-action@v1
             with:
                 token: ${{ secrets.GITHUB_TOKEN }}
+
+    ci-gated-automerge-tests:
+        name: Test CI-gated auto-merge
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - name: Run auto-merge gate unit tests
+              run: python3 -m unittest discover -s .github/scripts -p 'test_ci_gated_automerge.py' -v
 
     release:
         name: Release pushed tag

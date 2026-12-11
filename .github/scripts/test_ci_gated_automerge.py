@@ -279,7 +279,7 @@ class AutoMergeGateTests(unittest.TestCase):
         pr["mergeable_state"] = "behind"
         self.assertFalse(MODULE.current_pr_is_eligible(pr)[0])
 
-    def test_missing_manual_unit_test_run_does_not_block_ci(self):
+    def test_feature_branch_ci_uses_only_the_complete_pr_build(self):
         head_sha = "head-sha"
         base_sha = "base-sha"
         pr = {
@@ -287,47 +287,33 @@ class AutoMergeGateTests(unittest.TestCase):
             "head": {"sha": head_sha, "ref": "feature/topic"},
             "base": {"sha": base_sha},
         }
-        runs = {
-            "push": [{
-                "id": 1,
-                "name": "Build X servers",
-                "workflow_id": 10,
-                "head_sha": head_sha,
-                "head_branch": "feature/topic",
-                "head_repository": {"full_name": MODULE.REPO},
-                "event": "push",
-                "status": "completed",
-                "conclusion": "success",
+        runs = [{
+            "id": 2,
+            "name": "Build X servers",
+            "workflow_id": 10,
+            "head_sha": head_sha,
+            "head_branch": "feature/topic",
+            "head_repository": {"full_name": MODULE.REPO},
+            "event": "pull_request",
+            "status": "completed",
+            "conclusion": "success",
+            "pull_requests": [{
+                "number": 4561,
+                "head": {"sha": head_sha},
+                "base": {"sha": base_sha},
             }],
-            "pull_request": [{
-                "id": 2,
-                "name": "Build X servers",
-                "workflow_id": 10,
-                "head_sha": head_sha,
-                "head_branch": "feature/topic",
-                "head_repository": {"full_name": MODULE.REPO},
-                "event": "pull_request",
-                "status": "completed",
-                "conclusion": "success",
-                "pull_requests": [{
-                    "number": 4561,
-                    "head": {"sha": head_sha},
-                    "base": {"sha": base_sha},
-                }],
-            }],
-        }
+        }]
 
         def fake_get_pages(path, key):
             if path.startswith("/actions/runs?"):
-                return runs["push" if "event=push" in path else "pull_request"]
+                self.assertIn("event=pull_request", path)
+                return runs
             if path.endswith("/jobs?filter=latest"):
-                if "/1/" in path:
-                    return [
-                        {"name": "xserver-build-ubuntu", "status": "completed", "conclusion": "success"},
-                        {"name": "abi-changes-check", "status": "completed", "conclusion": "success"},
-                    ]
                 return [
+                    {"name": "xserver-build-ubuntu", "status": "completed", "conclusion": "success"},
+                    {"name": "abi-changes-check", "status": "completed", "conclusion": "success"},
                     {"name": "Check Signed-Off-By", "status": "completed", "conclusion": "success"},
+                    {"name": "Test CI-gated auto-merge", "status": "completed", "conclusion": "success"},
                 ]
             if path.endswith("/check-runs"):
                 return []
@@ -337,6 +323,21 @@ class AutoMergeGateTests(unittest.TestCase):
             MODULE, "api_request", return_value={"state": "pending", "statuses": []}
         ):
             self.assertTrue(MODULE.check_ci(pr)[0])
+
+    def test_only_protected_branches_require_a_push_build(self):
+        self.assertEqual(MODULE.ci_events_for_branch("feature/topic"), ("pull_request",))
+        self.assertEqual(
+            MODULE.ci_events_for_branch("master"),
+            ("push", "pull_request"),
+        )
+        self.assertEqual(
+            MODULE.ci_events_for_branch("release/25.0"),
+            ("push", "pull_request"),
+        )
+        self.assertEqual(
+            MODULE.ci_events_for_branch("qemu/topic"),
+            ("push", "pull_request"),
+        )
 
     def test_manual_unit_test_workflow_is_not_part_of_merge_gate(self):
         self.assertNotIn("Test CI-gated auto-merge", MODULE.CI_WORKFLOWS)

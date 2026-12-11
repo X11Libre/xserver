@@ -13,6 +13,10 @@ env:
 
 on:
     push:
+        branches:
+            - master
+            - 'release/**'
+            - 'qemu/**'
     pull_request:
 
 jobs:

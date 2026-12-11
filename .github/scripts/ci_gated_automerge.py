@@ -203,6 +203,11 @@ def latest_runs_by_workflow(runs):
 def branch_requires_foreign_arch_build(branch):
     return branch == "master" or branch.startswith(("release/", "qemu/"))
 
+def ci_events_for_branch(branch):
+    if branch_requires_foreign_arch_build(branch):
+        return ("push", "pull_request")
+    return ("pull_request",)
+
 
 def jobs_are_green(jobs, required_names=()):
     if not jobs:
@@ -339,8 +344,10 @@ def check_ci(pr):
     branch = head["ref"]
     base_sha = base["sha"]
 
+    required_events = ci_events_for_branch(branch)
+
     event_runs = {}
-    for event_name in CI_EVENTS:
+    for event_name in required_events:
         runs = api_get_pages(
             "/actions/runs?head_sha="
             + urllib.parse.quote(sha, safe="")
@@ -357,7 +364,7 @@ def check_ci(pr):
                     ]
         event_runs[event_name] = latest_runs_by_workflow(runs)
 
-    for event_name in CI_EVENTS:
+    for event_name in required_events:
         selected = event_runs[event_name]
         if not any(run.get("name") == REQUIRED_WORKFLOW for run in selected):
             return False, f"waiting for {REQUIRED_WORKFLOW} ({event_name})"
@@ -374,13 +381,9 @@ def check_ci(pr):
                 return False, f"{name} ({event_name}) is {run.get('status')}"
             if (
                 name == "Build foreign architectures"
-                and not branch_requires_foreign_arch_build(branch)
-                and run.get("conclusion") == "skipped"
+                and event_name == "pull_request"
             ):
-                log(
-                    f"PASS: {name} ({event_name}) was intentionally skipped "
-                    f"for feature branch {branch}"
-                )
+                log(f"PASS: {name} (pull_request) is push-only by design")
                 continue
             if run.get("conclusion") != "success":
                 return False, (
@@ -405,10 +408,12 @@ def check_ci(pr):
             )
             required_jobs = ()
             if name == REQUIRED_WORKFLOW:
-                if event_name == "push":
-                    required_jobs = ("xserver-build-ubuntu", "abi-changes-check")
-                elif event_name == "pull_request":
-                    required_jobs = ("Check Signed-Off-By",)
+                required_jobs = ("xserver-build-ubuntu", "abi-changes-check")
+                if event_name == "pull_request":
+                    required_jobs += (
+                        "Check Signed-Off-By",
+                        "Test CI-gated auto-merge",
+                    )
             green, reason = jobs_are_green(jobs, required_jobs)
             if not green:
                 return False, f"{name} ({event_name}): {reason}"
