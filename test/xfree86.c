@@ -276,6 +276,7 @@ xfree86_check_slot_gpu_screen(void)
 
     /* A GPU screen: platform claim, no Device section */
     e = xf86AllocateEntity();
+    assert(e >= 0);
     xf86Entities[e]->driver = &testdrv;
     xf86Entities[e]->bus.type = BUS_PLATFORM;
     xf86Entities[e]->bus.id.plat = &plat;
@@ -298,6 +299,7 @@ xfree86_check_slot_gpu_screen(void)
 
     /* An fb claim of a node blocks a platform claim of it (#1505) */
     f = xf86AllocateEntity();
+    assert(f >= 0);
     xf86Entities[f]->driver = &msdrv;
     xf86Entities[f]->bus.type = BUS_NONE;
     xf86AddDevToEntity(f, &fbms);

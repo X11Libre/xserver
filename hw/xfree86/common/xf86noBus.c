@@ -48,6 +48,9 @@ xf86ClaimNoSlot(DriverPtr drvp, int chipset, GDevPtr dev, Bool active)
     int num;
 
     num = xf86AllocateEntity();
+    if (num == -1)
+        return -1;
+
     p = xf86Entities[num];
     p->driver = drvp;
     p->chipset = 0;

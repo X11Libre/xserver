@@ -231,6 +231,9 @@ xf86ClaimPciSlot(struct pci_device *d, DriverPtr drvp,
 
     if (xf86CheckPciSlot(d)) {
         num = xf86AllocateEntity();
+        if (num == -1)
+            return -1;
+
         p = xf86Entities[num];
         p->driver = drvp;
         p->chipset = chipset;

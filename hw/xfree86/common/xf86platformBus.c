@@ -485,6 +485,9 @@ xf86ClaimPlatformSlot(struct xf86_platform_device * d, DriverPtr drvp,
 
     if (xf86CheckSlot(d, BUS_PLATFORM)) {
         num = xf86AllocateEntity();
+        if (num == -1)
+            return -1;
+
         p = xf86Entities[num];
         p->driver = drvp;
         p->chipset = chipset;
