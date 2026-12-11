@@ -1052,7 +1052,9 @@ jobs:
              github.event.pull_request.head.repo.full_name == github.repository)
         runs-on: ubuntu-latest
         concurrency:
-            group: alpine-deps-image
+            # Keep builds independent per PR. A single global concurrency group
+            # permits only one pending run, cancelling older pending PR jobs.
+            group: alpine-deps-image-${{ github.ref }}
             cancel-in-progress: false
         permissions:
             contents: read
