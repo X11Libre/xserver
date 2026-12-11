@@ -1151,16 +1151,25 @@ static XtransConnInfo _XSERVTransSocketUNIXAccept (
 
 #if XTRANS_SEND_FDS
 
-static void
+#define MAX_FDS 128
+
+static int
 appendFd(struct _XtransConnFd **prev, int fd, int do_close)
 {
     struct _XtransConnFd *cf, *new;
+    unsigned int count = 0;
+
+    for (cf = *prev; cf; cf = cf->next)
+        count++;
+    if (count >= MAX_FDS) {
+        errno = EMSGSIZE;
+        return -1;
+    }
 
     new = malloc (sizeof (struct _XtransConnFd));
     if (!new) {
-        /* XXX mark connection as broken */
-        ossock_close(fd);
-        return;
+        errno = ENOMEM;
+        return -1;
     }
     new->next = 0;
     new->fd = fd;
@@ -1168,6 +1177,7 @@ appendFd(struct _XtransConnFd **prev, int fd, int do_close)
     /* search to end of list */
     for (; (cf = *prev); prev = &(cf->next));
     *prev = new;
+    return 0;
 }
 
 static int
@@ -1228,7 +1238,14 @@ static int _XSERVTransSocketRecvFd (XtransConnInfo ciptr)
 static int _XSERVTransSocketSendFd (
     XtransConnInfo ciptr, int fd, int do_close)
 {
-    appendFd(&ciptr->send_fds, fd, do_close);
+    if (appendFd(&ciptr->send_fds, fd, do_close) < 0) {
+        int saved_errno = errno;
+
+        /* Drop all queued FDs; WriteFdToClient fails the client closed. */
+        discardFd(&ciptr->send_fds, NULL, 0);
+        errno = saved_errno;
+        return -1;
+    }
     return 0;
 }
 
@@ -1244,8 +1261,6 @@ static int _XSERVTransSocketSendFdInvalid(
     errno = EINVAL;
     return -1;
 }
-
-#define MAX_FDS		128
 
 union fd_pass {
 	struct cmsghdr	cmsghdr;
@@ -1281,12 +1296,13 @@ static int _XSERVTransSocketRead (
             .msg_iov = &iov,
             .msg_iovlen = 1,
             .msg_control = cmsgbuf.buf,
-            .msg_controllen = CMSG_LEN(MAX_FDS * sizeof(int))
+            .msg_controllen = sizeof(cmsgbuf.buf)
         };
 
         size = recvmsg(ciptr->fd, &msg, 0);
         if (size >= 0) {
             struct cmsghdr *hdr;
+            int fd_error = (msg.msg_flags & MSG_CTRUNC) ? EMSGSIZE : 0;
 
             for (hdr = CMSG_FIRSTHDR(&msg); hdr; hdr = CMSG_NXTHDR(&msg, hdr)) {
                 if (hdr->cmsg_level == SOL_SOCKET && hdr->cmsg_type == SCM_RIGHTS) {
@@ -1294,9 +1310,20 @@ static int _XSERVTransSocketRead (
                     int i;
                     int *fd = (int *) CMSG_DATA(hdr);
 
-                    for (i = 0; i < nfd; i++)
-                        appendFd(&ciptr->recv_fds, fd[i], 0);
+                    for (i = 0; i < nfd; i++) {
+                        if (fd_error || appendFd(&ciptr->recv_fds, fd[i], 0) < 0) {
+                            if (!fd_error) {
+                                fd_error = errno;
+                            }
+                            ossock_close(fd[i]);
+                        }
+                    }
                 }
+            }
+
+            if (fd_error) {
+                errno = fd_error;
+                return -1;
             }
         }
         return size;

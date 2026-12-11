@@ -28,6 +28,7 @@ main(int argc, char **argv)
 #endif
 
 #ifdef LDWRAP_TESTS
+    run_test(writefd_error_test);
     run_test(protocol_xchangedevicecontrol_test);
 
     run_test(protocol_xiqueryversion_test);
