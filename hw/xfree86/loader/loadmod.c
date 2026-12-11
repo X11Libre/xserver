@@ -783,6 +783,9 @@ extern XF86ModuleData fbdevhwModuleData;
 extern XF86ModuleData wfbModuleData;
 extern XF86ModuleData shadowModuleData;
 extern XF86ModuleData exaModuleData;
+#ifdef WITH_INT10
+extern XF86ModuleData int10ModuleData;
+#endif
 
 /* Modules linked into the server register their module data here. */
 static const BuiltinModule builtin_modules[] = {
@@ -794,6 +797,9 @@ static const BuiltinModule builtin_modules[] = {
     { "wfb", &wfbModuleData },
     { "shadow", &shadowModuleData },
     { "exa", &exaModuleData },
+#ifdef WITH_INT10
+    { "int10", &int10ModuleData },
+#endif
     { NULL, NULL }
 };
 
