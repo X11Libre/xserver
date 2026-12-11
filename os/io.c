@@ -491,8 +491,19 @@ WriteFdToClient(ClientPtr client, int fd, Bool do_close)
 {
 #if XTRANS_SEND_FDS
     OsCommPtr oc = (OsCommPtr) client->osPrivate;
+    int ret = _XSERVTransSendFd(oc->trans_conn, fd, do_close);
 
-    return _XSERVTransSendFd(oc->trans_conn, fd, do_close);
+    /*
+     * A failed queue append may have discarded descriptors belonging to
+     * earlier replies still buffered on this connection. Drop the client so
+     * those replies cannot be flushed without their descriptors. EINVAL is
+     * the explicit unsupported-transport result and has queued nothing.
+     */
+    if (ret < 0 && errno != EINVAL) {
+        dixMarkClientException(client);
+    }
+
+    return ret;
 #else
     return -1;
 #endif

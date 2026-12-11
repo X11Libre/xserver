@@ -301,8 +301,10 @@ proc_dri3_fd_from_fence(ClientPtr client)
     if (fd < 0)
         return BadMatch;
 
-    if (WriteFdToClient(client, fd, FALSE) < 0)
+    if (WriteFdToClient(client, fd, FALSE) < 0) {
+        close(fd);
         return BadAlloc;
+    }
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
@@ -474,8 +476,8 @@ proc_dri3_buffers_from_pixmap(ClientPtr client)
 
     for (int i = 0; i < num_fds; i++) {
         if (WriteFdToClient(client, fds[i], TRUE) < 0) {
-            while (i--)
-                close(fds[i]);
+            for (int j = i; j < num_fds; j++)
+                close(fds[j]);
             return BadAlloc;
         }
     }
