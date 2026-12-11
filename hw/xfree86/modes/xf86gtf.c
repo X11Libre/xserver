@@ -64,6 +64,7 @@
 
 #include "xf86.h"
 #include "xf86Modes.h"
+#include <stdlib.h>
 #include <string.h>
 
 #define MARGIN_PERCENT    1.8   /* % of active vertical image                */
@@ -98,7 +99,10 @@
 DisplayModePtr
 xf86GTFMode(int h_pixels, int v_lines, float freq, int interlaced, int margins)
 {
-    DisplayModeRec *mode = XNFcallocarray(1, sizeof(DisplayModeRec));
+    DisplayModeRec *mode = calloc(1, sizeof(DisplayModeRec));
+
+    if (!mode)
+        return NULL;
 
     float h_pixels_rnd;
     float v_lines_rnd;
