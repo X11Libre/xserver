@@ -679,36 +679,65 @@ jobs:
             - name: compile driver ${{ matrix.driver }}
               run: .github/scripts/ubuntu/compile-driver-single.sh ${{ matrix.driver }}
 
-    xserver-build-mingw32-ubuntu:
+    mingw32-deps-image:
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (github.event_name != 'pull_request' ||
+             github.event.pull_request.head.repo.full_name == github.repository)
         runs-on: ubuntu-latest
+        concurrency:
+            group: mingw32-deps-image
+            cancel-in-progress: false
+        permissions:
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: |
+                  {
+                      git ls-files -z .github/scripts | sort -z | xargs -0 sha256sum
+                      sha256sum .github/docker/mingw32/Dockerfile \
+                          .github/actions/build-container-image/action.yml \
+                          .github/actions/build-mingw32-image/action.yml
+                  } | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/tag"
+                  echo "tag=$(cat "$RUNNER_TEMP/tag")" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Build, publish and verify MinGW32 image
+              uses: ./.github/actions/build-mingw32-image
+              with:
+                  image: ghcr.io/x11libre/xserver-mingw32-build
+                  tag: ${{ steps.tag.outputs.tag }}
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v flex && command -v bison && command -v i686-w64-mingw32-gcc && test -d /usr/i686-w64-mingw32/lib
+
+    xserver-build-mingw32-ubuntu:
+        needs: mingw32-deps-image
+        if: >-
+            !cancelled() && needs.mingw32-deps-image.result == 'success'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: read
+        container:
+            image: ghcr.io/x11libre/xserver-mingw32-build:${{ needs.mingw32-deps-image.outputs.tag }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
         env:
             MESON_ARGS: -Dprefix=/home/runner/x11 --cross-file=.github/scripts/mingw32/cross-i686-w64-mingw32.txt -Dwerror=true -Dglx=false -Dlisten_tcp=true -Dxvmc=true -Dxv=true -Dxvfb=true -Dxnest=true -Dxephyr=true -Dxfbdev=false
         steps:
             - name: Check out repository code
               uses: actions/checkout@v6
 
-            - uses: ./.github/actions/ubuntu-install-pkg
-
             - name: prepare build environment
               run: |
                 MACHINE=`gcc -dumpmachine`
                 echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
                 echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
-
-            - name: X11 prereq cache
-              uses: actions/cache@v5
-              with:
-                path: |
-                    ${{ env.X11_PREFIX }}
-                    ${{ env.X11_BUILD_DIR }}/xts
-                    ${{ env.X11_BUILD_DIR }}/piglit
-                key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/mingw32/cross-prereqs-build.sh', '.github/scripts/conf.sh') }}
-
-            - name: install crosscompiler
-              run: sudo apt-get install -y mingw-w64-tools gcc-mingw-w64 gcc-mingw-w64-i686 libz-mingw-w64-dev
-
-            - name: cross prereq
-              run: sudo .github/scripts/mingw32/cross-prereqs-build.sh i686-w64-mingw32
 
             - name: build
               run: .github/scripts/meson-build.sh --run-install
