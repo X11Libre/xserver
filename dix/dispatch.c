@@ -2609,12 +2609,10 @@ ProcAllocColor(ClientPtr client)
         return rc;
     }
 
-    if (client->swapped) {
-        swaps(&reply.red);
-        swaps(&reply.green);
-        swaps(&reply.blue);
-        swapl(&reply.pixel);
-    }
+    X_REPLY_FIELD_CARD16(red);
+    X_REPLY_FIELD_CARD16(green);
+    X_REPLY_FIELD_CARD16(blue);
+    X_REPLY_FIELD_CARD32(pixel);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
