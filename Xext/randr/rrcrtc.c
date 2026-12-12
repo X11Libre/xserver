@@ -1793,14 +1793,28 @@ ProcRRGetCrtcTransform(ClientPtr client)
         x_rpcbuf_write_CARD32s(&rpcbuf, (CARD32*)current->params, current->nparams);
     }
 
-    if (client->swapped) {
-        SwapLongs((CARD32 *) &reply.pendingTransform, bytes_to_int32(sizeof(xRenderTransform)));
-        SwapLongs((CARD32 *) &reply.currentTransform, bytes_to_int32(sizeof(xRenderTransform)));
-        swaps(&reply.pendingNbytesFilter);
-        swaps(&reply.currentNbytesFilter);
-        swaps(&reply.pendingNparamsFilter);
-        swaps(&reply.currentNparamsFilter);
-    }
+    X_REPLY_FIELD_CARD32(pendingTransform.matrix11);
+    X_REPLY_FIELD_CARD32(pendingTransform.matrix12);
+    X_REPLY_FIELD_CARD32(pendingTransform.matrix13);
+    X_REPLY_FIELD_CARD32(pendingTransform.matrix21);
+    X_REPLY_FIELD_CARD32(pendingTransform.matrix22);
+    X_REPLY_FIELD_CARD32(pendingTransform.matrix23);
+    X_REPLY_FIELD_CARD32(pendingTransform.matrix31);
+    X_REPLY_FIELD_CARD32(pendingTransform.matrix32);
+    X_REPLY_FIELD_CARD32(pendingTransform.matrix33);
+    X_REPLY_FIELD_CARD32(currentTransform.matrix11);
+    X_REPLY_FIELD_CARD32(currentTransform.matrix12);
+    X_REPLY_FIELD_CARD32(currentTransform.matrix13);
+    X_REPLY_FIELD_CARD32(currentTransform.matrix21);
+    X_REPLY_FIELD_CARD32(currentTransform.matrix22);
+    X_REPLY_FIELD_CARD32(currentTransform.matrix23);
+    X_REPLY_FIELD_CARD32(currentTransform.matrix31);
+    X_REPLY_FIELD_CARD32(currentTransform.matrix32);
+    X_REPLY_FIELD_CARD32(currentTransform.matrix33);
+    X_REPLY_FIELD_CARD16(pendingNbytesFilter);
+    X_REPLY_FIELD_CARD16(currentNbytesFilter);
+    X_REPLY_FIELD_CARD16(pendingNparamsFilter);
+    X_REPLY_FIELD_CARD16(currentNparamsFilter);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
