@@ -25,8 +25,8 @@ jobs:
               with:
                 token: ${{ github.token }}
                 repository: ${{ github.repository }}
-                retain_days: 14
-                keep_minimum_runs: 2
+                retain_days: 30
+                keep_minimum_runs: 5
 
             # These workflows are housekeeping/automation noise. Delete every
             # completed successful, skipped, or cancelled run. Failed runs
