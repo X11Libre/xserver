@@ -244,6 +244,9 @@ xf86int10GetBiosLocationType(const xf86Int10InfoPtr pInt)
 
     EntityInfoPtr pEnt = xf86GetEntityInfo(pInt->entityIndex);
 
+    if (!pEnt)
+        return BUS_NONE;
+
     location_type = pEnt->location.type;
     free(pEnt);
 
