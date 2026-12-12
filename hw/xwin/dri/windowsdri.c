@@ -124,9 +124,7 @@ ProcWindowsDRIFBConfigToPixelFormat(ClientPtr client)
         .pixelFormatIndex = glxWinFBConfigIDToPixelFormatIndex(stuff->screen, stuff->fbConfigID)
     };
 
-    if (client->swapped) {
-        swapl(&reply.pixelFormatIndex);
-    }
+    X_REPLY_FIELD_CARD32(pixelFormatIndex);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
