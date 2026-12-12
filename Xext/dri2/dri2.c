@@ -411,6 +411,7 @@ DRI2DrawableGone(void *p, XID id)
     }
 
     if (pPriv->prime_secondary_pixmap) {
+        PixmapUnshareSecondaryPixmap(pPriv->prime_secondary_pixmap);
         dixDestroyPixmap(pPriv->prime_secondary_pixmap->primary_pixmap, 0);
         dixDestroyPixmap(pPriv->prime_secondary_pixmap, 0);
     }
@@ -795,6 +796,7 @@ DrawablePtr DRI2UpdatePrime(DrawablePtr pDraw, DRI2BufferPtr pDest)
     DRI2DrawablePtr pPriv = DRI2GetDrawable(pDraw);
     PixmapPtr mpix = GetDrawablePixmap(pDraw);
     ScreenPtr primary = mpix->drawable.pScreen;
+    PixmapPtr old_redirectpixmap = NULL;
 
     if (pDraw->type == DRAWABLE_WINDOW) {
         WindowPtr pWin = (WindowPtr)pDraw;
@@ -817,6 +819,7 @@ DrawablePtr DRI2UpdatePrime(DrawablePtr pDraw, DRI2BufferPtr pDest)
                         dixDestroyPixmap(mpix, 0);
                         return NULL;
                     }
+                    old_redirectpixmap = pPriv->redirectpixmap;
                     pPriv->redirectpixmap = mpix;
                 } else
                     return NULL;
@@ -841,6 +844,9 @@ DrawablePtr DRI2UpdatePrime(DrawablePtr pDraw, DRI2BufferPtr pDest)
             pPriv->prime_secondary_pixmap = NULL;
         }
     }
+
+    if (old_redirectpixmap)
+        dixDestroyPixmap(old_redirectpixmap, 0);
 
     PixmapPtr spix = PixmapShareToSecondary(mpix, secondary);
     if (!spix)
