@@ -160,9 +160,7 @@ ProcAppleDRIAuthConnection(register ClientPtr client)
         reply.authenticated = 0;
     }
 
-    if (client->swapped) {
-        swapl(&reply.authenticated); /* Yes, this is a CARD32 ... sigh */
-    }
+    X_REPLY_FIELD_CARD32(authenticated);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
