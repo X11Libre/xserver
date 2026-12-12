@@ -5947,20 +5947,6 @@ static int ProcXkbGetKbdByName(ClientPtr client)
         }
     }
 
-    xkbGetKbdByNameReply reply = {
-        .deviceID = dev->id,
-        .minKeyCode = xkb->min_key_code,
-        .maxKeyCode = xkb->max_key_code,
-        .reported = reported,
-        .found = found,
-        .loaded = loaded,
-    };
-
-    if (client->swapped) {
-        swaps(&reply.found);
-        swaps(&reply.reported);
-    }
-
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
     if (reported & (XkbGBN_SymbolsMask | XkbGBN_TypesMask)) {
@@ -5975,15 +5961,14 @@ static int ProcXkbGetKbdByName(ClientPtr client)
             LogMessage(X_WARNING, "ProcXkbGetKbdByName() childbuf size (%ld) mismatch after XkbAssembleMap(): mrep size (%ld // %ld units)\n",
                        (unsigned long)childbuf.wpos, (unsigned long)mrep.length * 4, (unsigned long)mrep.length);
 
-        if (client->swapped) {
-            swaps(&mrep.sequenceNumber);
-            swapl(&mrep.length);
-            swaps(&mrep.present);
-            swaps(&mrep.totalSyms);
-            swaps(&mrep.totalActs);
-        }
+        xkbGetMapReply reply = mrep;
+        X_REPLY_FIELD_CARD16(sequenceNumber);
+        X_REPLY_FIELD_CARD32(length);
+        X_REPLY_FIELD_CARD16(present);
+        X_REPLY_FIELD_CARD16(totalSyms);
+        X_REPLY_FIELD_CARD16(totalActs);
 
-        x_rpcbuf_write_binary_pad(&rpcbuf, &mrep, sizeof(mrep));
+        x_rpcbuf_write_binary_pad(&rpcbuf, &reply, sizeof(reply));
         x_rpcbuf_write_rpcbuf_pad(&rpcbuf, &childbuf);
     }
 
@@ -5996,15 +5981,14 @@ static int ProcXkbGetKbdByName(ClientPtr client)
             LogMessage(X_WARNING, "ProcXkbGetKbdByName() childbuf size (%ld) mismatch after XkbAssembleCompatMap(): crep size (%ld // %ld units)\n",
                        (unsigned long)childbuf.wpos, (unsigned long)crep.length * 4, (unsigned long)crep.length);
 
-        if (client->swapped) {
-            swaps(&crep.sequenceNumber);
-            swapl(&crep.length);
-            swaps(&crep.firstSI);
-            swaps(&crep.nSI);
-            swaps(&crep.nTotalSI);
-        }
+        xkbGetCompatMapReply reply = crep;
+        X_REPLY_FIELD_CARD16(sequenceNumber);
+        X_REPLY_FIELD_CARD32(length);
+        X_REPLY_FIELD_CARD16(firstSI);
+        X_REPLY_FIELD_CARD16(nSI);
+        X_REPLY_FIELD_CARD16(nTotalSI);
 
-        x_rpcbuf_write_binary_pad(&rpcbuf, &crep, sizeof(crep));
+        x_rpcbuf_write_binary_pad(&rpcbuf, &reply, sizeof(reply));
         x_rpcbuf_write_rpcbuf_pad(&rpcbuf, &childbuf);
     }
 
@@ -6020,14 +6004,13 @@ static int ProcXkbGetKbdByName(ClientPtr client)
             LogMessage(X_WARNING, "ProcXkbGetKbdByName() childbuf size (%ld) mismatch after XkbAssembleIndicatorMap(): irep size (%ld // %ld units)\n",
                        (unsigned long)childbuf.wpos, (unsigned long)irep.length * 4, (unsigned long)irep.length);
 
-        if (client->swapped) {
-            swaps(&irep.sequenceNumber);
-            swapl(&irep.length);
-            swapl(&irep.which);
-            swapl(&irep.realIndicators);
-        }
+        xkbGetIndicatorMapReply reply = irep;
+        X_REPLY_FIELD_CARD16(sequenceNumber);
+        X_REPLY_FIELD_CARD32(length);
+        X_REPLY_FIELD_CARD32(which);
+        X_REPLY_FIELD_CARD32(realIndicators);
 
-        x_rpcbuf_write_binary_pad(&rpcbuf, &irep, sizeof(irep));
+        x_rpcbuf_write_binary_pad(&rpcbuf, &reply, sizeof(reply));
         x_rpcbuf_write_rpcbuf_pad(&rpcbuf, &childbuf);
     }
 
@@ -6040,15 +6023,14 @@ static int ProcXkbGetKbdByName(ClientPtr client)
             LogMessage(X_WARNING, "ProcXkbGetKbdByName() childbuf size (%ld) mismatch after XkbAssembleNames(): nrep size (%ld // %ld units)\n",
                        (unsigned long)childbuf.wpos, (unsigned long)nrep.length * 4, (unsigned long)nrep.length);
 
-        if (client->swapped) {
-            swaps(&nrep.sequenceNumber);
-            swapl(&nrep.length);
-            swapl(&nrep.which);
-            swaps(&nrep.virtualMods);
-            swapl(&nrep.indicators);
-        }
+        xkbGetNamesReply reply = nrep;
+        X_REPLY_FIELD_CARD16(sequenceNumber);
+        X_REPLY_FIELD_CARD32(length);
+        X_REPLY_FIELD_CARD32(which);
+        X_REPLY_FIELD_CARD16(virtualMods);
+        X_REPLY_FIELD_CARD32(indicators);
 
-        x_rpcbuf_write_binary_pad(&rpcbuf, &nrep, sizeof(nrep));
+        x_rpcbuf_write_binary_pad(&rpcbuf, &reply, sizeof(reply));
         x_rpcbuf_write_rpcbuf_pad(&rpcbuf, &childbuf);
     }
 
@@ -6057,23 +6039,31 @@ static int ProcXkbGetKbdByName(ClientPtr client)
 
         XkbAssembleGeometry(client, new->geom, grep, &childbuf);
 
-        if (client->swapped) {
-            swaps(&grep.sequenceNumber);
-            swapl(&grep.length);
-            swapl(&grep.name);
-            swaps(&grep.widthMM);
-            swaps(&grep.heightMM);
-            swaps(&grep.nProperties);
-            swaps(&grep.nColors);
-            swaps(&grep.nShapes);
-            swaps(&grep.nSections);
-            swaps(&grep.nDoodads);
-            swaps(&grep.nKeyAliases);
-        }
+        xkbGetGeometryReply reply = grep;
+        X_REPLY_FIELD_CARD16(sequenceNumber);
+        X_REPLY_FIELD_CARD32(length);
+        X_REPLY_FIELD_CARD32(name);
+        X_REPLY_FIELD_CARD16(widthMM);
+        X_REPLY_FIELD_CARD16(heightMM);
+        X_REPLY_FIELD_CARD16(nProperties);
+        X_REPLY_FIELD_CARD16(nColors);
+        X_REPLY_FIELD_CARD16(nShapes);
+        X_REPLY_FIELD_CARD16(nSections);
+        X_REPLY_FIELD_CARD16(nDoodads);
+        X_REPLY_FIELD_CARD16(nKeyAliases);
 
-        x_rpcbuf_write_binary_pad(&rpcbuf, &grep, sizeof(grep));
+        x_rpcbuf_write_binary_pad(&rpcbuf, &reply, sizeof(reply));
         x_rpcbuf_write_rpcbuf_pad(&rpcbuf, &childbuf);
     }
+
+    xkbGetKbdByNameReply reply = {
+        .deviceID = dev->id,
+        .minKeyCode = xkb->min_key_code,
+        .maxKeyCode = xkb->max_key_code,
+        .reported = reported,
+        .found = found,
+        .loaded = loaded,
+    };
 
     X_REPLY_FIELD_CARD16(found);
     X_REPLY_FIELD_CARD16(reported);
