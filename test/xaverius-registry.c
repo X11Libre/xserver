@@ -176,26 +176,31 @@ reset_hook_counts(void)
     test_quiesce_calls = 0;
     test_lease_acquire_calls = 0;
     test_lease_release_calls = 0;
-    
-    /* Reset test fixture - recreate module/owner for clean state */
-    if (test_fixture_module) {
-        destroy_test_dummy_module(test_fixture_module);
-        test_fixture_module = NULL;
-        test_fixture_owner = NULL;
-    }
+
+    /* NOTE: Do NOT destroy test fixture here. A lease may still reference
+     * test_fixture_owner and its pin. Teardown is explicit and ordered:
+     * finalize all roles, release the owner's initial lease reference,
+     * verify pin state, then destroy/free the dummy owner once. See
+     * xaverius_registry_test_shutdown_cleanup() for the ordered sequence. */
 }
 
 /* Create a test lease using the real API with a proper test module fixture.
- * Always recreates the fixture for clean state. */
+ * Cleans up any previous fixture/lease first for clean state. */
 static void
 create_test_lease(void)
 {
-    /* Recreate fixture module/owner for clean state */
+    /* Clean up any previous fixture and lease */
+    if (test_lease) {
+        XaveriusRegistryResult res = XaveriusModuleLeaseRelease(test_lease);
+        assert(res == XAVERIUS_REGISTRY_SUCCESS);
+        test_lease = NULL;
+    }
     if (test_fixture_module) {
         destroy_test_dummy_module(test_fixture_module);
         test_fixture_module = NULL;
         test_fixture_owner = NULL;
     }
+
     test_fixture_module = calloc(1, sizeof(ModuleDesc));
     assert(test_fixture_module != NULL);
     create_test_dummy_module(test_fixture_module);
