@@ -989,7 +989,7 @@ jobs:
                   release: "6.4.2"
                   run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
 
-            # The single decisive step: no continue-on-error here.
+            # The final marker check is authoritative; keep this step fatal.
             - name: verify the build actually ran
               if: always()
               env:
