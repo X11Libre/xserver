@@ -310,14 +310,12 @@ ProcAppleDRICreatePixmap(ClientPtr client)
         .size = pitch * height,
     };
 
-    if (client->swapped) {
-        swapl(&reply.stringLength);
-        swapl(&reply.width);
-        swapl(&reply.height);
-        swapl(&reply.pitch);
-        swapl(&reply.bpp);
-        swapl(&reply.size);
-    }
+    X_REPLY_FIELD_CARD32(stringLength);
+    X_REPLY_FIELD_CARD32(width);
+    X_REPLY_FIELD_CARD32(height);
+    X_REPLY_FIELD_CARD32(pitch);
+    X_REPLY_FIELD_CARD32(bpp);
+    X_REPLY_FIELD_CARD32(size);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
