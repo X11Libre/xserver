@@ -504,42 +504,6 @@ SwapXResResourceIdSpec(xXResResourceIdSpec *spec)
     swapl(&spec->type);
 }
 
-/** @brief Swaps xXResResourceSizeSpec endianness */
-static void
-SwapXResResourceSizeSpec(xXResResourceSizeSpec *size)
-{
-    SwapXResResourceIdSpec(&size->spec);
-    swapl(&size->bytes);
-    swapl(&size->refCount);
-    swapl(&size->useCount);
-}
-
-/** @brief Swaps xXResResourceSizeValue endianness */
-static void
-SwapXResResourceSizeValue(xXResResourceSizeValue *reply)
-{
-    SwapXResResourceSizeSpec(&reply->size);
-    swapl(&reply->numCrossReferences);
-}
-
-/** @brief Swaps the response bytes */
-static void
-SwapXResQueryResourceBytes(struct xorg_list *response)
-{
-    struct xorg_list *it = response->next;
-
-    while (it != response) {
-        xXResResourceSizeValue *value = FRAGMENT_DATA(it);
-        it = it->next;
-        for (int c = 0; c < value->numCrossReferences; ++c) {
-            xXResResourceSizeSpec *spec = FRAGMENT_DATA(it);
-            SwapXResResourceSizeSpec(spec);
-            it = it->next;
-        }
-        SwapXResResourceSizeValue(value);
-    }
-}
-
 /** @brief Adds xXResResourceSizeSpec describing a resource's size into
            the buffer contained in the context. The resource is considered
            to be a subresource.
@@ -856,13 +820,28 @@ ProcXResQueryResourceBytes (ClientPtr client)
 
         X_REPLY_FIELD_CARD32(numSizes);
 
-        if (client->swapped) {
-            SwapXResQueryResourceBytes(&ctx.response);
-        }
+        struct xorg_list *it = ctx.response.next;
+        while (it != &ctx.response) {
+            xXResResourceSizeValue *value = FRAGMENT_DATA(it);
+            it = it->next;
 
-        FragmentList *it;
-        xorg_list_for_each_entry(it, &ctx.response, l) {
-            x_rpcbuf_write_CARD8s(&rpcbuf, FRAGMENT_DATA(it), it->bytes);
+            x_rpcbuf_write_CARD32(&rpcbuf, value->size.spec.resource);
+            x_rpcbuf_write_CARD32(&rpcbuf, value->size.spec.type);
+            x_rpcbuf_write_CARD32(&rpcbuf, value->size.bytes);
+            x_rpcbuf_write_CARD32(&rpcbuf, value->size.refCount);
+            x_rpcbuf_write_CARD32(&rpcbuf, value->size.useCount);
+            x_rpcbuf_write_CARD32(&rpcbuf, value->numCrossReferences);
+
+            for (int c = 0; c < value->numCrossReferences; c++) {
+                xXResResourceSizeSpec *spec = FRAGMENT_DATA(it);
+                it = it->next;
+
+                x_rpcbuf_write_CARD32(&rpcbuf, spec->spec.resource);
+                x_rpcbuf_write_CARD32(&rpcbuf, spec->spec.type);
+                x_rpcbuf_write_CARD32(&rpcbuf, spec->bytes);
+                x_rpcbuf_write_CARD32(&rpcbuf, spec->refCount);
+                x_rpcbuf_write_CARD32(&rpcbuf, spec->useCount);
+            }
         }
 
         if (rpcbuf.wpos != ctx.resultBytes)
