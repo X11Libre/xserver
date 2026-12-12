@@ -1,0 +1,182 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+name: Nightly builder image rebuild
+
+on:
+    schedule:
+        - cron: '23 3 * * *'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+    packages: write
+
+# Do not cancel a running nightly build: it is specifically intended to test
+# whether external package repositories and base images are still healthy.
+concurrency:
+    group: nightly-builder-images
+    cancel-in-progress: false
+
+jobs:
+    gentoo:
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: echo "tag=$(sha256sum .github/docker/gentoo/Dockerfile .github/actions/build-container-image/action.yml .github/actions/build-gentoo-image/action.yml | sha256sum | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Rebuild, publish and verify Gentoo image
+              uses: ./.github/actions/build-gentoo-image
+              with:
+                  image: ghcr.io/x11libre/xserver-gentoo-deps
+                  tag: ${{ steps.tag.outputs.tag }}
+                  rebuild: "true"
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v git
+
+    alpine:
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: |
+                  {
+                      sha256sum .github/docker/alpine/Dockerfile \
+                          .github/scripts/alpine/install-pkg.sh \
+                          .github/actions/build-container-image/action.yml \
+                          .github/actions/build-alpine-image/action.yml
+                  } | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/tag"
+                  echo "tag=$(cat "$RUNNER_TEMP/tag")" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Rebuild, publish and verify Alpine image
+              uses: ./.github/actions/build-alpine-image
+              with:
+                  image: ghcr.io/x11libre/xserver-alpine-build
+                  tag: ${{ steps.tag.outputs.tag }}
+                  rebuild: "true"
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v node && command -v git
+
+    mingw32:
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: |
+                  {
+                      git ls-files -z .github/scripts | sort -z | xargs -0 sha256sum
+                      sha256sum .github/docker/mingw32/Dockerfile \
+                          .github/actions/build-container-image/action.yml \
+                          .github/actions/build-mingw32-image/action.yml
+                  } | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/tag"
+                  echo "tag=$(cat "$RUNNER_TEMP/tag")" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Rebuild, publish and verify MinGW32 image
+              uses: ./.github/actions/build-mingw32-image
+              with:
+                  image: ghcr.io/x11libre/xserver-mingw32-build
+                  tag: ${{ steps.tag.outputs.tag }}
+                  rebuild: "true"
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v flex && command -v bison && command -v i686-w64-mingw32-gcc && test -d /usr/i686-w64-mingw32/lib
+
+    freebsd-vm:
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        steps:
+            - uses: actions/checkout@v6
+            - name: Fresh FreeBSD VM dependency provisioning
+              uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b
+              with:
+                  release: "14.3"
+                  disable-cache: true
+                  prepare: |
+                      set -e
+                      ./.github/scripts/freebsd/install-pkg.sh
+                      command -v meson
+                      command -v ninja
+                      command -v git
+                      pkg-config --version
+                  run: true
+
+    netbsd-vm:
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        steps:
+            - uses: actions/checkout@v6
+            - name: Fresh NetBSD VM dependency provisioning
+              uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
+              with:
+                  release: "11.0"
+                  disable-cache: true
+                  prepare: |
+                      set -e
+                      ./.github/scripts/netbsd/install-pkg.sh
+                      command -v meson
+                      command -v ninja
+                      command -v git
+                      pkg-config --version
+                  run: true
+
+    openbsd-vm:
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        steps:
+            - uses: actions/checkout@v6
+            - name: Fresh OpenBSD VM dependency provisioning
+              uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
+              with:
+                  release: "8.0"
+                  disable-cache: true
+                  prepare: |
+                      set -e
+                      ./.github/scripts/openbsd/install-pkg.sh
+                      command -v meson
+                      command -v ninja
+                      command -v git
+                      pkg-config --version
+                  run: true
+
+    dragonflybsd-vm:
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        steps:
+            - uses: actions/checkout@v6
+            - name: Fresh DragonFlyBSD VM dependency provisioning
+              uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
+              with:
+                  release: "6.4.2"
+                  disable-cache: true
+                  prepare: |
+                      set -e
+                      ./.github/scripts/DragonFlyBSD/install-pkg.sh
+                      command -v meson
+                      command -v ninja
+                      command -v git
+                      pkg-config --version
+                  run: true
+
+    openindiana-vm:
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        steps:
+            - uses: actions/checkout@v6
+            - name: Fresh OpenIndiana VM dependency provisioning
+              uses: vmactions/openindiana-vm@b0669479e0325a25198dc7ed2a4b6089e98f91b3
+              with:
+                  release: "202604-build"
+                  disable-cache: true
+                  prepare: |
+                      set -e
+                      ./.github/scripts/solaris/install-pkg.sh
+                      command -v meson
+                      command -v ninja
+                      command -v git
+                      pkg-config --version
+                  run: true
