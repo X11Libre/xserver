@@ -119,12 +119,10 @@ ProcRRGetProviderInfo (ClientPtr client)
     rrScrPrivPtr pScrPriv, pScrProvPriv;
     RRProviderPtr provider;
     ScreenPtr pScreen;
-    CARD8 *extra;
-    unsigned int extraLen = 0;
+    CARD32 *extra;
     RRCrtc *crtcs;
     RROutput *outputs;
     int i;
-    char *name;
     ScreenPtr provscreen;
     RRProvider *providers;
     uint32_t *prov_cap;
@@ -159,53 +157,47 @@ ProcRRGetProviderInfo (ClientPtr client)
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-    extraLen = reply.length << 2;
-    if (extraLen) {
-        /* Use the zeroing variant: the provider name is copied with its exact
-         * length, leaving the trailing alignment padding uninitialized, which
-         * would otherwise leak heap memory to the client. */
-        extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
+    size_t n_values = (size_t) pScrPriv->numCrtcs +
+                      (size_t) pScrPriv->numOutputs +
+                      (size_t) reply.nAssociatedProviders * 2;
+    extra = NULL;
+    if (n_values) {
+        extra = x_rpcbuf_reserve_CARD32s(&rpcbuf, n_values);
         if (!extra)
             return BadAlloc;
     }
-    else
-        extra = NULL;
 
-    crtcs = (RRCrtc *)extra;
-    outputs = (RROutput *)(crtcs + reply.nCrtcs);
-    providers = (RRProvider *)(outputs + reply.nOutputs);
-    prov_cap = (unsigned int *)(providers + reply.nAssociatedProviders);
-    name = (char *)(prov_cap + reply.nAssociatedProviders);
+    crtcs = (RRCrtc *) extra;
+    outputs = extra ? (RROutput *)(crtcs + reply.nCrtcs) : NULL;
+    providers = extra ? (RRProvider *)(outputs + reply.nOutputs) : NULL;
+    prov_cap = extra ? (unsigned int *)(providers + reply.nAssociatedProviders) : NULL;
+    if (reply.nameLength) {
+        char *name = x_rpcbuf_reserve0(
+            &rpcbuf, (size_t) bytes_to_int32(reply.nameLength) * 4);
+        if (!name) {
+            x_rpcbuf_clear(&rpcbuf);
+            return BadAlloc;
+        }
+        memcpy(name, provider->name, reply.nameLength);
+    }
 
     for (i = 0; i < pScrPriv->numCrtcs; i++) {
         crtcs[i] = pScrPriv->crtcs[i]->id;
-        if (client->swapped)
-            swapl(&crtcs[i]);
     }
 
     for (i = 0; i < pScrPriv->numOutputs; i++) {
         outputs[i] = pScrPriv->outputs[i]->id;
-        if (client->swapped)
-            swapl(&outputs[i]);
     }
 
     i = 0;
     if (provider->offload_sink) {
         providers[i] = provider->offload_sink->id;
-        if (client->swapped)
-            swapl(&providers[i]);
         prov_cap[i] = RR_Capability_SinkOffload;
-        if (client->swapped)
-            swapl(&prov_cap[i]);
         i++;
     }
     if (provider->output_source) {
         providers[i] = provider->output_source->id;
         prov_cap[i] = RR_Capability_SourceOutput;
-        if (client->swapped) {
-            swapl(&providers[i]);
-            swapl(&prov_cap[i]);
-        }
         i++;
     }
     xorg_list_for_each_entry(provscreen, &pScreen->secondary_list, secondary_head) {
@@ -213,19 +205,14 @@ ProcRRGetProviderInfo (ClientPtr client)
             continue;
         pScrProvPriv = rrGetScrPriv(provscreen);
         providers[i] = pScrProvPriv->provider->id;
-        if (client->swapped)
-            swapl(&providers[i]);
         prov_cap[i] = 0;
         if (provscreen->is_output_secondary)
             prov_cap[i] |= RR_Capability_SinkOutput;
         if (provscreen->is_offload_secondary)
             prov_cap[i] |= RR_Capability_SourceOffload;
-        if (client->swapped)
-            swapl(&prov_cap[i]);
         i++;
     }
 
-    memcpy(name, provider->name, reply.nameLength);
     if (client->swapped) {
         swapl(&reply.capabilities);
         swaps(&reply.nCrtcs);
