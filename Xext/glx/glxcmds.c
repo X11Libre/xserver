@@ -1633,9 +1633,7 @@ DoQueryContext(__GLXclientState * cl, GLXContextID gcId)
         .n = (rpcbuf.wpos / sizeof(CARD32)) / 2,
     };
 
-    if (client->swapped) {
-        swapl(&reply.n);
-    }
+    X_REPLY_FIELD_CARD32(n);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf)
 }
