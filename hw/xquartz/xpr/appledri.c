@@ -222,11 +222,9 @@ ProcAppleDRICreateSurface(ClientPtr client)
         .uid = sid,
     };
 
-    if (client->swapped) {
-        swapl(&reply.key_0);
-        swapl(&reply.key_1);
-        swapl(&reply.uid);
-    }
+    X_REPLY_FIELD_CARD32(key_0);
+    X_REPLY_FIELD_CARD32(key_1);
+    X_REPLY_FIELD_CARD32(uid);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
