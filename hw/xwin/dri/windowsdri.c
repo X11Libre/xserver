@@ -101,10 +101,8 @@ ProcWindowsDRIQueryDrawable(ClientPtr client)
     if (rc)
         return rc;
 
-    if (client->swapped) {
-        swapl(&reply.handle);
-        swapl(&reply.drawable_type);
-    }
+    X_REPLY_FIELD_CARD32(handle);
+    X_REPLY_FIELD_CARD32(drawable_type);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
