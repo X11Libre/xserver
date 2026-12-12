@@ -47,6 +47,7 @@
 #include "windowstr.h"
 #include "dixstruct.h"
 #include "dri2_priv.h"
+#include "Xext/iris/iris_priv.h"
 #include "dri2int.h"
 #include "damage.h"
 
@@ -411,6 +412,7 @@ DRI2DrawableGone(void *p, XID id)
     }
 
     if (pPriv->prime_secondary_pixmap) {
+        PixmapUnshareSecondaryPixmap(pPriv->prime_secondary_pixmap);
         dixDestroyPixmap(pPriv->prime_secondary_pixmap->primary_pixmap, 0);
         dixDestroyPixmap(pPriv->prime_secondary_pixmap, 0);
     }
@@ -554,62 +556,138 @@ do_get_buffers(DrawablePtr pDraw, int *width, int *height,
      * end of this array.
      */
     DRI2BufferPtr *buffers = calloc(count + 1, sizeof(buffers[0]));
-    if (!buffers)
+    if (!buffers) {
         goto err_out;
+    }
 
-    bool need_real_front = FALSE;
-    bool need_fake_front = FALSE;
+    bool surface_drawable = IrisSurfaceForDrawable(pDraw) != NULL;
+    bool precreated_front = false;
+    bool need_real_front = false;
+    bool need_fake_front = false;
+    bool has_front_left = false;
     int front_format = 0;
     int buffers_changed = 0;
     int i;
     unsigned attachments_bitset = 0;
-    for (i = 0; i < count; i++) {
-        const unsigned attachment = *(attachments++);
-        const unsigned format = (has_format) ? *(attachments++) : 0;
 
-        if (attachment > DRI2BufferHiz)
-            goto err_out;
+    /*
+     * A Surface's real FrontLeft may need GLAMOR to replace its physical BO
+     * while obtaining a DRM name. Create it before any other Surface buffer
+     * captures the epoch, otherwise one GetBuffers result could mix epochs.
+     */
+    if (surface_drawable) {
+        const unsigned stride = has_format ? 2 : 1;
 
-        if (attachments_bitset & (1u << attachment))
-            continue;
+        unsigned pre_scan_bitset = 0;
 
-        attachments_bitset |= 1u << attachment;
+        for (i = 0; i < count; i++) {
+            const unsigned attachment = attachments[i * stride];
+            const unsigned format = has_format ? attachments[i * stride + 1] : 0;
 
-        if (allocate_or_reuse_buffer(pDraw, ds, pPriv, attachment,
-                                     format, dimensions_match, &buffers[i]))
-            buffers_changed = 1;
+            if (attachment > DRI2BufferHiz) {
+                continue;
+            }
 
-        if (buffers[i] == NULL)
-            goto err_out;
+            if (pre_scan_bitset & (1u << attachment)) {
+                continue;
+            }
+            pre_scan_bitset |= 1u << attachment;
 
-        /* In certain cases the (fake) front buffer is always needed, so return
-         * it even if the client failed to request it.
-         * The logic in & after the loop accounts for the case where the client
-         * does request the (fake) front buffer, to avoid returning it multiple
-         * times.
-         */
-        if (attachment == DRI2BufferBackLeft) {
-            need_real_front = TRUE;
-            front_format = format;
+            if (attachment == DRI2BufferBackLeft) {
+                need_real_front = true;
+                front_format = format;
+            }
+
+            if (attachment == DRI2BufferFrontLeft) {
+                has_front_left = true;
+                front_format = format;
+                if (pDraw->type == DRAWABLE_WINDOW) {
+                    need_fake_front = true;
+                }
+            }
         }
 
-        if (attachment == DRI2BufferFrontLeft) {
-            front_format = format;
+        if (need_real_front && !has_front_left) {
+            if (allocate_or_reuse_buffer(pDraw, ds, pPriv, DRI2BufferFrontLeft,
+                                         front_format, dimensions_match,
+                                         &buffers[count]))
+                buffers_changed = 1;
 
-            if (pDraw->type == DRAWABLE_WINDOW)
-                need_fake_front = TRUE;
+            if (buffers[count] == NULL)
+                goto err_out;
+
+            attachments_bitset |= 1u << DRI2BufferFrontLeft;
+            precreated_front = true;
         }
+    }
+
+    for (int pass = 0; pass < (surface_drawable ? 2 : 1); pass++) {
+        const unsigned int *attachment_ptr = attachments;
+
+        for (i = 0; i < count; i++) {
+            const unsigned attachment = *(attachment_ptr++);
+            const unsigned format = (has_format) ? *(attachment_ptr++) : 0;
+
+            if (attachment > DRI2BufferHiz) {
+                goto err_out;
+            }
+
+            if (surface_drawable &&
+                ((pass == 0 && attachment != DRI2BufferFrontLeft) ||
+                 (pass == 1 && attachment == DRI2BufferFrontLeft))) {
+                continue;
+            }
+
+            if (attachments_bitset & (1u << attachment)) {
+                continue;
+            }
+
+            attachments_bitset |= 1u << attachment;
+
+            if (allocate_or_reuse_buffer(pDraw, ds, pPriv, attachment,
+                                         format, dimensions_match, &buffers[i])) {
+                buffers_changed = 1;
+            }
+
+            if (buffers[i] == NULL) {
+                goto err_out;
+            }
+
+            /* In certain cases the (fake) front buffer is always needed, so return
+             * it even if the client failed to request it.
+             * The logic in & after the loop accounts for the case where the client
+             * does request the (fake) front buffer, to avoid returning it multiple
+             * times.
+             */
+            if (!surface_drawable && attachment == DRI2BufferBackLeft) {
+                need_real_front = TRUE;
+                front_format = format;
+            }
+
+            if (!surface_drawable && attachment == DRI2BufferFrontLeft) {
+                front_format = format;
+
+                if (pDraw->type == DRAWABLE_WINDOW)
+                    need_fake_front = TRUE;
+            }
+        }
+    }
+
+    if (precreated_front) {
+        i = count + 1;
     }
 
     if (need_real_front &&
         !(attachments_bitset & (1u << DRI2BufferFrontLeft))) {
         if (allocate_or_reuse_buffer(pDraw, ds, pPriv, DRI2BufferFrontLeft,
                                      front_format, dimensions_match,
-                                     &buffers[i]))
+                                     &buffers[i])) {
             buffers_changed = 1;
+        }
 
-        if (buffers[i] == NULL)
+        if (buffers[i] == NULL) {
             goto err_out;
+        }
         i++;
     }
 
@@ -617,11 +695,13 @@ do_get_buffers(DrawablePtr pDraw, int *width, int *height,
         !(attachments_bitset & (1u << DRI2BufferFakeFrontLeft))) {
         if (allocate_or_reuse_buffer(pDraw, ds, pPriv, DRI2BufferFakeFrontLeft,
                                      front_format, dimensions_match,
-                                     &buffers[i]))
+                                     &buffers[i])) {
             buffers_changed = 1;
+        }
 
-        if (buffers[i] == NULL)
+        if (buffers[i] == NULL) {
             goto err_out;
+        }
 
         i++;
         attachments_bitset |= 1u << DRI2BufferFakeFrontLeft;
@@ -661,8 +741,13 @@ do_get_buffers(DrawablePtr pDraw, int *width, int *height,
 
     if (buffers) {
         for (i = 0; i < count; i++) {
-            if (buffers[i] != NULL)
-                destroy_buffer(pDraw, buffers[i], 0);
+            if (buffers[i] != NULL) {
+                destroy_buffer(pDraw, buffers[i], pPriv->prime_id);
+            }
+        }
+
+        if (precreated_front && buffers[count] != NULL) {
+            destroy_buffer(pDraw, buffers[count], pPriv->prime_id);
         }
 
         free(buffers);
@@ -759,14 +844,14 @@ static inline PixmapPtr GetDrawablePixmap(DrawablePtr drawable)
 static int
 DRI2InvalidateWalk(WindowPtr pWin, void *data)
 {
-    if (pWin->drawable.pScreen->GetWindowPixmap(pWin) != data)
+    if (pWin->drawable.pScreen->GetWindowPixmap(pWin) != data) {
         return WT_DONTWALKCHILDREN;
+    }
     DRI2InvalidateDrawable(&pWin->drawable);
     return WT_WALKCHILDREN;
 }
 
-static void
-DRI2InvalidateDrawableAll(DrawablePtr pDraw)
+void DRI2InvalidateDrawableAll(DrawablePtr pDraw)
 {
     if (pDraw->type == DRAWABLE_WINDOW) {
         WindowPtr pWin = (WindowPtr) pDraw;
@@ -776,8 +861,9 @@ DRI2InvalidateDrawableAll(DrawablePtr pDraw)
          * Find the top-most window using this pixmap
          */
         while (pWin->parent &&
-               pDraw->pScreen->GetWindowPixmap(pWin->parent) == pPixmap)
+               pDraw->pScreen->GetWindowPixmap(pWin->parent) == pPixmap) {
             pWin = pWin->parent;
+        }
 
         /*
          * Walk the sub-tree to invalidate all of the
@@ -789,12 +875,74 @@ DRI2InvalidateDrawableAll(DrawablePtr pDraw)
     else
         DRI2InvalidateDrawable(pDraw);
 }
+static void DRI2InvalidateDrawableBuffers(DrawablePtr pDraw)
+{
+    DRI2DrawablePtr pPriv = DRI2GetDrawable(pDraw);
+
+    if (!pPriv) {
+        return;
+    }
+
+    pPriv->needInvalidate = TRUE;
+    DRI2InvalidateDrawable(pDraw);
+
+    if (pPriv->buffers) {
+        for (int i = 0; i < pPriv->bufferCount; i++) {
+            if (pPriv->buffers[i]) {
+                destroy_buffer(pDraw, pPriv->buffers[i], pPriv->prime_id);
+            }
+        }
+        free(pPriv->buffers);
+    }
+
+    pPriv->buffers = NULL;
+    pPriv->bufferCount = 0;
+    pPriv->width = pDraw->width;
+    pPriv->height = pDraw->height;
+}
+
+static int DRI2InvalidateBuffersWalk(WindowPtr pWin, void *data)
+{
+    if (pWin->drawable.pScreen->GetWindowPixmap(pWin) != data) {
+        return WT_DONTWALKCHILDREN;
+    }
+
+    DRI2InvalidateDrawableBuffers(&pWin->drawable);
+    return WT_WALKCHILDREN;
+}
+
+void DRI2InvalidateDrawableBuffersAll(DrawablePtr pDraw)
+{
+    /* Composite can call this before any DRI2 screen has registered its keys. */
+    if (!dixPrivateKeyRegistered(&dri2WindowPrivateKeyRec) ||
+        !dixPrivateKeyRegistered(&dri2PixmapPrivateKeyRec)) {
+        return;
+    }
+
+    if (pDraw->type == DRAWABLE_WINDOW) {
+        WindowPtr pWin = (WindowPtr) pDraw;
+        PixmapPtr pPixmap = pDraw->pScreen->GetWindowPixmap(pWin);
+
+        while (pWin->parent &&
+               pDraw->pScreen->GetWindowPixmap(pWin->parent) == pPixmap) {
+            pWin = pWin->parent;
+        }
+
+        TraverseTree(pWin, DRI2InvalidateBuffersWalk, pPixmap);
+        DRI2InvalidateDrawableBuffers(&pPixmap->drawable);
+    }
+    else {
+        DRI2InvalidateDrawableBuffers(pDraw);
+    }
+}
+
 
 DrawablePtr DRI2UpdatePrime(DrawablePtr pDraw, DRI2BufferPtr pDest)
 {
     DRI2DrawablePtr pPriv = DRI2GetDrawable(pDraw);
     PixmapPtr mpix = GetDrawablePixmap(pDraw);
     ScreenPtr primary = mpix->drawable.pScreen;
+    PixmapPtr old_redirectpixmap = NULL;
 
     if (pDraw->type == DRAWABLE_WINDOW) {
         WindowPtr pWin = (WindowPtr)pDraw;
@@ -817,6 +965,7 @@ DrawablePtr DRI2UpdatePrime(DrawablePtr pDraw, DRI2BufferPtr pDest)
                         dixDestroyPixmap(mpix, 0);
                         return NULL;
                     }
+                    old_redirectpixmap = pPriv->redirectpixmap;
                     pPriv->redirectpixmap = mpix;
                 } else
                     return NULL;
@@ -840,6 +989,10 @@ DrawablePtr DRI2UpdatePrime(DrawablePtr pDraw, DRI2BufferPtr pDest)
             dixDestroyPixmap(pPriv->prime_secondary_pixmap, 0);
             pPriv->prime_secondary_pixmap = NULL;
         }
+    }
+
+    if (old_redirectpixmap) {
+        dixDestroyPixmap(old_redirectpixmap, 0);
     }
 
     PixmapPtr spix = PixmapShareToSecondary(mpix, secondary);

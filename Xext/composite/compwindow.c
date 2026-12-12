@@ -57,6 +57,10 @@
 #include "compint.h"
 #include "compositeext_priv.h"
 #include "compositeext_intern.h"
+#include "Xext/iris/iris_priv.h"
+#ifdef DRI2
+#include "include/dri2.h"
+#endif
 
 typedef struct _compPixmapVisit {
     WindowPtr pWindow;
@@ -92,7 +96,17 @@ compSetPixmapVisitWindow(WindowPtr pWindow, void *data)
     if (pWindow != pVisit->pWindow && pWindow->redirectDraw != RedirectDrawNone) {
         return WT_DONTWALKCHILDREN;
     }
+    PixmapPtr oldPixmap = (*pScreen->GetWindowPixmap) (pWindow);
+
+#ifdef DRI2
+    if (oldPixmap != pVisit->pPixmap) {
+        DRI2InvalidateDrawableBuffersAll(&pWindow->drawable);
+    }
+#endif
     (*pScreen->SetWindowPixmap) (pWindow, pVisit->pPixmap);
+    if (oldPixmap != pVisit->pPixmap) {
+        IrisWindowBackingChanged(pWindow, oldPixmap, pVisit->pPixmap);
+    }
     /*
      * Recompute winSize and borderSize.  This is duplicate effort
      * when resizing pixmaps, but necessary when changing redirection.
@@ -227,6 +241,8 @@ compRealizeWindow(WindowPtr pWin)
     }
     cs->RealizeWindow = pScreen->RealizeWindow;
     pScreen->RealizeWindow = compRealizeWindow;
+    if (ret)
+        IrisWindowRealized(pWin);
     return ret;
 }
 
@@ -238,6 +254,7 @@ compUnrealizeWindow(WindowPtr pWin)
     bool ret = TRUE;
 
     pScreen->UnrealizeWindow = cs->UnrealizeWindow;
+    IrisWindowUnrealizing(pWin);
     compCheckRedirect(pWin);
     if (!(*pScreen->UnrealizeWindow) (pWin)) {
         ret = FALSE;
@@ -351,6 +368,7 @@ compMoveWindow(WindowPtr pWin, int x, int y, WindowPtr pSib, VTKind kind)
     pScreen->MoveWindow = compMoveWindow;
 
     compFreeOldPixmap(pWin);
+    IrisWindowGeometryChanged(pWin);
 }
 
 void
@@ -366,6 +384,7 @@ compResizeWindow(WindowPtr pWin, int x, int y,
     pScreen->ResizeWindow = compResizeWindow;
 
     compFreeOldPixmap(pWin);
+    IrisWindowGeometryChanged(pWin);
 }
 
 void
@@ -380,6 +399,7 @@ compChangeBorderWidth(WindowPtr pWin, unsigned int bw)
     pScreen->ChangeBorderWidth = compChangeBorderWidth;
 
     compFreeOldPixmap(pWin);
+    IrisWindowGeometryChanged(pWin);
 }
 
 void

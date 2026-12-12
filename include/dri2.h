@@ -280,6 +280,23 @@ extern _X_EXPORT int DRI2CreateDrawable2(ClientPtr client,
                                          void *priv,
                                          XID *dri2_id_out);
 
+/**
+ * Notify DRI2 clients that buffers for every drawable sharing a Pixmap need
+ * to be invalidated.
+ *
+ * @param pDraw Window or Pixmap whose backing is shared.
+ */
+extern _X_EXPORT void DRI2InvalidateDrawableAll(DrawablePtr pDraw);
+
+/**
+ * Invalidate and destroy cached DRI2 buffers for every drawable sharing a
+ * Pixmap. Call before a backing-storage or Surface-epoch transition admits
+ * writes against replacement storage.
+ *
+ * @param pDraw Window or Pixmap whose backing is changing.
+ */
+extern _X_EXPORT void DRI2InvalidateDrawableBuffersAll(DrawablePtr pDraw);
+
 extern _X_EXPORT DRI2BufferPtr *DRI2GetBuffers(DrawablePtr pDraw,
                                                int *width,
                                                int *height,

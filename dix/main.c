@@ -98,6 +98,7 @@ Equipment Corporation.
 #include "dix/server_priv.h"
 #include "include/extinit.h"
 #include "include/misc.h"
+#include "include/pixmap.h"
 #include "os/audit_priv.h"
 #include "os/auth.h"
 #include "os/client_priv.h"
@@ -109,6 +110,7 @@ Equipment Corporation.
 #include "Xext/dpms/dpms_priv.h"
 #include "Xext/panoramiX/panoramiX_priv.h"
 #include "Xext/panoramiX/panoramiXsrv.h"
+#include "Xext/iris/iris_priv.h"
 
 #include "scrnintstr.h"
 #include "os.h"
@@ -171,6 +173,12 @@ dix_main(int argc, char *argv[], char *envp[])
     /* Initialize privates before first allocation */
     dixResetPrivates();
 
+    if (!PixmapStorageInit())
+        FatalError("failed to register pixmap storage private");
+
+    if (!IrisPrivateInit())
+        FatalError("failed to register IRIS private keys");
+
     /* Initialize server client devPrivates, to be reallocated as
      * more client privates are registered
      */
@@ -197,6 +205,9 @@ dix_main(int argc, char *argv[], char *envp[])
     LogMessageVerb(X_INFO, 1, "Output(s) initialized\n");
 
     InitExtensions(argc, argv);
+    if (!IrisInit()) {
+        FatalError("failed to initialize IRIS private state");
+    }
     LogMessageVerb(X_INFO, 1, "Extensions initialized\n");
 
     DIX_FOR_EACH_GPU_SCREEN({
