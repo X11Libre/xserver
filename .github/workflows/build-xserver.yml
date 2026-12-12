@@ -872,52 +872,141 @@ jobs:
             - uses: actions/checkout@v6
             - uses: ./.github/actions/ubuntu-pkg-cache
 
-            # VM boot / image provisioning flakes transiently; retry the whole
-            # VM step up to 3x, tearing down the leftover domain between tries
-            # (see .github/actions/libvirt-cleanup). Without that teardown the
-            # retry collides with attempt 1's leftover VM
-            # ("Guest name 'dragonflybsd' is already in use") and times out.
+            # Retry on the build marker, not on the step outcome.
+            # vmactions/dragonflybsd-vm loses the exit code of the command it
+            # runs over SSH, so "outcome == failure" is false both when the
+            # build broke and when nothing ran. The marker written by
+            # run-xserver-build.sh tells the two apart:
+            #   started missing          -> guest never ran the build, retry
+            #   started, complete missing-> build ran and broke, stop retrying
+            #   complete present         -> done
+            # The markers are written into the synchronized workspace and
+            # carry the commit, run, and attempt IDs to reject stale results.
+            - name: clear DragonFlyBSD markers before attempt 1
+              run: rm -f "$GITHUB_WORKSPACE/.xsbuild-started" "$GITHUB_WORKSPACE/.xsbuild-complete"
+
             - name: run in DragonFlyBSD VM (attempt 1)
               id: dfly-1
               continue-on-error: true
               uses: vmactions/dragonflybsd-vm@v1.3.4
               with:
-                  envs: 'MESON_ARGS'
+                  envs: 'MESON_ARGS GITHUB_WORKSPACE GITHUB_SHA GITHUB_RUN_ID GITHUB_RUN_ATTEMPT'
                   usesh: true
                   release: "6.4.2"
                   run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
 
+            - name: did the build complete after attempt 1
+              id: dfly-1-check
+              if: always()
+              # Must not fail the job: an if: without a status check function
+              # is evaluated under an implicit success(), and a failing step
+              # would skip every retry below.
+              continue-on-error: true
+              run: |
+                  XSBUILD_STARTED="$GITHUB_WORKSPACE/.xsbuild-started"
+                  XSBUILD_COMPLETE="$GITHUB_WORKSPACE/.xsbuild-complete"
+                  XSBUILD_TOKEN="${GITHUB_SHA}:${GITHUB_RUN_ID}:${GITHUB_RUN_ATTEMPT}"
+                  if [ ! -f "$XSBUILD_STARTED" ] || [ "$(cat "$XSBUILD_STARTED")" != "$XSBUILD_TOKEN" ]; then
+                    echo "build did not start in attempt 1; retrying"
+                    echo "retry=true" >> "$GITHUB_OUTPUT"
+                    exit 0
+                  fi
+                  if [ ! -f "$XSBUILD_COMPLETE" ]; then
+                    echo "::error::build started but did not complete in attempt 1; not retrying a real build failure"
+                    echo "retry=false" >> "$GITHUB_OUTPUT"
+                    exit 0
+                  fi
+                  if [ "$(cat "$XSBUILD_COMPLETE")" != "$XSBUILD_TOKEN" ]; then
+                    echo "::error::completion marker does not match this attempt"
+                    echo "retry=false" >> "$GITHUB_OUTPUT"
+                    exit 1
+                  fi
+                  echo "retry=false" >> "$GITHUB_OUTPUT"
+
             - name: cleanup stale VM before retry
-              if: steps.dfly-1.outcome == 'failure'
+              if: ${{ !cancelled() && steps.dfly-1-check.outputs.retry == 'true' }}
               uses: ./.github/actions/libvirt-cleanup
               with:
                   guest: dragonflybsd
+
+            - name: clear DragonFlyBSD markers before attempt 2
+              if: ${{ !cancelled() && steps.dfly-1-check.outputs.retry == 'true' }}
+              run: rm -f "$GITHUB_WORKSPACE/.xsbuild-started" "$GITHUB_WORKSPACE/.xsbuild-complete"
 
             - name: run in DragonFlyBSD VM (attempt 2)
               id: dfly-2
-              if: steps.dfly-1.outcome == 'failure'
+              if: ${{ !cancelled() && steps.dfly-1-check.outputs.retry == 'true' }}
               continue-on-error: true
               uses: vmactions/dragonflybsd-vm@v1.3.4
               with:
-                  envs: 'MESON_ARGS'
+                  envs: 'MESON_ARGS GITHUB_WORKSPACE GITHUB_SHA GITHUB_RUN_ID GITHUB_RUN_ATTEMPT'
                   usesh: true
                   release: "6.4.2"
                   run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
 
+            - name: did the build complete after attempt 2
+              id: dfly-2-check
+              if: always()
+              continue-on-error: true
+              run: |
+                  XSBUILD_STARTED="$GITHUB_WORKSPACE/.xsbuild-started"
+                  XSBUILD_COMPLETE="$GITHUB_WORKSPACE/.xsbuild-complete"
+                  XSBUILD_TOKEN="${GITHUB_SHA}:${GITHUB_RUN_ID}:${GITHUB_RUN_ATTEMPT}"
+                  if [ ! -f "$XSBUILD_STARTED" ] || [ "$(cat "$XSBUILD_STARTED")" != "$XSBUILD_TOKEN" ]; then
+                    echo "build did not start in attempt 2; retrying"
+                    echo "retry=true" >> "$GITHUB_OUTPUT"
+                    exit 0
+                  fi
+                  if [ ! -f "$XSBUILD_COMPLETE" ]; then
+                    echo "::error::build started but did not complete in attempt 2; not retrying a real build failure"
+                    echo "retry=false" >> "$GITHUB_OUTPUT"
+                    exit 0
+                  fi
+                  if [ "$(cat "$XSBUILD_COMPLETE")" != "$XSBUILD_TOKEN" ]; then
+                    echo "::error::completion marker does not match this attempt"
+                    echo "retry=false" >> "$GITHUB_OUTPUT"
+                    exit 1
+                  fi
+                  echo "retry=false" >> "$GITHUB_OUTPUT"
+
             - name: cleanup stale VM before final retry
-              if: steps.dfly-1.outcome == 'failure' && steps.dfly-2.outcome == 'failure'
+              if: ${{ !cancelled() && steps.dfly-2-check.outputs.retry == 'true' }}
               uses: ./.github/actions/libvirt-cleanup
               with:
                   guest: dragonflybsd
 
+            - name: clear DragonFlyBSD markers before attempt 3
+              if: ${{ !cancelled() && steps.dfly-2-check.outputs.retry == 'true' }}
+              run: rm -f "$GITHUB_WORKSPACE/.xsbuild-started" "$GITHUB_WORKSPACE/.xsbuild-complete"
+
             - name: run in DragonFlyBSD VM (attempt 3)
-              if: steps.dfly-1.outcome == 'failure' && steps.dfly-2.outcome == 'failure'
+              if: ${{ !cancelled() && steps.dfly-2-check.outputs.retry == 'true' }}
+              continue-on-error: true
               uses: vmactions/dragonflybsd-vm@v1.3.4
               with:
-                  envs: 'MESON_ARGS'
+                  envs: 'MESON_ARGS GITHUB_WORKSPACE GITHUB_SHA GITHUB_RUN_ID GITHUB_RUN_ATTEMPT'
                   usesh: true
                   release: "6.4.2"
                   run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
+
+            # The final marker check is authoritative; keep this step fatal.
+            - name: verify the build actually ran
+              if: always()
+              env:
+                  GITHUB_SHA: ${{ github.sha }}
+              run: |
+                  XSBUILD_STARTED="$GITHUB_WORKSPACE/.xsbuild-started"
+                  XSBUILD_COMPLETE="$GITHUB_WORKSPACE/.xsbuild-complete"
+                  XSBUILD_TOKEN="${GITHUB_SHA}:${GITHUB_RUN_ID}:${GITHUB_RUN_ATTEMPT}"
+                  if [ ! -f "$XSBUILD_STARTED" ] || [ "$(cat "$XSBUILD_STARTED")" != "$XSBUILD_TOKEN" ]; then
+                      echo "::error::dragonflybsd lane never started this attempt's build"
+                      exit 1
+                  fi
+                  if [ ! -f "$XSBUILD_COMPLETE" ] || [ "$(cat "$XSBUILD_COMPLETE")" != "$XSBUILD_TOKEN" ]; then
+                      echo "::error::dragonflybsd build did not complete for this attempt"
+                      exit 1
+                  fi
+                  echo "dragonflybsd build completed for $XSBUILD_TOKEN"
 
     xserver-build-netbsd:
         runs-on: ubuntu-latest
