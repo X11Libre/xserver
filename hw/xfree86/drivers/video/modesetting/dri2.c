@@ -39,6 +39,8 @@
 #include <time.h>
 
 #include "dix/dix_priv.h"
+#include "include/pixmap.h"
+#include "Xext/iris/iris_priv.h"
 
 #include "list.h"
 #include "xf86.h"
@@ -74,6 +76,9 @@ typedef struct ms_dri2_frame_event {
 typedef struct {
     int refcnt;
     PixmapPtr pixmap;
+    PixmapStorageRec *storage;
+    IrisSurfacePtr surface;
+    IrisSurfaceEpochPtr epoch;
 } ms_dri2_buffer_private_rec, *ms_dri2_buffer_private_ptr;
 
 static DevPrivateKeyRec ms_dri2_client_key;
@@ -214,6 +219,33 @@ ms_dri2_create_buffer2(ScreenPtr screen, DrawablePtr drawable,
         return NULL;
     }
 
+    private->storage = PixmapStorageRef(PixmapStorageCreate(pixmap));
+    if (!private->storage) {
+        dixDestroyPixmap(pixmap, 0);
+        free(private);
+        free(buffer);
+        return NULL;
+    }
+
+    if (attachment == DRI2BufferBackLeft ||
+        attachment == DRI2BufferFrontLeft ||
+        attachment == DRI2BufferFakeFrontLeft) {
+        if (IrisSurfaceForDrawable(drawable) && screen != drawable->pScreen &&
+            (!IrisScreenFinishIfInitialized(drawable->pScreen) ||
+             !IrisScreenFinishIfInitialized(screen))) {
+            IrisSurfaceSuspend(IrisSurfaceForDrawable(drawable));
+        }
+
+        if (!IrisSurfaceCaptureDri2Buffer(drawable, pixmap,
+                                          &private->surface, &private->epoch)) {
+            dixDestroyPixmap(pixmap, 0);
+            PixmapStorageUnref(private->storage);
+            free(private);
+            free(buffer);
+            return NULL;
+        }
+    }
+
     buffer->driverPrivate = private;
     private->refcnt = 1;
     private->pixmap = pixmap;
@@ -248,6 +280,9 @@ static void ms_dri2_destroy_buffer2(ScreenPtr unused, DrawablePtr unused2,
         ms_dri2_buffer_private_ptr private = buffer->driverPrivate;
         if (--private->refcnt == 0) {
             dixDestroyPixmap(private->pixmap, 0);
+            PixmapStorageUnref(private->storage);
+            IrisSurfaceEpochUnref(private->epoch);
+            IrisSurfaceUnref(private->surface);
             free(private);
             free(buffer);
         }
@@ -275,14 +310,33 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
         ? drawable : &dst_pixmap->drawable;
     int off_x = 0, off_y = 0;
     bool translate = FALSE;
+    bool surface_copy = src_priv->surface || dst_priv->surface;
+    bool surface_prime = false;
     RegionPtr pCopyClip;
     GCPtr gc;
+
+    if (surface_copy) {
+        if (!src_priv->surface || src_priv->surface != dst_priv->surface ||
+            !src_priv->epoch || src_priv->epoch != dst_priv->epoch ||
+            !IrisSurfaceEpochIsCurrent(src_priv->surface, src_priv->epoch)) {
+            return;
+        }
+
+        surface_prime = drawable->pScreen != screen;
+        if (surface_prime &&
+            (!IrisScreenFinishIfInitialized(drawable->pScreen) ||
+             !IrisScreenFinishIfInitialized(screen))) {
+            IrisSurfaceSuspend(src_priv->surface);
+            return;
+        }
+    }
 
     if (destBuffer->attachment == DRI2BufferFrontLeft &&
              drawable->pScreen != screen) {
         dst = DRI2UpdatePrime(drawable, destBuffer);
-        if (!dst)
+        if (!dst) {
             return;
+        }
         if (dst != drawable)
             translate = TRUE;
     }
@@ -299,6 +353,17 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
     if (!gc)
         return;
 
+    if (surface_copy) {
+        ChangeGCVal values[2];
+
+        values[0].val = GXcopy;
+        values[1].val = UINT32_MAX;
+        if (ChangeGC(NULL, gc, GCFunction | GCPlaneMask, values) != Success) {
+            FreeScratchGC(gc);
+            return;
+        }
+    }
+
     pCopyClip = REGION_CREATE(screen, NULL, 0);
     REGION_COPY(screen, pCopyClip, pRegion);
     if (translate)
@@ -306,14 +371,11 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
     (*gc->funcs->ChangeClip) (gc, CT_REGION, pCopyClip, 0);
     ValidateGC(dst, gc);
 
-    /* It's important that this copy gets submitted before the direct
-     * rendering client submits rendering for the next frame, but we
-     * don't actually need to submit right now.  The client will wait
-     * for the DRI2CopyRegion reply or the swap buffer event before
-     * rendering, and we'll hit the flush callback chain before those
-     * messages are sent.  We submit our batch buffers from the flush
-     * callback chain so we know that will happen before the client
-     * tries to render again.
+    /*
+     * Ordinary DRI2 traffic keeps the existing deferred-submit behavior.
+     * For a protected IRIS Surface, the synchronous queue-drain fallback
+     * below submits and completes the secondary writer before DRI2 core
+     * reports Damage on the primary drawable.
      */
     (void) gc->ops->CopyArea(src, dst, gc,
                       0, 0,
@@ -321,6 +383,16 @@ ms_dri2_copy_region2(ScreenPtr screen, DrawablePtr drawable, RegionPtr pRegion,
                       off_x, off_y);
 
     FreeScratchGC(gc);
+
+    /*
+     * Damage processing follows this callback in DRI2 core. Drain the
+     * secondary writer queue first so a primary snapshot queued by Damage
+     * cannot race this copy. The primary queue was drained above before
+     * admitting the writer.
+     */
+    if (surface_prime && !IrisScreenFinishIfInitialized(screen)) {
+        IrisSurfaceSuspend(src_priv->surface);
+    }
 }
 
 static void
@@ -513,18 +585,27 @@ update_front(DrawablePtr draw, DRI2BufferPtr front)
     CARD32 size;
     CARD16 pitch;
     int name;
+    PixmapStorageRec *storage;
+    PixmapStorageRec *old_storage;
 
     name = ms->glamor.name_from_pixmap(pixmap, &pitch, &size);
     if (name < 0)
         return FALSE;
 
+    storage = PixmapStorageRef(PixmapStorageCreate(pixmap));
+    if (!storage)
+        return FALSE;
+
     front->name = name;
 
+    old_storage = priv->storage;
     dixDestroyPixmap(priv->pixmap, 0);
     front->pitch = pixmap->devKind;
     front->cpp = pixmap->drawable.bitsPerPixel / 8;
     priv->pixmap = pixmap;
+    priv->storage = storage;
     pixmap->refcnt++;
+    PixmapStorageUnref(old_storage);
 
     return TRUE;
 }
@@ -574,6 +655,15 @@ can_exchange(ScrnInfoPtr scrn, DrawablePtr draw,
     if (front_pixmap->devKind != back_pixmap->devKind)
         return FALSE;
 
+    /*
+     * A different Window may still own an IRIS Surface on a shared backing
+     * Pixmap. Do not exchange either backing while a source read is in flight.
+     */
+    if (!IrisPixmapBackingWillExchange(front_pixmap) ||
+        !IrisPixmapBackingWillExchange(back_pixmap)) {
+        return FALSE;
+    }
+
     return TRUE;
 }
 
@@ -584,6 +674,7 @@ can_flip(ScrnInfoPtr scrn, DrawablePtr draw,
     modesettingPtr ms = modesettingPTR(scrn);
 
     return draw->type == DRAWABLE_WINDOW &&
+        !IrisSurfaceForDrawable(draw) &&
         ms->drmmode.pageflip &&
         !ms->drmmode.sprites_visible &&
         !ms->drmmode.present_flipping &&
@@ -603,6 +694,7 @@ ms_dri2_exchange_buffers(DrawablePtr draw, DRI2BufferPtr front,
     msPixmapPrivPtr front_pix = msGetPixmapPriv(&ms->drmmode, front_priv->pixmap);
     msPixmapPrivPtr back_pix = msGetPixmapPriv(&ms->drmmode, back_priv->pixmap);
     msPixmapPrivRec tmp_pix;
+    PixmapStorageRec *tmp_storage;
     RegionRec region;
     int tmp;
 
@@ -617,6 +709,18 @@ ms_dri2_exchange_buffers(DrawablePtr draw, DRI2BufferPtr front,
     *back_pix = tmp_pix;
 
     ms->glamor.egl_exchange_buffers(front_priv->pixmap, back_priv->pixmap);
+
+    /*
+     * PixmapStorage identities moved with the physical GLAMOR backings.
+     * Rebind any Surface that reached one of these Pixmaps through a shared
+     * Window backing, even when the drawable being flipped has no Surface.
+     */
+    IrisPixmapBackingExchanged(front_priv->pixmap, back_priv->pixmap);
+    IrisPixmapBackingExchanged(back_priv->pixmap, front_priv->pixmap);
+
+    tmp_storage = front_priv->storage;
+    front_priv->storage = back_priv->storage;
+    back_priv->storage = tmp_storage;
 
     /* Post damage on the front buffer so that listeners, such
      * as DisplayLink know take a copy and shove it over the USB.

@@ -28,11 +28,13 @@
 #include "dix-config.h"
 
 #include <errno.h>
+#include <stdbool.h>
 #include <unistd.h>
 
 #include <xf86.h>
 #include <xf86Crtc.h>
 #include "driver.h"
+#include "pageflip_state.h"
 #include "drmmode_display.h"
 
 /**
@@ -46,8 +48,314 @@
  * regen time, even though we don't close the drm fd and have no way
  * to actually drain the kernel events.
  */
+struct ms_drm_pending_flip {
+    struct xorg_list list;
+    uint32_t seq;
+    uint32_t crtc_id;
+    uint32_t old_fb_id;
+    uint32_t fb_id;
+    uint64_t stream_id;
+    Bool retire_old_fb;
+    bool accepted;
+};
+
+struct ms_drm_current_scanout {
+    struct xorg_list list;
+    uint32_t crtc_id;
+    uint32_t fb_id;
+    bool valid;
+};
+
+static struct xorg_list ms_drm_entities;
+static Bool ms_drm_entities_initialized;
 static struct xorg_list ms_drm_queue;
+static Bool ms_drm_queue_initialized;
+static x_server_generation_t ms_drm_queue_generation;
 static uint32_t ms_drm_seq;
+
+static void ms_drm_abort_one(struct ms_drm_queue *q);
+
+/* Entity records outlive individual Screens; index them independently of
+ * the generation-scoped logical DRM queue. */
+void
+ms_drm_entity_register(modesettingEntPtr entity)
+{
+    if (!ms_drm_entities_initialized) {
+        xorg_list_init(&ms_drm_entities);
+        ms_drm_entities_initialized = TRUE;
+    }
+
+    if (!entity->entity_registered) {
+        xorg_list_append(&entity->entity_list, &ms_drm_entities);
+        entity->entity_registered = TRUE;
+    }
+}
+
+static void ms_drm_entity_invalidate_scanout(modesettingEntPtr entity);
+
+/*
+ * A final DRM fd close destroys the kernel event stream and its FB
+ * registrations. Unlike a passed-fd detach, no physical completion can
+ * arrive later, so discard all entity-owned records for that stream.
+ */
+static void
+ms_drm_entity_clear_physical_state(modesettingEntPtr entity)
+{
+    struct ms_drm_pending_flip *physical, *physical_tmp;
+    struct ms_drm_current_scanout *scanout, *scanout_tmp;
+
+    xorg_list_for_each_entry_safe(physical, physical_tmp,
+                                  &entity->pending_flips, list) {
+        xorg_list_del(&physical->list);
+        free(physical);
+    }
+
+    xorg_list_for_each_entry_safe(scanout, scanout_tmp,
+                                  &entity->current_scanout, list) {
+        xorg_list_del(&scanout->list);
+        free(scanout);
+    }
+
+    ms_drm_forget_retired_fbs(entity);
+}
+
+void
+ms_drm_entity_fd_open(modesettingEntPtr entity, int fd)
+{
+    struct ms_pageflip_stream_open_result stream;
+
+    stream = ms_pageflip_stream_after_fd_open(entity->drm_stream_id,
+                                              entity->drm_stream_fd, fd);
+    entity->drm_stream_id = stream.stream_id;
+    if (stream.changed) {
+        ms_drm_entity_invalidate_scanout(entity);
+    }
+
+    entity->drm_stream_fd = fd;
+}
+
+void
+ms_drm_entity_fd_closed(modesettingEntPtr entity)
+{
+    entity->drm_stream_id =
+        ms_pageflip_stream_id_after_fd_close(entity->drm_stream_id, false);
+    entity->drm_stream_fd = -1;
+    ms_drm_entity_clear_physical_state(entity);
+}
+
+/* The inherited -masterfd keeps the underlying DRM file and event queue alive. */
+void ms_drm_entity_fd_detached(modesettingEntPtr entity)
+{
+    entity->drm_stream_id =
+        ms_pageflip_stream_id_after_fd_close(entity->drm_stream_id, true);
+    entity->drm_stream_fd = -1;
+    ms_drm_entity_invalidate_scanout(entity);
+}
+
+static void
+ms_drm_entity_invalidate_scanout(modesettingEntPtr entity)
+{
+    struct ms_drm_current_scanout *scanout;
+
+    xorg_list_for_each_entry(scanout, &entity->current_scanout, list) {
+        scanout->valid = false;
+    }
+}
+
+static struct ms_drm_current_scanout *
+ms_drm_entity_find_crtc(modesettingEntPtr entity, uint32_t crtc_id)
+{
+    struct ms_drm_current_scanout *scanout;
+
+    xorg_list_for_each_entry(scanout, &entity->current_scanout, list) {
+        if (scanout->crtc_id == crtc_id) {
+            return scanout;
+        }
+    }
+
+    return NULL;
+}
+
+static void
+ms_drm_entity_invalidate_crtc(modesettingEntPtr entity, uint32_t crtc_id)
+{
+    struct ms_drm_current_scanout *scanout;
+
+    scanout = ms_drm_entity_find_crtc(entity, crtc_id);
+    if (scanout) {
+        scanout->valid = false;
+    }
+}
+
+static void
+ms_drm_entity_set_current_fb(modesettingEntPtr entity, uint32_t crtc_id,
+                             uint32_t fb_id)
+{
+    struct ms_drm_current_scanout *scanout;
+
+    scanout = ms_drm_entity_find_crtc(entity, crtc_id);
+    if (!scanout) {
+        scanout = XNFcallocarray(1, sizeof(*scanout));
+        scanout->crtc_id = crtc_id;
+        xorg_list_append(&scanout->list, &entity->current_scanout);
+    }
+
+    scanout->fb_id = fb_id;
+    scanout->valid = true;
+}
+
+Bool
+ms_drm_entity_crtc_uses_fb(modesettingEntPtr entity, uint32_t fb_id)
+{
+    struct ms_drm_current_scanout *scanout;
+
+    if (!fb_id) {
+        return FALSE;
+    }
+
+    xorg_list_for_each_entry(scanout, &entity->current_scanout, list) {
+        if (ms_pageflip_scanout_uses_fb(scanout->valid, scanout->fb_id,
+                                        fb_id)) {
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+/* Called after stream attach and synchronous modeset/disable completion. */
+void
+ms_drm_entity_refresh_scanout(modesettingEntPtr entity)
+{
+    drmModeResPtr resources;
+    int i;
+
+    if (entity->fd_ref <= 0) {
+        return;
+    }
+
+    resources = drmModeGetResources(entity->fd);
+    if (!resources) {
+        return;
+    }
+
+    ms_drm_entity_invalidate_scanout(entity);
+
+    for (i = 0; i < resources->count_crtcs; i++) {
+        drmModeCrtcPtr crtc = drmModeGetCrtc(entity->fd, resources->crtcs[i]);
+
+        if (!crtc) {
+            continue;
+        }
+
+        ms_drm_entity_set_current_fb(entity, resources->crtcs[i],
+                                     crtc->mode_valid ? crtc->buffer_id : 0);
+        drmModeFreeCrtc(crtc);
+    }
+
+    drmModeFreeResources(resources);
+}
+
+static struct ms_drm_pending_flip *
+ms_drm_entity_find_pending_flip(modesettingEntPtr entity, uint32_t seq)
+{
+    struct ms_drm_pending_flip *physical;
+
+    xorg_list_for_each_entry(physical, &entity->pending_flips, list) {
+        if (ms_pageflip_event_matches(physical->stream_id,
+                                      physical->seq,
+                                      entity->drm_stream_id, seq)) {
+            return physical;
+        }
+    }
+
+    return NULL;
+}
+
+static modesettingEntPtr
+ms_drm_entity_for_event(int fd, uint32_t seq)
+{
+    modesettingEntPtr entity;
+    struct ms_drm_queue *q;
+
+    if (!ms_drm_entities_initialized) {
+        return NULL;
+    }
+
+    xorg_list_for_each_entry(entity, &ms_drm_entities, entity_list) {
+        if (entity->fd_ref <= 0 || entity->fd != fd) {
+            continue;
+        }
+
+        if (ms_drm_entity_find_pending_flip(entity, seq)) {
+            return entity;
+        }
+
+        if (ms_drm_queue_initialized) {
+            xorg_list_for_each_entry(q, &ms_drm_queue, list) {
+                if (q->entity == entity && q->seq == seq) {
+                    return entity;
+                }
+            }
+        }
+    }
+
+    return NULL;
+}
+
+static void
+ms_drm_entity_cancel_pageflip(modesettingEntPtr entity, uint32_t seq)
+{
+    struct ms_drm_pending_flip *physical;
+
+    physical = ms_drm_entity_find_pending_flip(entity, seq);
+    if (!physical || physical->accepted) {
+        return;
+    }
+
+    xorg_list_del(&physical->list);
+    free(physical);
+}
+
+
+/* The logical queue is scoped to one server generation. Physical
+ * submissions live in the entity ledger and do not need queue records kept. */
+static void
+ms_drm_queue_init(void)
+{
+    struct xorg_list old_queue;
+    struct ms_drm_queue *q, *tmp;
+
+    if (ms_drm_queue_initialized) {
+        if (ms_drm_queue_generation == serverGeneration) {
+            return;
+        }
+
+        xorg_list_init(&old_queue);
+        xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
+            xorg_list_del(&q->list);
+            xorg_list_append(&q->list, &old_queue);
+        }
+        ms_drm_queue_generation = serverGeneration;
+
+        xorg_list_for_each_entry_safe(q, tmp, &old_queue, list) {
+            if (q->kernel_queued) {
+                if (!q->aborted) {
+                    ms_drm_abort_one(q);
+                }
+                xorg_list_del(&q->list);
+                free(q);
+            } else {
+                ms_drm_abort_one(q);
+            }
+        }
+        return;
+    }
+
+    xorg_list_init(&ms_drm_queue);
+    ms_drm_queue_initialized = TRUE;
+    ms_drm_queue_generation = serverGeneration;
+}
 
 static void box_intersect(BoxPtr dest, BoxPtr a, BoxPtr b)
 {
@@ -261,12 +569,13 @@ ms_get_kernel_ust_msc(xf86CrtcPtr crtc,
 }
 
 static void
-ms_drm_set_seq_msc(uint32_t seq, uint64_t msc)
+ms_drm_set_seq_msc(modesettingEntPtr entity, uint32_t seq, uint64_t msc)
 {
     struct ms_drm_queue *q;
 
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (q->seq == seq) {
+        if (q->seq == seq && q->entity == entity &&
+            q->event_epoch == entity->event_epoch) {
             q->msc = msc;
             break;
         }
@@ -274,13 +583,14 @@ ms_drm_set_seq_msc(uint32_t seq, uint64_t msc)
 }
 
 static void
-ms_drm_set_seq_queued(uint32_t seq, uint64_t msc)
+ms_drm_set_seq_queued(modesettingEntPtr entity, uint32_t seq, uint64_t msc)
 {
     drmmode_crtc_private_ptr drmmode_crtc;
     struct ms_drm_queue *q;
 
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (q->seq == seq) {
+        if (q->seq == seq && q->entity == entity &&
+            q->event_epoch == entity->event_epoch) {
             drmmode_crtc = q->crtc->driver_private;
             if (msc < drmmode_crtc->next_msc)
                 drmmode_crtc->next_msc = msc;
@@ -291,17 +601,164 @@ ms_drm_set_seq_queued(uint32_t seq, uint64_t msc)
     }
 }
 
+/*
+ * Prepare the entity-owned physical record before asking KMS to accept a
+ * pageflip. This makes allocation failure synchronous and leaves no accepted
+ * submission without a stable completion identity.
+ */
+Bool
+ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
+                              uint32_t old_fb_id, uint32_t fb_id,
+                              Bool retire_old_fb)
+{
+    modesettingEntPtr entity = ms_ent_priv(crtc->scrn);
+    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+    struct ms_drm_pending_flip *physical;
+    struct ms_drm_queue *q;
+
+    if (!drmmode_crtc->mode_crtc) {
+        return FALSE;
+    }
+
+    xorg_list_for_each_entry(q, &ms_drm_queue, list) {
+        if (q->seq == seq && q->entity == entity &&
+            q->event_epoch == entity->event_epoch) {
+            if (ms_drm_entity_find_pending_flip(entity, seq)) {
+                return FALSE;
+            }
+
+            physical = calloc(1, sizeof(*physical));
+            if (!physical) {
+                return FALSE;
+            }
+
+            physical->seq = seq;
+            physical->crtc_id = drmmode_crtc->mode_crtc->crtc_id;
+            physical->old_fb_id = old_fb_id;
+            physical->fb_id = fb_id;
+            physical->stream_id = entity->drm_stream_id;
+            physical->retire_old_fb = retire_old_fb;
+            xorg_list_append(&physical->list, &entity->pending_flips);
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+/*
+ * Mark a successfully submitted KMS pageflip as kernel-owned. Unlike vblank
+ * requests, pageflip submissions do not pass through ms_drm_set_seq_queued().
+ */
+void
+ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq)
+{
+    modesettingEntPtr entity = ms_ent_priv(scrn);
+    struct ms_drm_pending_flip *physical;
+    struct ms_drm_queue *q;
+
+    xorg_list_for_each_entry(q, &ms_drm_queue, list) {
+        if (q->seq == seq && q->entity == entity &&
+            q->event_epoch == entity->event_epoch) {
+            q->kernel_queued = TRUE;
+            break;
+        }
+    }
+
+    physical = ms_drm_entity_find_pending_flip(entity, seq);
+    if (!physical) {
+        return;
+    }
+
+    physical->accepted = true;
+    if (physical->retire_old_fb) {
+        ms_drm_retire_fb(entity, physical->old_fb_id);
+    }
+}
+
+/**
+ * Check whether a queued or accepted KMS submission still targets an FB.
+ */
+Bool
+ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id)
+{
+    struct ms_drm_pending_flip *physical;
+
+    xorg_list_for_each_entry(physical, &entity->pending_flips, list) {
+        if (ms_pageflip_pending_targets_fb(physical->stream_id,
+                                           physical->fb_id,
+                                           entity->drm_stream_id, fb_id)) {
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+/* Read the live CRTC framebuffer after a physical pageflip event. */
+static bool ms_drm_query_current_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
+{
+    modesettingEntPtr entity = data;
+    drmModeCrtcPtr crtc = drmModeGetCrtc(entity->fd, crtc_id);
+
+    if (!crtc) {
+        return false;
+    }
+
+    *fb_id = crtc->mode_valid ? crtc->buffer_id : 0;
+    drmModeFreeCrtc(crtc);
+    return true;
+}
+
+/* Consume physical completion without consulting a Screen or logical queue. */
+static void
+ms_drm_entity_complete_physical_flip(modesettingEntPtr entity, uint32_t seq)
+{
+    struct ms_drm_pending_flip *physical;
+    uint32_t current_fb = 0;
+    enum ms_pageflip_physical_result result;
+
+    physical = ms_drm_entity_find_pending_flip(entity, seq);
+    if (!physical) {
+        return;
+    }
+
+    result = ms_pageflip_physical_complete(physical->stream_id,
+                                           physical->seq,
+                                           physical->accepted,
+                                           entity->drm_stream_id, seq,
+                                           physical->crtc_id,
+                                           ms_drm_query_current_crtc_fb,
+                                           entity, &current_fb);
+    if (result == MS_PAGEFLIP_PHYSICAL_MISMATCH ||
+        result == MS_PAGEFLIP_PHYSICAL_NOT_ACCEPTED) {
+        return;
+    }
+
+    if (result == MS_PAGEFLIP_PHYSICAL_COMPLETED) {
+        ms_drm_entity_set_current_fb(entity, physical->crtc_id, current_fb);
+    } else {
+        ms_drm_entity_invalidate_crtc(entity, physical->crtc_id);
+    }
+
+    xorg_list_del(&physical->list);
+    free(physical);
+    ms_drm_retire_fbs(entity);
+}
+
+
 static Bool
 ms_queue_coalesce(xf86CrtcPtr crtc, uint32_t seq, uint64_t msc)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+    modesettingEntPtr entity = ms_ent_priv(crtc->scrn);
 
     /* If the next MSC is too late, then this event can't be coalesced */
     if (msc < drmmode_crtc->next_msc)
         return FALSE;
 
     /* Set the target MSC on this sequence number */
-    ms_drm_set_seq_msc(seq, msc);
+    ms_drm_set_seq_msc(entity, seq, msc);
     return TRUE;
 }
 
@@ -313,6 +770,7 @@ ms_queue_vblank_internal(xf86CrtcPtr crtc, ms_queue_flag flags,
     ScreenPtr screen = crtc->randr_crtc->pScreen;
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
+    modesettingEntPtr entity = ms_ent_priv(scrn);
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmVBlank vbl;
     int ret;
@@ -338,7 +796,7 @@ ms_queue_vblank_internal(xf86CrtcPtr crtc, ms_queue_flag flags,
                                        drm_flags, msc, &kernel_queued, seq);
             if (ret == 0) {
                 msc = ms_kernel_msc_to_crtc_msc(crtc, kernel_queued, TRUE);
-                ms_drm_set_seq_queued(seq, msc);
+                ms_drm_set_seq_queued(entity, seq, msc);
                 if (msc_queued)
                     *msc_queued = msc;
                 ms->has_queue_sequence = TRUE;
@@ -363,7 +821,7 @@ ms_queue_vblank_internal(xf86CrtcPtr crtc, ms_queue_flag flags,
         ret = drmWaitVBlank(ms->fd, &vbl);
         if (ret == 0) {
             msc = ms_kernel_msc_to_crtc_msc(crtc, vbl.reply.sequence, FALSE);
-            ms_drm_set_seq_queued(seq, msc);
+            ms_drm_set_seq_queued(entity, seq, msc);
             if (msc_queued)
                 *msc_queued = msc;
             return TRUE;
@@ -449,13 +907,36 @@ ms_get_crtc_ust_msc(xf86CrtcPtr crtc, CARD64 *ust, CARD64 *msc)
 static void
 ms_drm_socket_handler(int fd, int ready, void *data)
 {
-    if (data == NULL)
-        return;
+    modesettingEntPtr ms_ent = data;
 
     /* An earlier callback in this poll batch may already have drained the
      * fd, and drmHandleEvent() would then block in read().
      */
-    ms_flush_drm_events(data);
+    (void) ready;
+    if (ms_ent)
+        drmHandleEvent(fd, &ms_ent->event_context);
+}
+
+static Bool
+ms_drm_queue_seq_in_use(uint32_t seq)
+{
+    struct ms_drm_queue *q;
+
+    xorg_list_for_each_entry(q, &ms_drm_queue, list) {
+        if (q->seq == seq)
+            return TRUE;
+    }
+
+    if (ms_drm_entities_initialized) {
+        modesettingEntPtr entity;
+
+        xorg_list_for_each_entry(entity, &ms_drm_entities, entity_list) {
+            if (ms_drm_entity_find_pending_flip(entity, seq))
+                return TRUE;
+        }
+    }
+
+    return FALSE;
 }
 
 /*
@@ -472,15 +953,20 @@ ms_drm_queue_alloc(xf86CrtcPtr crtc,
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     struct ms_drm_queue *q;
 
+    ms_drm_queue_init();
     q = calloc(1, sizeof(struct ms_drm_queue));
 
     if (!q)
         return 0;
-    if (!ms_drm_seq)
-        ++ms_drm_seq;
-    q->seq = ms_drm_seq++;
+    do {
+        if (!ms_drm_seq)
+            ++ms_drm_seq;
+        q->seq = ms_drm_seq++;
+    } while (ms_drm_queue_seq_in_use(q->seq));
     q->msc = UINT64_MAX;
     q->scrn = scrn;
+    q->entity = ms_ent_priv(scrn);
+    q->event_epoch = q->entity->event_epoch;
     q->crtc = crtc;
     q->data = data;
     q->handler = handler;
@@ -500,17 +986,33 @@ ms_drm_queue_alloc(xf86CrtcPtr crtc,
 static void
 ms_drm_abort_one(struct ms_drm_queue *q)
 {
-    if (q->aborted)
-        return;
+    ms_drm_abort_proc abort;
+    void *data;
 
-    /* Don't remove vblank events if they were queued in the kernel */
+    if (q->aborted) {
+        return;
+    }
+
+    /* Don't remove vblank events if they were queued in the kernel. */
     if (q->kernel_queued) {
-        q->abort(q->data);
+        abort = q->abort;
+        data = q->data;
+        q->data = NULL;
+        q->handler = NULL;
+        q->abort = NULL;
         q->aborted = TRUE;
+        if (abort) {
+            abort(data);
+        }
     } else {
+        abort = q->abort;
+        data = q->data;
         xorg_list_del(&q->list);
-        q->abort(q->data);
+        ms_drm_entity_cancel_pageflip(q->entity, q->seq);
         free(q);
+        if (abort) {
+            abort(data);
+        }
     }
 }
 
@@ -521,11 +1023,20 @@ ms_drm_abort_one(struct ms_drm_queue *q)
 static void
 ms_drm_abort_scrn(ScrnInfoPtr scrn)
 {
+    modesettingEntPtr entity = ms_ent_priv(scrn);
     struct ms_drm_queue *q, *tmp;
 
     xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
-        if (q->scrn == scrn)
-            ms_drm_abort_one(q);
+        if (q->scrn == scrn && q->entity == entity &&
+            q->event_epoch == entity->event_epoch) {
+            if (q->kernel_queued) {
+                ms_drm_abort_one(q);
+                q->crtc = NULL;
+                q->scrn = NULL;
+            } else {
+                ms_drm_abort_one(q);
+            }
+        }
     }
 }
 
@@ -535,10 +1046,12 @@ ms_drm_abort_scrn(ScrnInfoPtr scrn)
 void
 ms_drm_abort_seq(ScrnInfoPtr scrn, uint32_t seq)
 {
+    modesettingEntPtr entity = ms_ent_priv(scrn);
     struct ms_drm_queue *q, *tmp;
 
     xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
-        if (q->seq == seq) {
+        if (q->seq == seq && q->entity == entity &&
+            q->event_epoch == entity->event_epoch) {
             ms_drm_abort_one(q);
             break;
         }
@@ -553,10 +1066,12 @@ void
 ms_drm_abort(ScrnInfoPtr scrn, Bool (*match)(void *data, void *match_data),
              void *match_data)
 {
+    modesettingEntPtr entity = ms_ent_priv(scrn);
     struct ms_drm_queue *q;
 
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (!q->aborted && match(q->data, match_data)) {
+        if (q->entity == entity && q->event_epoch == entity->event_epoch &&
+            !q->aborted && match(q->data, match_data)) {
             ms_drm_abort_one(q);
             break;
         }
@@ -571,49 +1086,67 @@ static void
 ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint64_t user_data)
 {
     struct ms_drm_queue *q, *tmp;
+    modesettingEntPtr entity;
     uint32_t seq = (uint32_t) user_data;
     xf86CrtcPtr crtc = NULL;
     drmmode_crtc_private_ptr drmmode_crtc;
     uint64_t msc, next_msc = UINT64_MAX;
 
-    /* Handle the seq for this event first in order to get the CRTC */
-    xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (q->seq == seq) {
-            crtc = q->crtc;
-            msc = ms_kernel_msc_to_crtc_msc(crtc, frame, is64bit);
-
-            /* Write the current MSC to this event to ensure its handler runs in
-             * the loop below. This is done because we don't want to run the
-             * handler right now, since we need to ensure all events are handled
-             * in FIFO order with respect to one another. Otherwise, if this
-             * event were handled first just because it was queued to the
-             * kernel, it could run before older events expiring at this MSC.
-             */
-            q->msc = msc;
-            break;
-        }
+    entity = ms_drm_entity_for_event(fd, seq);
+    if (!entity) {
+        return;
     }
 
-    if (!crtc)
-        return;
+    /* Physical completion is independent of the generation-scoped queue. */
+    ms_drm_entity_complete_physical_flip(entity, seq);
 
-    /* Now run all of the vblank events for this CRTC with an expired MSC */
-    xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
-        if (q->crtc == crtc && q->msc <= msc) {
+    xorg_list_for_each_entry(q, &ms_drm_queue, list) {
+        if (q->seq != seq || q->entity != entity) {
+            continue;
+        }
+
+        if (q->event_epoch != entity->event_epoch) {
             xorg_list_del(&q->list);
-            if (!q->aborted)
+            free(q);
+            return;
+        }
+
+        crtc = q->crtc;
+        if (!crtc) {
+            xorg_list_del(&q->list);
+            free(q);
+            return;
+        }
+
+        msc = ms_kernel_msc_to_crtc_msc(crtc, frame, is64bit);
+        q->msc = msc;
+        break;
+    }
+
+    /* A late physical event can outlive its logical queue record. */
+    if (!crtc) {
+        return;
+    }
+
+    xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
+        if (q->entity == entity && q->event_epoch == entity->event_epoch &&
+            q->crtc == crtc && q->msc <= msc) {
+            xorg_list_del(&q->list);
+            if (!q->aborted) {
                 q->handler(msc, ns / 1000, q->data);
+            }
             free(q);
         }
     }
 
-    /* Find this CRTC's next queued MSC and next non-queued MSC to be handled */
     msc = UINT64_MAX;
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (q->crtc == crtc) {
+        if (q->entity == entity && q->event_epoch == entity->event_epoch &&
+            q->crtc == crtc) {
             if (q->kernel_queued) {
-                if (q->msc < next_msc)
+                if (q->msc < next_msc) {
                     next_msc = q->msc;
+                }
             } else if (q->msc < msc) {
                 msc = q->msc;
                 seq = q->seq;
@@ -621,35 +1154,34 @@ ms_drm_sequence_handler(int fd, uint64_t frame, uint64_t ns, Bool is64bit, uint6
         }
     }
 
-    /* Queue an event if the next queued MSC isn't soon enough */
     drmmode_crtc = crtc->driver_private;
     drmmode_crtc->next_msc = next_msc;
+
+    if (!crtc->randr_crtc) {
+        return;
+    }
+
     if (msc < next_msc &&
         !ms_queue_vblank_internal(crtc, MS_QUEUE_ABSOLUTE, msc, NULL, seq, FALSE)) {
         struct xorg_list expired;
 
-        /* Couldn't re-arm: the CRTC was just disabled (VT switch, DPMS off),
-         * so it has no vblank and the queue ioctl returns EINVAL. We asked it
-         * NOT to abort, so the stranded waits are still queued; complete them
-         * rather than drop them, at the earliest pending target msc. Detach
-         * first, then notify -- present_event_notify() re-enters ms_drm_queue. */
         xorg_list_init(&expired);
         xorg_list_for_each_entry_safe(q, tmp, &ms_drm_queue, list) {
-            if (q->crtc == crtc && !q->kernel_queued && q->msc < next_msc) {
+            if (q->entity == entity && q->event_epoch == entity->event_epoch &&
+                q->crtc == crtc && !q->kernel_queued && q->msc < next_msc) {
                 xorg_list_del(&q->list);
                 xorg_list_append(&q->list, &expired);
             }
         }
         xorg_list_for_each_entry_safe(q, tmp, &expired, list) {
             xorg_list_del(&q->list);
-            if (!q->aborted)
+            if (!q->aborted) {
                 q->handler(msc, ns / 1000, q->data);
+            }
             free(q);
         }
     }
-}
-
-static void
+}static void
 ms_drm_sequence_handler_64bit(int fd, uint64_t frame, uint64_t ns, uint64_t user_data)
 {
     /* frame is true 64 bit wrapped into 64 bit */
@@ -666,9 +1198,18 @@ ms_drm_handler(int fd, uint32_t frame, uint32_t sec, uint32_t usec,
 }
 
 Bool
-ms_drm_queue_is_empty(void)
+ms_drm_queue_is_empty(modesettingEntPtr entity)
 {
-    return xorg_list_is_empty(&ms_drm_queue);
+    struct ms_drm_queue *q;
+
+    if (!entity)
+        return TRUE;
+
+    xorg_list_for_each_entry(q, &ms_drm_queue, list) {
+        if (q->entity == entity && q->event_epoch == entity->event_epoch)
+            return FALSE;
+    }
+    return TRUE;
 }
 
 Bool
@@ -677,24 +1218,37 @@ ms_vblank_screen_init(ScreenPtr screen)
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
     modesettingEntPtr ms_ent = ms_ent_priv(scrn);
-    xorg_list_init(&ms_drm_queue);
+    xf86CrtcConfigPtr xf86_config = XF86_CRTC_CONFIG_PTR(scrn);
+    int c;
 
-    ms->event_context.version = 4;
-    ms->event_context.vblank_handler = ms_drm_handler;
-    ms->event_context.page_flip_handler = ms_drm_handler;
-    ms->event_context.sequence_handler = ms_drm_sequence_handler_64bit;
+    ms_drm_queue_init();
+
+    /* A new event epoch must not coalesce waits with MSCs from a detached
+     * Screen whose kernel events may still be pending. */
+    for (c = 0; c < xf86_config->num_crtc; c++) {
+        drmmode_crtc_private_ptr drmmode_crtc =
+            xf86_config->crtc[c]->driver_private;
+
+        drmmode_crtc->next_msc = UINT64_MAX;
+    }
+
+    ms_ent->event_context.version = 4;
+    ms_ent->event_context.vblank_handler = ms_drm_handler;
+    ms_ent->event_context.page_flip_handler = ms_drm_handler;
+    ms_ent->event_context.sequence_handler = ms_drm_sequence_handler_64bit;
 
     /* We need to re-register the DRM fd for the synchronisation
      * feedback on every server generation, so perform the
      * registration within ScreenInit and not PreInit.
      */
     if (ms_ent->fd_wakeup_registered != serverGeneration) {
-        SetNotifyFd(ms->fd, ms_drm_socket_handler, X_NOTIFY_READ, screen);
+        SetNotifyFd(ms->fd, ms_drm_socket_handler, X_NOTIFY_READ, ms_ent);
         ms_ent->fd_wakeup_registered = serverGeneration;
         ms_ent->fd_wakeup_ref = 1;
     } else
         ms_ent->fd_wakeup_ref++;
 
+    ms_drm_retire_fbs(ms_ent);
     return TRUE;
 }
 
@@ -710,5 +1264,8 @@ ms_vblank_close_screen(ScreenPtr screen)
     if (ms_ent->fd_wakeup_registered == serverGeneration &&
         !--ms_ent->fd_wakeup_ref) {
         RemoveNotifyFd(ms->fd);
+        ms_ent->fd_wakeup_registered = 0;
+        if (++ms_ent->event_epoch == 0)
+            ++ms_ent->event_epoch;
     }
 }

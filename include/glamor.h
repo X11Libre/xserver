@@ -29,6 +29,8 @@
 #ifndef GLAMOR_H
 #define GLAMOR_H
 
+#include <stdbool.h>
+
 #include <scrnintstr.h>
 #include <pixmapstr.h>
 #include <gcstruct.h>
@@ -41,6 +43,8 @@
 struct glamor_context;
 struct gbm_bo;
 struct gbm_device;
+
+
 
 /*
  * glamor_pixmap_type : glamor pixmap's type.
@@ -413,6 +417,15 @@ extern _X_EXPORT const char *glamor_egl_get_driver_name(ScreenPtr screen);
  */
 extern _X_EXPORT int glamor_egl_flush_fence_fd(ScreenPtr screen);
 
+/**
+ * Queue a wait for a sync-file dependency in this Screen's GLAMOR context.
+ *
+ * @param screen Screen whose GLAMOR context should wait.
+ * @param fd Sync-file descriptor; ownership transfers to this function.
+ * @return true if the dependency was successfully ordered before later work.
+ */
+_X_EXPORT bool glamor_egl_wait_fence_fd(ScreenPtr screen, int fd);
+
 /* TRUE if glamor's DRI3 imports timeline sync objects on this screen
  * (DRI3 1.4). Probes the kernel once per screen and logs the result.
  */
@@ -425,6 +438,14 @@ extern _X_EXPORT void glamor_validate_gc(GCPtr gc, unsigned long changes,
                                          DrawablePtr drawable);
 
 #define HAS_GLAMOR_DESTROY_GC 1
+
+/**
+ * Drain the GLAMOR queue when this Screen has an initialized GLAMOR context.
+ *
+ * @param screen Screen whose current GLAMOR context should be finished.
+ * @return true if GLAMOR was initialized and its queue was drained.
+ */
+extern _X_EXPORT bool glamor_finish_if_initialized(ScreenPtr screen);
 
 extern _X_EXPORT void glamor_finish(ScreenPtr screen);
 #define HAS_GLAMOR_TEXT 1

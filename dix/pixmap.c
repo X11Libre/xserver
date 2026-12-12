@@ -29,12 +29,16 @@ from The Open Group.
 #include <dix-config.h>
 
 #include <assert.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <limits.h>
 #include <X11/X.h>
 #include <X11/extensions/render.h>
 
 #include "include/misc.h"
 #include "include/randrstr.h"
 #include "mi/mi_priv.h"
+#include "dix/screen_hooks_priv.h"
 
 #include "scrnintstr.h"
 #include "os.h"
@@ -44,6 +48,205 @@ from The Open Group.
 #include "gcstruct.h"
 #include "servermd.h"
 #include "picturestr.h"
+
+struct _PixmapStorageRec {
+    unsigned int refcnt;
+    uint64_t generation;
+    void *private_data;
+    PixmapStoragePrivateDestroyProc destroy;
+};
+
+static DevPrivateKeyRec pixmap_storage_key;
+static uint64_t pixmap_storage_next_generation = 1;
+
+static void
+pixmap_storage_pixmap_destroy(CallbackListPtr *pcbl, ScreenPtr pScreen,
+                              PixmapPtr pixmap)
+{
+    PixmapStorageRec *storage;
+
+    (void) pcbl;
+    (void) pScreen;
+
+    storage = dixGetPrivate(&pixmap->devPrivates, &pixmap_storage_key);
+    if (storage) {
+        dixSetPrivate(&pixmap->devPrivates, &pixmap_storage_key, NULL);
+        PixmapStorageUnref(storage);
+    }
+}
+
+Bool
+PixmapStorageInit(void)
+{
+    return dixRegisterPrivateKey(&pixmap_storage_key, PRIVATE_PIXMAP, 0);
+}
+
+static PixmapStorageRec *
+pixmap_storage_alloc(void)
+{
+    PixmapStorageRec *storage;
+
+    if (pixmap_storage_next_generation == UINT64_MAX)
+        return NULL;
+
+    storage = calloc(1, sizeof(*storage));
+    if (!storage)
+        return NULL;
+
+    storage->refcnt = 1;
+    storage->generation = pixmap_storage_next_generation++;
+    return storage;
+}
+
+PixmapStorageRec *
+PixmapStorageGet(PixmapPtr pixmap)
+{
+    if (!pixmap)
+        return NULL;
+
+    return dixGetPrivate(&pixmap->devPrivates, &pixmap_storage_key);
+}
+
+PixmapStorageRec *
+PixmapStorageCreate(PixmapPtr pixmap)
+{
+    PixmapStorageRec *storage;
+
+    if (!pixmap)
+        return NULL;
+
+    storage = PixmapStorageGet(pixmap);
+    if (storage)
+        return storage;
+
+    storage = pixmap_storage_alloc();
+    if (!storage)
+        return NULL;
+
+    dixSetPrivate(&pixmap->devPrivates, &pixmap_storage_key, storage);
+    return storage;
+}
+
+PixmapStorageRec *
+PixmapStorageRef(PixmapStorageRec *storage)
+{
+    if (!storage)
+        return NULL;
+
+    assert(storage->refcnt > 0);
+    if (storage->refcnt == UINT_MAX)
+        return NULL;
+
+    storage->refcnt++;
+    return storage;
+}
+
+void
+PixmapStorageUnref(PixmapStorageRec *storage)
+{
+    if (!storage)
+        return;
+
+    assert(storage->refcnt > 0);
+    if (--storage->refcnt)
+        return;
+
+    if (storage->private_data && storage->destroy)
+        storage->destroy(storage->private_data);
+    free(storage);
+}
+
+Bool
+PixmapStorageReplace(PixmapPtr pixmap)
+{
+    PixmapStorageRec *storage;
+    PixmapStorageRec *old_storage;
+
+    if (!pixmap)
+        return FALSE;
+
+    storage = pixmap_storage_alloc();
+    if (!storage)
+        return FALSE;
+
+    old_storage = PixmapStorageGet(pixmap);
+    dixSetPrivate(&pixmap->devPrivates, &pixmap_storage_key, storage);
+    PixmapStorageUnref(old_storage);
+    return TRUE;
+}
+
+Bool
+PixmapStorageShare(PixmapPtr source, PixmapPtr target)
+{
+    PixmapStorageRec *storage;
+    PixmapStorageRec *old_storage;
+
+    if (!source || !target)
+        return FALSE;
+    if (source == target)
+        return TRUE;
+
+    storage = PixmapStorageCreate(source);
+    if (!storage)
+        return FALSE;
+
+    old_storage = PixmapStorageGet(target);
+    if (old_storage == storage)
+        return TRUE;
+
+    if (!PixmapStorageRef(storage))
+        return FALSE;
+
+    dixSetPrivate(&target->devPrivates, &pixmap_storage_key, storage);
+    PixmapStorageUnref(old_storage);
+    return TRUE;
+}
+
+void
+PixmapStorageExchange(PixmapPtr a, PixmapPtr b)
+{
+    PixmapStorageRec *a_storage;
+    PixmapStorageRec *b_storage;
+
+    if (!a || !b || a == b)
+        return;
+
+    a_storage = PixmapStorageGet(a);
+    b_storage = PixmapStorageGet(b);
+    dixSetPrivate(&a->devPrivates, &pixmap_storage_key, b_storage);
+    dixSetPrivate(&b->devPrivates, &pixmap_storage_key, a_storage);
+}
+
+void *
+PixmapStorageGetPrivate(PixmapStorageRec *storage)
+{
+    return storage ? storage->private_data : NULL;
+}
+
+Bool
+PixmapStorageSetPrivate(PixmapStorageRec *storage, void *private_data,
+                        PixmapStoragePrivateDestroyProc destroy)
+{
+    if (!storage)
+        return FALSE;
+
+    if (storage->private_data)
+        return storage->private_data == private_data &&
+            storage->destroy == destroy;
+
+    if (!private_data)
+        return destroy == NULL;
+
+    storage->private_data = private_data;
+    storage->destroy = destroy;
+    return TRUE;
+}
+
+uint64_t
+PixmapStorageGeneration(PixmapStorageRec *storage)
+{
+    return storage ? storage->generation : 0;
+}
 
 /*
  * Scratch pixmap APIs are provided for source and binary compatibility.  In
@@ -89,6 +292,8 @@ PixmapScreenInit(ScreenPtr pScreen)
     pScreen->totalPixmapSize =
         BitmapBytePad(pixmap_size * 8);
 
+    dixScreenHookPixmapDestroy(pScreen, pixmap_storage_pixmap_destroy);
+
 #ifdef CONFIG_LEGACY_NVIDIA_PADDING
     /* This field is used by the 470 and 390 proprietary nvidia DDX driver, and should always be NULL */
     pScreen->reserved_for_nvidia_470_and_390 = NULL;
@@ -119,15 +324,20 @@ AllocatePixmap(ScreenPtr pScreen, int pixDataSize)
 void
 FreePixmap(PixmapPtr pPixmap)
 {
+    if (pixmap_storage_key.initialized)
+        pixmap_storage_pixmap_destroy(NULL, pPixmap->drawable.pScreen, pPixmap);
+
     dixFiniPrivates(pPixmap, PRIVATE_PIXMAP);
     free(pPixmap);
 }
 
 void PixmapUnshareSecondaryPixmap(PixmapPtr secondary_pixmap)
 {
-     int ihandle = -1;
-     ScreenPtr pScreen = secondary_pixmap->drawable.pScreen;
-     pScreen->SetSharedPixmapBacking(secondary_pixmap, ((void *)(long)ihandle));
+    int ihandle = -1;
+    ScreenPtr pScreen = secondary_pixmap->drawable.pScreen;
+
+    if (pScreen->SetSharedPixmapBacking(secondary_pixmap, (void *)(long)ihandle))
+        pixmap_storage_pixmap_destroy(NULL, pScreen, secondary_pixmap);
 }
 
 PixmapPtr PixmapShareToSecondary(PixmapPtr pixmap, ScreenPtr secondary)
@@ -138,15 +348,23 @@ PixmapPtr PixmapShareToSecondary(PixmapPtr pixmap, ScreenPtr secondary)
     ScreenPtr primary = pixmap->drawable.pScreen;
     int depth = pixmap->drawable.depth;
 
-    ret = primary->SharePixmapBacking(pixmap, secondary, &handle);
-    if (ret == FALSE)
+    spix = secondary->CreatePixmap(secondary, 0, 0, depth,
+                                   CREATE_PIXMAP_USAGE_SHARED);
+    if (!spix)
         return NULL;
 
-    spix = secondary->CreatePixmap(secondary, 0, 0, depth,
-                               CREATE_PIXMAP_USAGE_SHARED);
-    secondary->ModifyPixmapHeader(spix, pixmap->drawable.width,
-                                  pixmap->drawable.height, depth, 0,
-                                  pixmap->devKind, NULL);
+    if (!secondary->ModifyPixmapHeader(spix, pixmap->drawable.width,
+                                       pixmap->drawable.height, depth, 0,
+                                       pixmap->devKind, NULL)) {
+        dixDestroyPixmap(spix, 0);
+        return NULL;
+    }
+
+    ret = primary->SharePixmapBacking(pixmap, secondary, &handle);
+    if (ret == FALSE) {
+        dixDestroyPixmap(spix, 0);
+        return NULL;
+    }
 
     /* have the secondary pixmap take a reference on the primary pixmap
        later we destroy them both at the same time */
@@ -156,6 +374,14 @@ PixmapPtr PixmapShareToSecondary(PixmapPtr pixmap, ScreenPtr secondary)
 
     ret = secondary->SetSharedPixmapBacking(spix, handle);
     if (ret == FALSE) {
+        dixDestroyPixmap(pixmap, 0);
+        dixDestroyPixmap(spix, 0);
+        return NULL;
+    }
+
+    if (!PixmapStorageShare(pixmap, spix)) {
+        PixmapUnshareSecondaryPixmap(spix);
+        dixDestroyPixmap(pixmap, 0);
         dixDestroyPixmap(spix, 0);
         return NULL;
     }

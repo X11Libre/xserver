@@ -59,11 +59,14 @@
 #include "dix/screen_hooks_priv.h"
 #include "glamor/glamor_priv.h"
 #include "os/bug_priv.h"
+#include "os/xserver_poll.h"
 
 #include "glamor.h"
+#include "include/pixmap.h"
 #include "glamor_egl.h"
 #include "glamor_egl_ext.h"
 #include "glamor_egl_priv.h"
+#include "Xext/iris/iris_priv.h"
 
 #ifdef DRI3
 #include "dri3.h"
@@ -832,6 +835,16 @@ glamor_make_pixmap_exportable(PixmapPtr pixmap, Bool modifiers_ok)
                               0, 0, width, height, 0, 0);
     FreeScratchGC(scratch_gc);
 
+    /*
+     * A protected Surface may have queued reads of this backing. Drain the
+     * queue and invalidate its DRI2 buffers before exchanging the physical
+     * storage identities.
+     */
+    if (!IrisPixmapBackingWillExchange(pixmap)) {
+        dixDestroyPixmap(exported, 0);
+        return FALSE;
+    }
+
     /* Now, swap the tex/gbm/EGLImage/etc. of the exported pixmap into
      * the original pixmap struct.
      */
@@ -839,6 +852,7 @@ glamor_make_pixmap_exportable(PixmapPtr pixmap, Bool modifiers_ok)
 
     /* Swap the devKind into the original pixmap, reflecting the bo's stride */
     screen->ModifyPixmapHeader(pixmap, 0, 0, 0, 0, exported->devKind, NULL);
+    IrisPixmapBackingExchanged(pixmap, exported);
 
     dixDestroyPixmap(exported, 0);
 
@@ -1694,6 +1708,213 @@ glamor_egl_flush_fence_fd(ScreenPtr screen)
     return fd;
 }
 
+/*
+ * Wait for a sync-file dependency before subsequent commands in this Screen's
+ * GLAMOR context. The caller transfers ownership of fd on every path.
+ */
+bool
+glamor_egl_wait_fence_fd(ScreenPtr screen, int fd)
+{
+    glamor_egl_priv_t *glamor_egl = NULL;
+    glamor_screen_private *glamor_priv = NULL;
+    EGLSyncKHR sync = EGL_NO_SYNC_KHR;
+    int fallback_fd;
+    bool waited = false;
+
+    if (fd < 0) {
+        return false;
+    }
+
+    fallback_fd = dup(fd);
+    if (fallback_fd < 0) {
+        close(fd);
+        return false;
+    }
+    if (fcntl(fallback_fd, F_SETFD, FD_CLOEXEC) < 0) {
+        close(fallback_fd);
+        close(fd);
+        return false;
+    }
+
+    if (screen) {
+        glamor_egl = glamor_egl_get_screen_private(screen);
+        glamor_priv = glamor_get_screen_private(screen);
+    }
+
+    if (glamor_egl && glamor_priv &&
+        glamor_egl->has_native_fence_sync && glamor_egl->has_wait_sync) {
+        const EGLint attribs[] = {
+            EGL_SYNC_NATIVE_FENCE_FD_ANDROID, fd,
+            EGL_NONE
+        };
+
+        glamor_make_current(glamor_priv);
+        sync = eglCreateSyncKHR(glamor_egl->display,
+                                EGL_SYNC_NATIVE_FENCE_ANDROID, attribs);
+        if (sync != EGL_NO_SYNC_KHR) {
+            /* EGL owns fd after successful native-fence import. */
+            waited = eglWaitSyncKHR(glamor_egl->display, sync, 0);
+            eglDestroySyncKHR(glamor_egl->display, sync);
+            if (waited) {
+                close(fallback_fd);
+                return true;
+            }
+        } else {
+            /* Failed import leaves fd owned by this function. */
+            close(fd);
+        }
+    } else {
+        close(fd);
+    }
+
+    /*
+     * A failed or unsupported GPU wait is not completion. Fall back to a
+     * blocking sync-file wait using the retained duplicate.
+     */
+    struct pollfd pfd = {
+        .fd = fallback_fd,
+        .events = POLLIN,
+    };
+    int ret;
+
+    do {
+        pfd.revents = 0;
+        ret = xserver_poll(&pfd, 1, -1);
+    } while (ret < 0 && (errno == EINTR || errno == EAGAIN));
+
+    waited = ret > 0 && (pfd.revents & POLLIN) &&
+        !(pfd.revents & (POLLERR | POLLNVAL));
+    close(fallback_fd);
+    return waited;
+}
+
+/*
+ * Export a GLAMOR texture as a single-plane DMA-BUF. This helper is private
+ * to the HDR producer path; ordinary Pixmap export keeps its existing path.
+ */
+bool glamor_egl_export_texture(ScreenPtr screen, GLuint texture,
+                               GlamorEGLBufferExportRec *export)
+{
+#ifdef EGL_MESA_image_dma_buf_export
+    glamor_egl_priv_t *glamor_egl;
+    glamor_screen_private *glamor_priv;
+    EGLImageKHR image = EGL_NO_IMAGE_KHR;
+    EGLint fds[4] = {-1, -1, -1, -1};
+    EGLint strides[4] = {0};
+    EGLint offsets[4] = {0};
+    EGLint fourcc = 0;
+    EGLint num_planes = 0;
+    EGLuint64KHR modifiers[4] = {0};
+    bool success = false;
+
+    if (!screen || !texture || !export) {
+        return false;
+    }
+
+    export->fd = -1;
+    glamor_egl = glamor_egl_get_screen_private(screen);
+    glamor_priv = glamor_get_screen_private(screen);
+    if (!glamor_egl || !glamor_priv ||
+        glamor_egl->display == EGL_NO_DISPLAY ||
+        glamor_egl->context == EGL_NO_CONTEXT ||
+        !glamor_egl->has_image_dma_buf_export) {
+        return false;
+    }
+
+    glamor_make_current(glamor_priv);
+    image = eglCreateImageKHR(glamor_egl->display, glamor_egl->context,
+                              EGL_GL_TEXTURE_2D,
+                              (EGLClientBuffer) (uintptr_t) texture, NULL);
+    if (image == EGL_NO_IMAGE_KHR) {
+        goto out;
+    }
+
+    if (!eglExportDMABUFImageQueryMESA(glamor_egl->display, image, &fourcc,
+                                       &num_planes, modifiers) ||
+        num_planes != 1 ||
+        !eglExportDMABUFImageMESA(glamor_egl->display, image, fds,
+                                  strides, offsets) ||
+        fds[0] < 0 || strides[0] <= 0 || offsets[0] < 0 ||
+        fcntl(fds[0], F_SETFD, FD_CLOEXEC) < 0) {
+        goto out;
+    }
+
+    export->fourcc = fourcc;
+    export->modifier = modifiers[0];
+    export->stride = strides[0];
+    export->offset = offsets[0];
+    export->fd = fds[0];
+    fds[0] = -1;
+    success = true;
+
+out:
+    for (unsigned int plane = 0; plane < 4; plane++) {
+        if (fds[plane] >= 0) {
+            close(fds[plane]);
+        }
+    }
+    if (image != EGL_NO_IMAGE_KHR) {
+        eglDestroyImageKHR(glamor_egl->display, image);
+    }
+    return success;
+#else
+    (void) screen;
+    (void) texture;
+    if (export) {
+        export->fd = -1;
+    }
+    return false;
+#endif
+}
+
+/*
+ * Queue a native-fence dependency in GLAMOR without falling back to a
+ * blocking CPU wait. Failure leaves the caller's buffer quarantined.
+ */
+bool glamor_egl_queue_fence_wait(ScreenPtr screen, int fd)
+{
+    glamor_egl_priv_t *glamor_egl;
+    glamor_screen_private *glamor_priv;
+    EGLSyncKHR sync;
+    EGLint attribs[3];
+    bool queued;
+
+    if (fd < 0) {
+        return false;
+    }
+
+    if (!screen) {
+        close(fd);
+        return false;
+    }
+
+    glamor_egl = glamor_egl_get_screen_private(screen);
+    glamor_priv = glamor_get_screen_private(screen);
+    if (!glamor_egl || !glamor_priv ||
+        glamor_egl->display == EGL_NO_DISPLAY ||
+        glamor_egl->context == EGL_NO_CONTEXT ||
+        !glamor_egl->has_native_fence_sync || !glamor_egl->has_wait_sync) {
+        close(fd);
+        return false;
+    }
+
+    attribs[0] = EGL_SYNC_NATIVE_FENCE_FD_ANDROID;
+    attribs[1] = fd;
+    attribs[2] = EGL_NONE;
+    glamor_make_current(glamor_priv);
+    sync = eglCreateSyncKHR(glamor_egl->display,
+                            EGL_SYNC_NATIVE_FENCE_ANDROID, attribs);
+    if (sync == EGL_NO_SYNC_KHR) {
+        close(fd);
+        return false;
+    }
+
+    /* EGL owns fd after successful native-fence import. */
+    queued = eglWaitSyncKHR(glamor_egl->display, sync, 0);
+    eglDestroySyncKHR(glamor_egl->display, sync);
+    return queued;
+}
+
 Bool
 glamor_egl_syncobj_supported(ScreenPtr screen)
 {
@@ -1761,6 +1982,7 @@ glamor_egl_exchange_buffers(PixmapPtr front, PixmapPtr back)
     BUG_RETURN(!back_priv);
     BUG_RETURN(!front_priv);
 
+    PixmapStorageExchange(front, back);
     glamor_pixmap_exchange_fbos(front, back);
 
     temp_img = back_priv->image;
@@ -3323,6 +3545,8 @@ glamor_egl_probe_dri3(glamor_egl_priv_t* glamor_egl, int *caps,
     glamor_egl->has_native_fence_sync =
         epoxy_has_egl_extension(glamor_egl->display, "EGL_ANDROID_native_fence_sync") &&
         epoxy_has_egl_extension(glamor_egl->display, "EGL_KHR_fence_sync");
+    glamor_egl->has_wait_sync = glamor_egl->has_native_fence_sync &&
+        epoxy_has_egl_extension(glamor_egl->display, "EGL_KHR_wait_sync");
 
     if (glamor_egl->fd < 0) {
         return FALSE;

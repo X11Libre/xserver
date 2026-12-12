@@ -29,6 +29,7 @@ const testfunc_t* hashtabletest_test(void);
 const testfunc_t* input_test(void);
 const testfunc_t* list_test(void);
 const testfunc_t* list_zeroinit_test(void);
+const testfunc_t* modesetting_pageflip_state_test(void);
 const testfunc_t* misc_test(void);
 const testfunc_t* sha1_test(void);
 const testfunc_t* signal_logging_test(void);
@@ -51,6 +52,11 @@ const testfunc_t* protocol_eventconvert_test(void);
 const testfunc_t* xi2_test(void);
 const testfunc_t* ddc_tests(void);
 const testfunc_t* writefd_error_test(void);
+const testfunc_t* iris_buffer_export_test(void);
+const testfunc_t* iris_generation_registry_test(void);
+const testfunc_t* iris_lease_state_test(void);
+const testfunc_t* pixmap_storage_test(void);
+const testfunc_t* iris_client_state_test(void);
 
 #endif /* TESTS_H */
 

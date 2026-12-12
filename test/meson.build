@@ -232,10 +232,15 @@ if build_xorg
      '../mi/micmap.c',
      '../include/micmap.h',
      'dri3.c',
+     'iris-buffer-export.c',
+     'iris-generation-registry.c',
+     'iris-lease-state.c',
+     'pixmap-storage.c',
      'fixes.c',
      'input.c',
      'list.c',
      'list_zeroinit.c',
+     'modesetting-pageflip-state.c',
      'misc.c',
      'sha1.c',
      'signal-logging.c',
@@ -274,6 +279,7 @@ if build_xorg
         'xi2/protocol-eventconvert.c',
         'xi2/xi2.c',
         'writefd-error.c',
+        'iris-client-state.c',
        ]
        unit_c_args += ['-DLDWRAP_TESTS']
        unit_includes += [include_directories('xi1', 'xi2')]
@@ -286,6 +292,7 @@ if build_xorg
         '-Wl,-wrap,AddResource',
         '-Wl,-wrap,GrabButton',
         '-Wl,-wrap,_XSERVTransSendFd',
+        '-Wl,-wrap,CloseDownConnection',
        ]
     else
        ldwraps = []
@@ -302,4 +309,36 @@ if build_xorg
     )
 
     test('unit', unit)
+endif
+
+iris_color_test_deps = [xproto_dep]
+if m_dep.found()
+    iris_color_test_deps += [m_dep]
+endif
+
+iris_color_test = executable(
+    'iris-color-test',
+    'iris-color.c',
+    '../Xext/iris/iris_color.c',
+    include_directories: inc,
+    dependencies: iris_color_test_deps,
+)
+
+test('iris-color', iris_color_test)
+
+if build_glamor and epoxy_dep.found()
+    hdr_shader_test_deps = [epoxy_dep, xproto_dep]
+    if m_dep.found()
+        hdr_shader_test_deps += [m_dep]
+    endif
+    hdr_shader_test = executable(
+        'glamor-hdr-shader-test',
+        'glamor-hdr-shader.c',
+        '../Xext/iris/iris_color.c',
+        include_directories: inc,
+        dependencies: hdr_shader_test_deps,
+    )
+    test('glamor-hdr-shader', hdr_shader_test,
+         protocol: 'tap', suite: 'glamor',
+         env: ['EGL_PLATFORM=surfaceless'])
 endif

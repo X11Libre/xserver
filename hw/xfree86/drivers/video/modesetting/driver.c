@@ -44,6 +44,7 @@
 
 #include "config/hotplug_priv.h"
 #include "dix/dix_priv.h"
+#include "Xext/iris/iris_priv.h"
 #include "include/edid.h"
 #include "include/xorgVersion.h"
 #include "mi/mi_priv.h"
@@ -77,7 +78,218 @@
 #endif
 
 #include "driver.h"
+#ifdef GLAMOR
+#include "glamor/glamor_hdr.h"
+#endif
 #include "drmmode_bo.h"
+
+#ifdef GLAMOR
+/** Convert and publish one immutable IRIS source snapshot synchronously. */
+static bool ms_iris_process_snapshot(IrisSourceSnapshotPtr snapshot)
+{
+    static const IrisChromaticityRec working_red = { 0.708, 0.292 };
+    static const IrisChromaticityRec working_green = { 0.170, 0.797 };
+    static const IrisChromaticityRec working_blue = { 0.131, 0.046 };
+    static const IrisChromaticityRec working_white = { 0.3127, 0.3290 };
+    const IrisColorDescriptionRec *description;
+    const IrisPackedPixelFormatRec *format;
+    IrisColorMatrix3x3Rec transform;
+    IrisRenderingPolicyRec rendering_policy;
+    IrisFrameGenerationPtr generation;
+    GlamorHDRBufferPtr output;
+    PixmapPtr source;
+    ScreenPtr screen;
+    float matrix[9];
+    float relative_scale;
+    enum GlamorHDRTransferFunction transfer;
+    enum GlamorHDRComponentRange component_range;
+    enum GlamorHDRAlphaMode alpha_mode;
+    enum IrisAlphaMode iris_alpha_mode;
+
+    if (!snapshot || !IrisSourceSnapshotIsCurrent(snapshot)) {
+        return false;
+    }
+
+    source = IrisSourceSnapshotPixmap(snapshot);
+    description = IrisImageDescriptionGetParametric(
+        IrisSourceSnapshotImageDescription(snapshot));
+    format = IrisPixelFormatGetPacked(IrisSourceSnapshotPixelFormat(snapshot));
+    iris_alpha_mode = IrisSourceSnapshotAlphaMode(snapshot);
+    if (!source || !description || !format ||
+        description->model != IRIS_COLOR_MODEL_RGB ||
+        !glamor_hdr_pixmap_rgb_layout_supported(
+            source, format->bits_per_pixel,
+            (const uint8_t[]) { format->red_offset, format->green_offset,
+                                format->blue_offset, format->alpha_offset },
+            (const uint8_t[]) { format->red_width, format->green_width,
+                                format->blue_width, format->alpha_width }) ||
+        source->drawable.bitsPerPixel > 32 ||
+        !IrisColorDescriptionValidate(description) ||
+        !IrisPackedPixelFormatValidateColorDescription(format, description) ||
+        !IrisPackedPixelFormatValidateAlphaMode(format, iris_alpha_mode) ||
+        format->red_width > 16 || format->green_width > 16 ||
+        format->blue_width > 16 ||
+        !IrisColorTransformBuildRgbToRgb(
+            description, &working_red, &working_green, &working_blue,
+            &working_white, &transform)) {
+        return false;
+    }
+
+    switch (description->transfer) {
+    case IRIS_TRANSFER_LINEAR:
+        transfer = GLAMOR_HDR_TRANSFER_LINEAR;
+        break;
+    case IRIS_TRANSFER_SRGB:
+        transfer = GLAMOR_HDR_TRANSFER_SRGB;
+        break;
+    case IRIS_TRANSFER_PQ:
+        transfer = GLAMOR_HDR_TRANSFER_PQ;
+        break;
+    default:
+        return false;
+    }
+
+    switch (description->component_range) {
+    case IRIS_COMPONENT_RANGE_FULL:
+        component_range = GLAMOR_HDR_COMPONENT_RANGE_FULL;
+        break;
+    case IRIS_COMPONENT_RANGE_RGB_STUDIO_SWING:
+        component_range = GLAMOR_HDR_COMPONENT_RANGE_STUDIO_SWING;
+        if (format->red_width != format->green_width ||
+            format->red_width != format->blue_width ||
+            format->red_width < 8 || format->red_width > 16) {
+            return false;
+        }
+        break;
+    default:
+        return false;
+    }
+
+    switch (iris_alpha_mode) {
+    case IRIS_ALPHA_NONE:
+        alpha_mode = GLAMOR_HDR_ALPHA_NONE;
+        break;
+    case IRIS_ALPHA_STRAIGHT:
+        alpha_mode = GLAMOR_HDR_ALPHA_STRAIGHT;
+        break;
+    case IRIS_ALPHA_PREMULTIPLIED_ENCODED:
+        alpha_mode = GLAMOR_HDR_ALPHA_PREMULTIPLIED_ENCODED;
+        break;
+    case IRIS_ALPHA_PREMULTIPLIED_LINEAR:
+        alpha_mode = GLAMOR_HDR_ALPHA_PREMULTIPLIED_LINEAR;
+        break;
+    default:
+        return false;
+    }
+
+    for (unsigned int row = 0; row < 3; row++) {
+        for (unsigned int column = 0; column < 3; column++) {
+            matrix[column * 3 + row] = (float) transform.m[row][column];
+        }
+    }
+
+    relative_scale = 1.0f / 203.0f;
+    if (description->transfer != IRIS_TRANSFER_PQ) {
+        if (!IrisRenderingPolicyGet(&rendering_policy)) {
+            return false;
+        }
+        relative_scale = (float) (rendering_policy.relative_white_nits / 203.0);
+    }
+
+    screen = source->drawable.pScreen;
+    output = glamor_hdr_buffer_create(screen, source->drawable.width,
+                                      source->drawable.height);
+    if (!output) {
+        IrisSourceSnapshotProducerComplete(snapshot, false);
+        IrisSourceSnapshotUnref(snapshot);
+        return true;
+    }
+
+    if (!glamor_hdr_buffer_transform_rgb(
+            screen, output, source, matrix, relative_scale, transfer, component_range,
+            format->red_width, alpha_mode)) {
+        glamor_hdr_buffer_destroy(output);
+        IrisSourceSnapshotProducerComplete(snapshot, false);
+        IrisSourceSnapshotUnref(snapshot);
+        return true;
+    }
+
+    if (!IrisSourceSnapshotProducerComplete(snapshot, true)) {
+        glamor_hdr_buffer_destroy(output);
+        IrisSourceSnapshotAbort(snapshot);
+        IrisSourceSnapshotUnref(snapshot);
+        return true;
+    }
+
+    generation = IrisSourceSnapshotPublish(snapshot, output,
+                                            glamor_hdr_buffer_destroy);
+    if (!generation) {
+        glamor_hdr_buffer_destroy(output);
+        IrisSourceSnapshotAbort(snapshot);
+        IrisSourceSnapshotUnref(snapshot);
+        return true;
+    }
+
+    IrisFrameGenerationUnref(generation);
+    IrisSourceSnapshotUnref(snapshot);
+    return true;
+}
+
+/*
+ * Snapshot processing and GL production are synchronous; the processor owns
+ * no asynchronous jobs or extra generation references after its callback.
+ * IRIS itself verifies that all published generations have been released.
+ */
+static bool ms_iris_export_buffer(ScreenPtr screen, void *data,
+                                    IrisBufferExportRec *export)
+{
+    GlamorHDRBufferPtr buffer = data;
+    GlamorHDRBufferExportRec hdr_export = {
+        .dma_buf_fd = -1,
+        .producer_fence_fd = -1,
+    };
+
+    if (!screen || !buffer || !export ||
+        !glamor_hdr_buffer_export(screen, buffer, &hdr_export)) {
+        return false;
+    }
+
+    export->width = glamor_hdr_buffer_width(buffer);
+    export->height = glamor_hdr_buffer_height(buffer);
+    export->fourcc = hdr_export.fourcc;
+    export->modifier = hdr_export.modifier;
+    export->plane_count = 1;
+    export->object_count = 1;
+    export->object_fds[0] = hdr_export.dma_buf_fd;
+    export->strides[0] = hdr_export.stride;
+    export->offsets[0] = hdr_export.offset;
+    export->object_index[0] = 0;
+    export->producer_fence_fd = hdr_export.producer_fence_fd;
+    return true;
+}
+
+static bool ms_iris_queue_release_fence(ScreenPtr screen, int fd)
+{
+    return glamor_hdr_buffer_queue_release_fence(screen, fd);
+}
+
+static bool ms_iris_destroy_buffer(ScreenPtr screen, void *data)
+{
+    if (!screen || !data) {
+        return false;
+    }
+
+    /* Exported DMA-BUF FDs retain the allocation independently of this GL object. */
+    glamor_hdr_buffer_destroy(data);
+    return true;
+}
+
+static bool ms_iris_quiesce(ScreenPtr screen)
+{
+    (void) screen;
+    return true;
+}
+#endif /* GLAMOR */
 
 static void AdjustFrame(ScrnInfoPtr pScrn, int x, int y);
 static Bool CloseScreen(ScreenPtr pScreen);
@@ -469,6 +681,13 @@ ms_setup_entity(ScrnInfoPtr scrn, int entity_num)
         modesettingEntPtr ms_ent = XNFcallocarray(1, sizeof(modesettingEntRec));
 
         ms_ent->fd = -1;
+        ms_ent->event_epoch = 1;
+        ms_ent->drm_stream_fd = -1;
+        xorg_list_init(&ms_ent->entity_list);
+        xorg_list_init(&ms_ent->pending_flips);
+        xorg_list_init(&ms_ent->current_scanout);
+        xorg_list_init(&ms_ent->retired_fbs);
+        ms_drm_entity_register(ms_ent);
         pPriv->ptr = ms_ent;
     }
 }
@@ -1137,12 +1356,15 @@ FreeScreen(ScrnInfoPtr pScrn)
             switch (ms_ent->fd_owner) {
             case MS_DRM_FD_CLOSE_HW:
                 ms_close_hw(ms_ent->fd);
+                ms_drm_entity_fd_closed(ms_ent);
                 break;
             case MS_DRM_FD_DRM_CLOSE:
                 drmClose(ms_ent->fd);
+                ms_drm_entity_fd_closed(ms_ent);
                 break;
             case MS_DRM_FD_PASSED:
                 close(ms_ent->fd);
+                ms_drm_entity_fd_detached(ms_ent);
                 break;
             case MS_DRM_FD_BORROWED:
             case MS_DRM_FD_NONE:
@@ -1152,10 +1374,10 @@ FreeScreen(ScrnInfoPtr pScrn)
             ms_ent->fd_owner = MS_DRM_FD_NONE;
         }
     }
+
     pScrn->driverPrivate = NULL;
     free(ms->drmmode.Options);
     free(ms);
-
 }
 
 #ifdef GLAMOR
@@ -1178,6 +1400,7 @@ load_glamor(ScrnInfoPtr pScrn)
     ms->glamor.egl_get_gbm_device = LoaderSymbolFromModule(mod, "glamor_egl_get_gbm_device");
     ms->glamor.egl_init2 = LoaderSymbolFromModule(mod, "glamor_egl_init2");
     ms->glamor.finish = LoaderSymbolFromModule(mod, "glamor_finish");
+    ms->glamor.finish_if_initialized = LoaderSymbolFromModule(mod, "glamor_finish_if_initialized");
     ms->glamor.gbm_bo_from_pixmap = LoaderSymbolFromModule(mod, "glamor_gbm_bo_from_pixmap");
     ms->glamor.init = LoaderSymbolFromModule(mod, "glamor_init");
     ms->glamor.name_from_pixmap = LoaderSymbolFromModule(mod, "glamor_name_from_pixmap");
@@ -1187,6 +1410,7 @@ load_glamor(ScrnInfoPtr pScrn)
     ms->glamor.xv_init = LoaderSymbolFromModule(mod, "glamor_xv_init");
     ms->glamor.egl_get_driver_name = LoaderSymbolFromModule(mod, "glamor_egl_get_driver_name");
     ms->glamor.egl_flush_fence_fd = LoaderSymbolFromModule(mod, "glamor_egl_flush_fence_fd");
+    ms->glamor.egl_wait_fence_fd = LoaderSymbolFromModule(mod, "glamor_egl_wait_fence_fd");
     ms->glamor.egl_syncobj_supported = LoaderSymbolFromModule(mod, "glamor_egl_syncobj_supported");
 
     return TRUE;
@@ -1293,6 +1517,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
                    " reusing fd for second head\n");
         ms->fd = ms_ent->fd;
         ms_ent->fd_ref++;
+        ms_drm_entity_fd_open(ms_ent, ms->fd);
         return TRUE;
     }
 
@@ -1301,6 +1526,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
         ms_ent->fd = ms->fd;
         ms_ent->fd_ref = 1;
         ms_ent->fd_owner = MS_DRM_FD_PASSED;
+        ms_drm_entity_fd_open(ms_ent, ms->fd);
         return TRUE;
     }
 
@@ -1353,6 +1579,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
     ms_ent->fd = ms->fd;
     ms_ent->fd_ref = 1;
     ms_ent->fd_owner = fd_owner;
+    ms_drm_entity_fd_open(ms_ent, ms->fd);
     return TRUE;
 }
 
@@ -1400,6 +1627,7 @@ PreInit(ScrnInfoPtr pScrn, int flags)
     if (!ms_get_drm_master_fd(pScrn))
         return FALSE;
     ms->drmmode.fd = ms->fd;
+    ms_drm_entity_refresh_scanout(ms_ent_priv(pScrn));
 
     if (!check_outputs(ms->fd, &connector_count))
         return FALSE;
@@ -1997,9 +2225,11 @@ msSetSharedPixmapBacking(PixmapPtr ppix, void *fd_handle)
     Bool ret;
     int ihandle = (int) (long) fd_handle;
 
-    if (ihandle == -1)
-        if (!ms->drmmode.reverse_prime_offload_mode)
-           return drmmode_SetSlaveBO(ppix, &ms->drmmode, ihandle, 0, 0);
+    if (ihandle == -1) {
+        if (ms->drmmode.reverse_prime_offload_mode)
+            return TRUE;
+        return drmmode_SetSlaveBO(ppix, &ms->drmmode, ihandle, 0, 0);
+    }
 
     if (ms->drmmode.reverse_prime_offload_mode) {
         ret = ms->glamor.back_pixmap_from_fd(ppix, ihandle,
@@ -2008,12 +2238,12 @@ msSetSharedPixmapBacking(PixmapPtr ppix, void *fd_handle)
                                              ppix->devKind,
                                              ppix->drawable.depth,
                                              ppix->drawable.bitsPerPixel);
-        if (ihandle != -1) {
-            close(ihandle);
-        }
+        close(ihandle);
     } else {
         int size = ppix->devKind * ppix->drawable.height;
         ret = drmmode_SetSlaveBO(ppix, &ms->drmmode, ihandle, ppix->devKind, size);
+        if (!ret)
+            close(ihandle);
     }
 
     return ret;
@@ -2381,6 +2611,26 @@ ScreenInit(ScreenPtr pScreen, int argc, char **argv)
     if (ms->vrr_support && !pScrn->is_gpu)
         pScreen->SetWindowVRRMode = msSetWindowVRRMode;
 
+#ifdef GLAMOR
+    if (ms->drmmode.glamor && ms->glamor.finish_if_initialized) {
+        if (!IrisScreenRegisterQueueDrain(pScreen,
+                                          ms->glamor.finish_if_initialized)) {
+            xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+                       "Failed to register IRIS GLAMOR queue drain support.\n");
+        } else if (!IrisScreenRegisterSnapshotProcessor(
+                       pScreen, ms_iris_process_snapshot, ms_iris_quiesce)) {
+            xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+                       "Failed to register IRIS snapshot processor.\n");
+        } else if (!IrisScreenRegisterBufferHandoff(
+                       pScreen, ms_iris_export_buffer,
+                       ms_iris_queue_release_fence,
+                       ms_iris_destroy_buffer)) {
+            xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+                       "Failed to register IRIS buffer handoff support.\n");
+        }
+    }
+#endif
+
     return TRUE;
 }
 
@@ -2460,6 +2710,10 @@ CloseScreen(ScreenPtr pScreen)
     ScrnInfoPtr pScrn = xf86ScreenToScrn(pScreen);
     modesettingPtr ms = modesettingPTR(pScrn);
     modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
+
+    if (!IrisScreenUnregisterQueueDrain(pScreen)) {
+        FatalError("Failed to quiesce IRIS before screen teardown");
+    }
 
     /* Clear mask of assigned crtc's in this generation */
     ms_ent->assigned_crtcs = 0;

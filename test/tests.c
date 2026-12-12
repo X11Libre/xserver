@@ -9,6 +9,7 @@ main(int argc, char **argv)
 {
     run_test(list_test);
     run_test(list_zeroinit_test);
+    run_test(modesetting_pageflip_state_test);
     run_test(sha1_test);
     run_test(string_test);
 
@@ -23,12 +24,17 @@ main(int argc, char **argv)
     run_test(xkb_test);
     run_test(xtest_test);
     run_test(ddc_tests);
+    run_test(iris_buffer_export_test);
+    run_test(iris_generation_registry_test);
+    run_test(iris_lease_state_test);
+    run_test(pixmap_storage_test);
 #ifdef RES_TESTS
     run_test(hashtabletest_test);
 #endif
 
 #ifdef LDWRAP_TESTS
     run_test(writefd_error_test);
+    run_test(iris_client_state_test);
     run_test(protocol_xchangedevicecontrol_test);
 
     run_test(protocol_xiqueryversion_test);
