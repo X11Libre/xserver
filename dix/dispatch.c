@@ -1029,9 +1029,7 @@ ProcGetAtomName(ClientPtr client)
         .nameLength = len
     };
 
-    if (client->swapped) {
-        swaps(&reply.nameLength);
-    }
+    X_REPLY_FIELD_CARD16(nameLength);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
