@@ -390,6 +390,7 @@ XkbGeomRealloc(void **buffer, int szItems, int nrItems,
 {
     void *items;
     int clearBegin;
+    bool newly_cleared = false;
 
     /* Check validity of arguments. */
     if (!buffer)
@@ -398,9 +399,17 @@ XkbGeomRealloc(void **buffer, int szItems, int nrItems,
     if (!((items && (szItems > 0)) || (!items && !szItems)))
         return FALSE;
     /* Check if there is need to resize. */
-    if (nrItems != szItems)
-        if (!(items = reallocarray(items, nrItems, itemSize)))
+    if (nrItems != szItems) {
+        if (!items && (clearance != XKB_GEOM_CLEAR_NONE)) {
+            items = calloc(nrItems, itemSize);
+            newly_cleared = true;
+        }
+        else {
+            items = reallocarray(items, nrItems, itemSize);
+        }
+        if (!items)
             return FALSE;
+    }
     /* Clear specified items to zero. */
     switch (clearance) {
     case XKB_GEOM_CLEAR_EXCESS:
@@ -414,7 +423,7 @@ XkbGeomRealloc(void **buffer, int szItems, int nrItems,
         clearBegin = nrItems;
         break;
     }
-    if (items && (clearBegin < nrItems))
+    if (!newly_cleared && items && (clearBegin < nrItems))
         memset((char *) items + (clearBegin * itemSize), 0,
                (nrItems - clearBegin) * itemSize);
     *buffer = items;
