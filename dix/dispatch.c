@@ -3339,24 +3339,27 @@ ProcListHosts(ClientPtr client)
     };
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
-
-    if (client->swapped) {
-        char *bufT = pdata;
-        char *endbuf = bufT + len;
+    if (len) {
+        CARD8 *bufT = pdata;
+        CARD8 *endbuf = bufT + len;
 
         while (bufT < endbuf) {
             xHostEntry *host = (xHostEntry *) bufT;
-            int l1 = host->length;
-            swaps(&host->length);
-            bufT += sizeof(xHostEntry) + pad_to_int32(l1);
+            CARD16 hostLength = host->length;
+            if (!x_rpcbuf_write_CARD8(&rpcbuf, host->family) ||
+                !x_rpcbuf_write_CARD8(&rpcbuf, host->pad) ||
+                !x_rpcbuf_write_CARD16(&rpcbuf, hostLength) ||
+                !x_rpcbuf_write_binary_pad(&rpcbuf, bufT + sizeof(xHostEntry),
+                                           hostLength)) {
+                free(pdata);
+                return BadAlloc;
+            }
+            bufT += sizeof(xHostEntry) + pad_to_int32(hostLength);
         }
-
-        swaps(&reply.nHosts);
     }
-
-    x_rpcbuf_write_CARD8s(&rpcbuf, pdata, len);
     free(pdata);
 
+    X_REPLY_FIELD_CARD16(nHosts);
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
 
