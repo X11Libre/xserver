@@ -341,9 +341,7 @@ ProcRRCreateMode(ClientPtr client)
     /* Drop out reference to this mode */
     RRModeDestroy(mode);
 
-    if (client->swapped) {
-        swapl(&reply.mode);
-    }
+    X_REPLY_FIELD_CARD32(mode);
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
