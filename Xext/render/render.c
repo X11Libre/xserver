@@ -1497,11 +1497,14 @@ ProcRenderQueryFilters(ClientPtr client)
     total_bytes = (len << 2);
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
-    aliases = (INT16 *) x_rpcbuf_reserve0(&rpcbuf, total_bytes);
+    size_t n_aliases = (size_t) (nnames + 1) & ~(size_t) 1;
+    aliases = (INT16 *) x_rpcbuf_reserve_CARD16s(&rpcbuf, n_aliases);
     if (!aliases)
         return BadAlloc;
 
-    names = (char *) (aliases + ((nnames + 1) & ~1));
+    names = x_rpcbuf_reserve0(&rpcbuf, total_bytes - n_aliases * sizeof(INT16));
+    if (!names)
+        return BadAlloc;
 
     if (ps) {
 
@@ -1547,12 +1550,6 @@ ProcRenderQueryFilters(ClientPtr client)
         .numAliases = nnames,
         .numFilters = nnames
     };
-
-    if (client->swapped) {
-        for (i = 0; i < nnames; i++) {
-            swaps(&aliases[i]);
-        }
-    }
 
     X_REPLY_FIELD_CARD32(numAliases);
     X_REPLY_FIELD_CARD32(numFilters);
