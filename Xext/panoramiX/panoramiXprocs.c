@@ -2518,12 +2518,10 @@ PanoramiXAllocColor(ClientPtr client)
                 .pixel = pixel,
             };
 
-            if (client->swapped) {
-                swaps(&reply.red);
-                swaps(&reply.green);
-                swaps(&reply.blue);
-                swapl(&reply.pixel);
-            }
+            X_REPLY_FIELD_CARD16(red);
+            X_REPLY_FIELD_CARD16(green);
+            X_REPLY_FIELD_CARD16(blue);
+            X_REPLY_FIELD_CARD32(pixel);
 
             /* iterating backwards, first screen comes last, so we can return here */
             return X_SEND_REPLY_SIMPLE(client, reply);
