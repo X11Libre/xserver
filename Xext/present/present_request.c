@@ -292,9 +292,7 @@ proc_present_query_capabilities (ClientPtr client)
         .capabilities = present_query_capabilities(crtc)
     };
 
-    if (client->swapped) {
-        swapl(&reply.capabilities);
-    }
+    X_REPLY_FIELD_CARD32(capabilities);
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
 
