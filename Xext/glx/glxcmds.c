@@ -2313,9 +2313,7 @@ __glXDisp_QueryExtensionsString(__GLXclientState * cl, GLbyte * pc)
         .n = n
     };
 
-    if (client->swapped) {
-        swapl(&reply.n);
-    }
+    X_REPLY_FIELD_CARD32(n);
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
