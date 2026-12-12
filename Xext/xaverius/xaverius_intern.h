@@ -473,7 +473,7 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role);
  * reference only after all roles finalize. Permanent roles have no loader lease
  * but still run role-retain/release hooks. */
 XaveriusModuleLease *XaveriusModuleLeaseCreate(
-    ModuleDescPtr module,
+    void *module_owner,
     XaveriusRegistryResult *out_result);
 XaveriusRegistryResult XaveriusModuleLeaseRetain(XaveriusModuleLease *lease);
 XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease);

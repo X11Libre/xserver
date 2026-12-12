@@ -176,22 +176,33 @@ reset_hook_counts(void)
     test_quiesce_calls = 0;
     test_lease_acquire_calls = 0;
     test_lease_release_calls = 0;
+    
+    /* Reset test fixture - recreate module/owner for clean state */
+    if (test_fixture_module) {
+        destroy_test_dummy_module(test_fixture_module);
+        test_fixture_module = NULL;
+        test_fixture_owner = NULL;
+    }
 }
 
-/* Create a test lease using the real API with a proper test module fixture */
+/* Create a test lease using the real API with a proper test module fixture.
+ * Always recreates the fixture for clean state. */
 static void
 create_test_lease(void)
 {
-    /* Create a dummy module with owner for the lease */
-    if (!test_fixture_module) {
-        test_fixture_module = calloc(1, sizeof(ModuleDesc));
-        assert(test_fixture_module != NULL);
+    /* Recreate fixture module/owner for clean state */
+    if (test_fixture_module) {
+        destroy_test_dummy_module(test_fixture_module);
+        test_fixture_module = NULL;
+        test_fixture_owner = NULL;
     }
+    test_fixture_module = calloc(1, sizeof(ModuleDesc));
+    assert(test_fixture_module != NULL);
     create_test_dummy_module(test_fixture_module);
     LoaderInitLoadedModules();  /* Ensure module list is initialized */
 
     test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
-    test_lease = XaveriusModuleLeaseCreate(test_fixture_module, &test_lease_create_result);
+    test_lease = XaveriusModuleLeaseCreate(test_fixture_owner, &test_lease_create_result);
     assert(test_lease != NULL);
     assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
     assert(test_lease->refcount == 1);  /* owner only */
@@ -2950,6 +2961,17 @@ xaverius_registry_ordered_exact_once_release(void)
 /* New tests for normative ModuleLease API requirements */
 
 static void
+ensure_test_fixture(void)
+{
+    if (!test_fixture_module) {
+        test_fixture_module = calloc(1, sizeof(ModuleDesc));
+        assert(test_fixture_module != NULL);
+    }
+    create_test_dummy_module(test_fixture_module);
+    LoaderInitLoadedModules();
+}
+
+static void
 xaverius_registry_lease_refcount_overflow(void)
 {
     XaveriusModuleLease *lease = NULL;
@@ -2959,12 +2981,9 @@ xaverius_registry_lease_refcount_overflow(void)
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     /* Create a lease using real API */
+    ensure_test_fixture();
     test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
-    /* Create a test module for this lease */
-    ModuleDescPtr test_mod = calloc(1, sizeof(ModuleDesc));
-    assert(test_mod != NULL);
-    create_test_dummy_module(test_mod);
-    lease = XaveriusModuleLeaseCreate(test_mod, &test_lease_create_result);
+    lease = XaveriusModuleLeaseCreate(test_fixture_owner, &test_lease_create_result);
     assert(lease != NULL);
     assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->refcount == 1);
@@ -3006,12 +3025,9 @@ xaverius_registry_lease_duplicate_release(void)
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
     /* Create a lease using real API */
+    ensure_test_fixture();
     test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
-    /* Create a test module for this lease */
-    ModuleDescPtr test_mod = calloc(1, sizeof(ModuleDesc));
-    assert(test_mod != NULL);
-    create_test_dummy_module(test_mod);
-    lease = XaveriusModuleLeaseCreate(test_mod, &test_lease_create_result);
+    lease = XaveriusModuleLeaseCreate(test_fixture_owner, &test_lease_create_result);
     assert(lease != NULL);
     assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->refcount == 1);

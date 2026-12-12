@@ -610,21 +610,19 @@ XaveriusRegistryResult xaverius_module_role_descriptor_validate(
  * out_result is set to the result code.
  */
 XaveriusModuleLease *XaveriusModuleLeaseCreate(
-    ModuleDescPtr module,
+    void *module_owner,
     XaveriusRegistryResult *out_result)
 {
     struct _XaveriusModuleLease *lease;
-    ModuleOwnerPtr owner;
+    ModuleOwnerPtr owner = (ModuleOwnerPtr)module_owner;
 
     if (out_result == NULL)
         return NULL;
 
-    if (module == NULL || module->owner == NULL) {
+    if (owner == NULL) {
         *out_result = XAVERIUS_REGISTRY_INVALID_ARGUMENT;
         return NULL;
     }
-
-    owner = module->owner;
 
     lease = calloc(1, sizeof(*lease));
     if (lease == NULL) {
@@ -691,7 +689,6 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
     role->release_module_role = desc->release_module_role;
     role->quiesce_module_role = desc->quiesce_module_role;
     role->module_lease = desc->module_lease;
-    role->module_owner = module ? module->owner : NULL;
 
     xorg_list_init(&role->list);
     xorg_list_append(&role->list, &xaverius_module_roles);
@@ -703,6 +700,21 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
      * share one owner lease; the owner releases its original reference
      * only after all roles finalize. */
     if (desc->module_lease != NULL) {
+        /* Validate that the supplied module matches the lease's owner */
+        if (module != NULL && module->owner != NULL) {
+            struct _XaveriusModuleLease *l = (struct _XaveriusModuleLease *)desc->module_lease;
+            if (l->module_owner != module->owner) {
+                xorg_list_del(&role->list);
+                if (xaverius_module_role_count > 0)
+                    xaverius_module_role_count--;
+                free(role->owner_key);
+                free(role);
+                return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
+            }
+        }
+        /* Use lease's module_owner as authoritative owner reference */
+        role->module_owner = ((struct _XaveriusModuleLease *)desc->module_lease)->module_owner;
+
         XaveriusRegistryResult lease_res = XaveriusModuleLeaseRetain(role->module_lease);
         if (lease_res != XAVERIUS_REGISTRY_SUCCESS) {
             /* Lease retain failed (e.g., overflow). Roll back role registration. */
@@ -713,21 +725,22 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
             free(role);
             return lease_res;
         }
-    }
-
-    /* Module loader pin: pin the module so it cannot be unloaded while
-     * this role exists. The pin is released in XaveriusModuleRoleFinalize()
-     * or XaveriusRegistryFinalizeModuleRoleShutdown(). */
-    if (module != NULL) {
-        ModuleUnpinResult pin_res = ModulePin(module);
-        if (pin_res != MODULE_UNPIN_OK) {
-            /* Pin failed (e.g., overflow). Roll back role registration. */
-            xorg_list_del(&role->list);
-            if (xaverius_module_role_count > 0)
-                xaverius_module_role_count--;
-            free(role->owner_key);
-            free(role);
-            return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    } else {
+        /* Legacy path (no lease): pin module directly */
+        if (module != NULL) {
+            ModuleUnpinResult pin_res = ModulePin(module);
+            if (pin_res != MODULE_UNPIN_OK) {
+                /* Pin failed (e.g., overflow). Roll back role registration. */
+                xorg_list_del(&role->list);
+                if (xaverius_module_role_count > 0)
+                    xaverius_module_role_count--;
+                free(role->owner_key);
+                free(role);
+                return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+            }
+            role->module_owner = module->owner;
+        } else {
+            role->module_owner = NULL;
         }
     }
 
@@ -832,12 +845,19 @@ XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
 
     l->refcount--;
 
-    /* Final release: refcount reached 0 - release the owner pin. */
+    /* Final release: refcount reached 0 - release the owner pin.
+     * Only mark released if unpin succeeds; otherwise preserve state for retry. */
     if (l->refcount == 0) {
-        l->released = true;
         if (l->module_owner != NULL) {
-            ModuleOwnerUnpin(l->module_owner);
+            ModuleUnpinResult unpin_res = ModuleOwnerUnpin(l->module_owner);
+            if (unpin_res != MODULE_UNPIN_OK) {
+                /* Unpin failed — restore refcount and state for retry.
+                 * Do not mark released; role finalization will retry. */
+                l->refcount++;
+                return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+            }
         }
+        l->released = true;
     }
 
     return XAVERIUS_REGISTRY_SUCCESS;
