@@ -2754,8 +2754,6 @@ ProcAllocColorPlanes(ClientPtr client)
                                  client, DixAddAccess);
     if (rc == Success) {
         int npixels;
-        long length;
-
         npixels = stuff->colors;
         if (!npixels) {
             client->errorValue = npixels;
@@ -2769,10 +2767,8 @@ ProcAllocColorPlanes(ClientPtr client)
         xAllocColorPlanesReply reply = {
             .nPixels = npixels
         };
-        length = (long) npixels *sizeof(Pixel);
-
         x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
-        Pixel *ppixels = x_rpcbuf_reserve(&rpcbuf, length);
+        Pixel *ppixels = (Pixel *) x_rpcbuf_reserve_CARD32s(&rpcbuf, (size_t) npixels);
         if (!ppixels)
             return BadAlloc;
         if ((rc = AllocColorPlanes(client->index, pcmp, npixels,
@@ -2785,7 +2781,6 @@ ProcAllocColorPlanes(ClientPtr client)
         }
 
         if (client->swapped) {
-            SwapLongs(ppixels, length / 4);
             swaps(&reply.nPixels);
             swapl(&reply.redMask);
             swapl(&reply.greenMask);
