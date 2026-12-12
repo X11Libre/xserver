@@ -4,8 +4,6 @@
 
 set -e
 
-./.github/scripts/freebsd/install-pkg.sh
-
 echo "--> running xserver build ...."
 export MESON_BUILDDIR=_build
 
@@ -20,3 +18,5 @@ meson compile -v -C "$MESON_BUILDDIR" $jobcount $ninja_args
 meson install --no-rebuild  -C "$MESON_BUILDDIR" $MESON_INSTALL_ARGS
 # making trouble w/ git tree copied into the VM
 # meson dist -C "$MESON_BUILDDIR" $MESON_DIST_ARGS
+
+touch .ci-vm-build-success

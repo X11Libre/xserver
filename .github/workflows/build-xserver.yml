@@ -807,61 +807,215 @@ jobs:
             - name: manpage check
               run:  .github/scripts/manpages-check
 
-    xserver-build-freebsd:
+    freebsd-deps-vm-image:
+        # Store the prepared qcow2 as a content-addressed GHCR image. This is
+        # independent of Actions cache retention and shared by all branches.
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
         runs-on: ubuntu-latest
+        timeout-minutes: 120
+        concurrency:
+            group: freebsd-vm-deps-image-${{ github.ref }}
+            cancel-in-progress: false
+        permissions:
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+            - name: Compute FreeBSD VM image fingerprint
+              id: tag
+              shell: bash
+              run: |
+                  {
+                      printf '%s\n' \
+                          'os=freebsd' \
+                          'release=14.3' \
+                          'vmactions=811efaaac0668df8bfb8308c3ec997b5ab50037b' \
+                          'builder=2.2.9' \
+                          'image-format=4'
+                      sha256sum .github/scripts/freebsd/install-pkg.sh .github/scripts/freebsd/prepare-vm-image.sh .github/docker/vm-image/Dockerfile
+                  } | sha256sum | awk '{print "tag=" $1}' >> "$GITHUB_OUTPUT"
+
+            - name: Check whether the prepared VM image already exists
+              id: image
+              shell: bash
+              run: |
+                  img="ghcr.io/x11libre/xserver-freebsd-vm-image"
+                  if docker manifest inspect "$img:${{ steps.tag.outputs.tag }}" >/dev/null 2>&1 &&
+                     docker pull "$img:${{ steps.tag.outputs.tag }}" >/dev/null 2>&1; then
+                      echo "hit=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "hit=false" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - name: Prepare FreeBSD VM image
+              if: steps.image.outputs.hit != 'true'
+              uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b
+              with:
+                  release: "14.3"
+                  data-dir: ${{ runner.temp }}/vmactions-data
+                  # cache-after-prepare makes the first boot writable so the
+                  # dependency installation is persisted into the qcow2 before
+                  # it is exported. Key it by the same dependency fingerprint.
+                  disable-cache: false
+                  cache-after-prepare: true
+                  cache-after-prepare-key-suffix: ${{ steps.tag.outputs.tag }}
+                  prepare: ./.github/scripts/freebsd/prepare-vm-image.sh
+                  run: true
+
+            - name: Publish prepared VM image to GHCR
+              if: steps.image.outputs.hit != 'true'
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  src="$RUNNER_TEMP/vmactions-data/freebsd/v2.2.9/freebsd-14.3.qcow2"
+                  test -s "$src"
+                  context="$RUNNER_TEMP/vm-image-context"
+                  mkdir -p "$context"
+                  cp "$src" "$context/vm-image.qcow2"
+                  img="ghcr.io/x11libre/xserver-freebsd-vm-image"
+                  tag="${{ steps.tag.outputs.tag }}"
+                  docker build --pull --no-cache \
+                      -f .github/docker/vm-image/Dockerfile \
+                      -t "$img:$tag" "$context"
+                  docker push "$img:$tag"
+
+            - name: Verify the prepared VM image can be pulled
+              run: docker pull "ghcr.io/x11libre/xserver-freebsd-vm-image:${{ steps.tag.outputs.tag }}"
+
+    xserver-build-freebsd:
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
+        runs-on: ubuntu-latest
+        needs: freebsd-deps-vm-image
+        permissions:
+            contents: read
+            packages: read
         timeout-minutes: 90
         env:
-            MYTOKEN : ${{ secrets.MYTOKEN }}
+            MYTOKEN: ${{ secrets.MYTOKEN }}
             MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=false
         steps:
             - uses: actions/checkout@v6
             - uses: ./.github/actions/ubuntu-pkg-cache
 
-            # VM boot / image provisioning flakes transiently; retry the whole
-            # VM step up to 3x, tearing down the leftover domain between tries
-            # (see .github/actions/libvirt-cleanup). Only the last attempt is
-            # allowed to fail the job; a success short-circuits the rest.
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+            - name: Restore prepared FreeBSD VM image
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  img="ghcr.io/x11libre/xserver-freebsd-vm-image"
+                  tag="${{ needs.freebsd-deps-vm-image.outputs.tag }}"
+                  docker pull "$img:$tag"
+                  data_dir="$RUNNER_TEMP/vmactions-data"
+                  mkdir -p "$data_dir/freebsd/v2.2.9"
+                  cid=$(docker create "$img:$tag" /bin/true)
+                  trap 'docker rm -f "$cid" >/dev/null 2>&1 || true' EXIT
+                  docker cp "$cid:/vm-image.qcow2" "$data_dir/freebsd/v2.2.9/freebsd-14.3.qcow2"
+                  test -s "$data_dir/freebsd/v2.2.9/freebsd-14.3.qcow2"
+
+            # vmactions can lose a guest command's exit status when the guest
+            # shell is killed. The build script writes a success sentinel only
+            # after meson install; verify it on the host before accepting green.
+            - name: clear FreeBSD build marker before attempt 1
+              run: rm -f .ci-vm-build-success
             - name: run in freebsd VM (attempt 1)
               id: freebsd-1
               continue-on-error: true
-              uses: vmactions/freebsd-vm@v1
+              uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b
               with:
                   envs: 'MYTOKEN MESON_ARGS'
-                  usesh: true
                   release: "14.3"
-                  run:     ./.github/scripts/freebsd/run-xserver-build.sh
+                  data-dir: ${{ runner.temp }}/vmactions-data
+                  disable-cache: true
+                  run: ./.github/scripts/freebsd/run-xserver-build.sh
+
+            - name: verify FreeBSD build result (attempt 1)
+              id: freebsd-1-verify
+              if: always() && steps.freebsd-1.outcome == 'success'
+              continue-on-error: true
+              run: test -s .ci-vm-build-success
 
             - name: cleanup stale VM before retry
-              if: steps.freebsd-1.outcome == 'failure'
+              if: always() && (steps.freebsd-1.outcome == 'failure' || steps.freebsd-1-verify.outcome == 'failure')
               uses: ./.github/actions/libvirt-cleanup
+              continue-on-error: true
               with:
                   guest: freebsd
+
+            - name: clear FreeBSD build marker before retry
+              if: always() && (steps.freebsd-1.outcome == 'failure' || steps.freebsd-1-verify.outcome == 'failure')
+              run: rm -f .ci-vm-build-success
 
             - name: run in freebsd VM (attempt 2)
               id: freebsd-2
-              if: steps.freebsd-1.outcome == 'failure'
+              if: always() && (steps.freebsd-1.outcome == 'failure' || steps.freebsd-1-verify.outcome == 'failure')
               continue-on-error: true
-              uses: vmactions/freebsd-vm@v1
+              uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b
               with:
                   envs: 'MYTOKEN MESON_ARGS'
-                  usesh: true
                   release: "14.3"
-                  run:     ./.github/scripts/freebsd/run-xserver-build.sh
+                  data-dir: ${{ runner.temp }}/vmactions-data
+                  disable-cache: true
+                  run: ./.github/scripts/freebsd/run-xserver-build.sh
+
+            - name: verify FreeBSD build result (attempt 2)
+              id: freebsd-2-verify
+              if: always() && steps.freebsd-2.outcome == 'success'
+              continue-on-error: true
+              run: test -s .ci-vm-build-success
 
             - name: cleanup stale VM before final retry
-              if: steps.freebsd-1.outcome == 'failure' && steps.freebsd-2.outcome == 'failure'
+              if: always() && (steps.freebsd-1.outcome == 'failure' || steps.freebsd-1-verify.outcome == 'failure') && (steps.freebsd-2.outcome == 'failure' || steps.freebsd-2-verify.outcome == 'failure')
               uses: ./.github/actions/libvirt-cleanup
+              continue-on-error: true
               with:
                   guest: freebsd
 
+            - name: clear FreeBSD build marker before final retry
+              if: always() && (steps.freebsd-1.outcome == 'failure' || steps.freebsd-1-verify.outcome == 'failure') && (steps.freebsd-2.outcome == 'failure' || steps.freebsd-2-verify.outcome == 'failure')
+              run: rm -f .ci-vm-build-success
+
             - name: run in freebsd VM (attempt 3)
-              if: steps.freebsd-1.outcome == 'failure' && steps.freebsd-2.outcome == 'failure'
-              uses: vmactions/freebsd-vm@v1
+              id: freebsd-3
+              if: always() && (steps.freebsd-1.outcome == 'failure' || steps.freebsd-1-verify.outcome == 'failure') && (steps.freebsd-2.outcome == 'failure' || steps.freebsd-2-verify.outcome == 'failure')
+              uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b
               with:
                   envs: 'MYTOKEN MESON_ARGS'
-                  usesh: true
                   release: "14.3"
-                  run:     ./.github/scripts/freebsd/run-xserver-build.sh
+                  data-dir: ${{ runner.temp }}/vmactions-data
+                  disable-cache: true
+                  run: ./.github/scripts/freebsd/run-xserver-build.sh
+
+            - name: verify FreeBSD build result (attempt 3)
+              if: always() && steps.freebsd-3.outcome == 'success'
+              run: test -s .ci-vm-build-success
 
     xserver-build-dragonflybsd:
         runs-on: ubuntu-latest
