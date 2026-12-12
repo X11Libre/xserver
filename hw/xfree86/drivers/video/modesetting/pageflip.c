@@ -186,10 +186,15 @@ do_queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc, uint32_t flags,
     drmmode_tearfree_ptr trf = &drmmode_crtc->tearfree;
 
     while (drmmode_crtc_flip(crtc, fb_id, x, y, flags, (void *)(long)seq)) {
-        /* We may have failed because the event queue was full.  Flush it
-         * and retry.  If there was nothing to flush, then we failed for
-         * some other reason and should just return an error.
+        /* Only a full DRM event queue (ENOMEM) or a pending flip (EBUSY) can
+         * be cleared by handling events.  Any other error is final.
          */
+        if (errno != EBUSY && errno != ENOMEM) {
+            ms_drm_abort_seq(crtc->scrn, seq);
+            return TRUE;
+        }
+
+        /* Flush the event queue and retry. */
         if (ms_flush_drm_events(screen) <= 0) {
             /* The failure could be caused by a pending TearFree flip, in which
              * case we should wait until there's a new event and try again.
