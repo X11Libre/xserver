@@ -2131,19 +2131,20 @@ RecordConvertMinorOpInfoToRanges(RecordMinorOpPtr pMinOpInfo,
     return Success;
 }                               /* RecordConvertMinorOpInfoToRanges */
 
+
 /* RecordSwapRanges
  *
  * Arguments:
- *	pRanges is an array of xRecordRanges.
- *	nRanges is the number of elements in pRanges.
+ *     pRanges is an array of xRecordRanges.
+ *     nRanges is the number of elements in pRanges.
  *
  * Returns: nothing.
  *
  * Side Effects:
- *	The 16 bit fields of each xRecordRange are byte swapped.
+ *     The 16 bit fields of each xRecordRange are byte swapped.
  */
 static void
-RecordSwapRanges(xRecordRange * pRanges, int nRanges)
+RecordSwapRanges(xRecordRange *pRanges, int nRanges)
 {
     int i;
 
@@ -2154,6 +2155,7 @@ RecordSwapRanges(xRecordRange * pRanges, int nRanges)
         swaps(&pRanges->extRepliesMinorLast);
     }
 }                               /* RecordSwapRanges */
+
 
 static int
 ProcRecordGetContext(ClientPtr client)
@@ -2171,7 +2173,7 @@ ProcRecordGetContext(ClientPtr client)
     GetContextRangeInfoPtr pri;
     int i;
     int err;
-    CARD32 nClients, length;
+    CARD32 nClients;
 
     VERIFY_CONTEXT(pContext, stuff->context, client);
 
@@ -2253,53 +2255,58 @@ ProcRecordGetContext(ClientPtr client)
     /* calculate number of clients and reply length */
 
     nClients = 0;
-    length = 0;
+    for (pRCAP = pContext->pListOfRCAP, pri = pRangeInfo;
+         pRCAP; pRCAP = pRCAP->pNextRCAP, pri++)
+        nClients += pRCAP->numClients;
+
+    x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
+
     for (pRCAP = pContext->pListOfRCAP, pri = pRangeInfo;
          pRCAP; pRCAP = pRCAP->pNextRCAP, pri++) {
-        nClients += pRCAP->numClients;
-        length += pRCAP->numClients *
-            (bytes_to_int32(sizeof(xRecordClientInfo)) +
-             pri->nRanges * bytes_to_int32(sizeof(xRecordRange)));
+        for (i = 0; i < pRCAP->numClients; i++) {
+            x_rpcbuf_write_CARD32(&rpcbuf, pRCAP->pClientIDs[i]);
+            x_rpcbuf_write_CARD32(&rpcbuf, pri->nRanges);
+
+            for (int j = 0; j < pri->nRanges; j++) {
+                xRecordRange *range = &pri->pRanges[j];
+
+                x_rpcbuf_write_CARD8(&rpcbuf, range->coreRequestsFirst);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->coreRequestsLast);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->coreRepliesFirst);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->coreRepliesLast);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->extRequestsMajorFirst);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->extRequestsMajorLast);
+                x_rpcbuf_write_CARD16(&rpcbuf, range->extRequestsMinorFirst);
+                x_rpcbuf_write_CARD16(&rpcbuf, range->extRequestsMinorLast);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->extRepliesMajorFirst);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->extRepliesMajorLast);
+                x_rpcbuf_write_CARD16(&rpcbuf, range->extRepliesMinorFirst);
+                x_rpcbuf_write_CARD16(&rpcbuf, range->extRepliesMinorLast);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->deliveredEventsFirst);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->deliveredEventsLast);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->deviceEventsFirst);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->deviceEventsLast);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->errorsFirst);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->errorsLast);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->clientStarted);
+                x_rpcbuf_write_CARD8(&rpcbuf, range->clientDied);
+            }
+        }
     }
 
-    /* write the reply header */
+    if (rpcbuf.error) {
+        err = BadAlloc;
+        goto bailout;
+    }
 
     xRecordGetContextReply reply = {
-        .type = X_Reply,
         .enabled = pContext->pRecordingClient != NULL,
-        .sequenceNumber = client->sequence,
-        .length = length,
         .elementHeader = pContext->elemHeaders,
         .nClients = nClients
     };
-    if (client->swapped) {
-        swaps(&reply.sequenceNumber);
-        swapl(&reply.length);
-        swapl(&reply.nClients);
-    }
-    dixWriteToClient(client, sizeof(xRecordGetContextReply), &reply);
+    X_REPLY_FIELD_CARD32(nClients);
 
-    /* write all the CLIENT_INFOs */
-
-    for (pRCAP = pContext->pListOfRCAP, pri = pRangeInfo;
-         pRCAP; pRCAP = pRCAP->pNextRCAP, pri++) {
-        xRecordClientInfo rci;
-
-        rci.nRanges = pri->nRanges;
-        if (client->swapped) {
-            swapl(&rci.nRanges);
-            RecordSwapRanges(pri->pRanges, pri->nRanges);
-        }
-        for (i = 0; i < pRCAP->numClients; i++) {
-            rci.clientResource = pRCAP->pClientIDs[i];
-            if (client->swapped)
-                swapl(&rci.clientResource);
-            dixWriteToClient(client, sizeof(xRecordClientInfo), &rci);
-            dixWriteToClient(client, sizeof(xRecordRange) * pri->nRanges,
-                          pri->pRanges);
-        }
-    }
-    err = Success;
+    err = X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 
  bailout:
     for (i = 0; i < nRCAPs; i++) {
