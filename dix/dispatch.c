@@ -2656,15 +2656,13 @@ ProcAllocNamedColor(ClientPtr client)
                          client->index)))
         return rc;
 
-    if (client->swapped) {
-        swapl(&reply.pixel);
-        swaps(&reply.exactRed);
-        swaps(&reply.exactGreen);
-        swaps(&reply.exactBlue);
-        swaps(&reply.screenRed);
-        swaps(&reply.screenGreen);
-        swaps(&reply.screenBlue);
-    }
+    X_REPLY_FIELD_CARD32(pixel);
+    X_REPLY_FIELD_CARD16(exactRed);
+    X_REPLY_FIELD_CARD16(exactGreen);
+    X_REPLY_FIELD_CARD16(exactBlue);
+    X_REPLY_FIELD_CARD16(screenRed);
+    X_REPLY_FIELD_CARD16(screenGreen);
+    X_REPLY_FIELD_CARD16(screenBlue);
 
     /* if PanoramiX is active, and this isn't the master screen, keep radio silence */
 #ifdef XINERAMA
