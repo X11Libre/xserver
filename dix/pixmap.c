@@ -138,15 +138,23 @@ PixmapPtr PixmapShareToSecondary(PixmapPtr pixmap, ScreenPtr secondary)
     ScreenPtr primary = pixmap->drawable.pScreen;
     int depth = pixmap->drawable.depth;
 
-    ret = primary->SharePixmapBacking(pixmap, secondary, &handle);
-    if (ret == FALSE)
+    spix = secondary->CreatePixmap(secondary, 0, 0, depth,
+                                   CREATE_PIXMAP_USAGE_SHARED);
+    if (!spix)
         return NULL;
 
-    spix = secondary->CreatePixmap(secondary, 0, 0, depth,
-                               CREATE_PIXMAP_USAGE_SHARED);
-    secondary->ModifyPixmapHeader(spix, pixmap->drawable.width,
-                                  pixmap->drawable.height, depth, 0,
-                                  pixmap->devKind, NULL);
+    if (!secondary->ModifyPixmapHeader(spix, pixmap->drawable.width,
+                                       pixmap->drawable.height, depth, 0,
+                                       pixmap->devKind, NULL)) {
+        dixDestroyPixmap(spix, 0);
+        return NULL;
+    }
+
+    ret = primary->SharePixmapBacking(pixmap, secondary, &handle);
+    if (ret == FALSE) {
+        dixDestroyPixmap(spix, 0);
+        return NULL;
+    }
 
     /* have the secondary pixmap take a reference on the primary pixmap
        later we destroy them both at the same time */
@@ -156,6 +164,7 @@ PixmapPtr PixmapShareToSecondary(PixmapPtr pixmap, ScreenPtr secondary)
 
     ret = secondary->SetSharedPixmapBacking(spix, handle);
     if (ret == FALSE) {
+        dixDestroyPixmap(pixmap, 0);
         dixDestroyPixmap(spix, 0);
         return NULL;
     }
