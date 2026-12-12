@@ -1997,9 +1997,11 @@ msSetSharedPixmapBacking(PixmapPtr ppix, void *fd_handle)
     Bool ret;
     int ihandle = (int) (long) fd_handle;
 
-    if (ihandle == -1)
-        if (!ms->drmmode.reverse_prime_offload_mode)
-           return drmmode_SetSlaveBO(ppix, &ms->drmmode, ihandle, 0, 0);
+    if (ihandle == -1) {
+        if (ms->drmmode.reverse_prime_offload_mode)
+            return TRUE;
+        return drmmode_SetSlaveBO(ppix, &ms->drmmode, ihandle, 0, 0);
+    }
 
     if (ms->drmmode.reverse_prime_offload_mode) {
         ret = ms->glamor.back_pixmap_from_fd(ppix, ihandle,
@@ -2008,12 +2010,12 @@ msSetSharedPixmapBacking(PixmapPtr ppix, void *fd_handle)
                                              ppix->devKind,
                                              ppix->drawable.depth,
                                              ppix->drawable.bitsPerPixel);
-        if (ihandle != -1) {
-            close(ihandle);
-        }
+        close(ihandle);
     } else {
         int size = ppix->devKind * ppix->drawable.height;
         ret = drmmode_SetSlaveBO(ppix, &ms->drmmode, ihandle, ppix->devKind, size);
+        if (!ret)
+            close(ihandle);
     }
 
     return ret;
