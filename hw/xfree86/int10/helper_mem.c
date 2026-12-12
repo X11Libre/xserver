@@ -166,6 +166,9 @@ xf86HandleInt10Options(ScrnInfoPtr pScrn, int entityIndex)
     EntityInfoPtr pEnt = xf86GetEntityInfo(entityIndex);
     OptionInfoPtr options = NULL;
 
+    if (!pEnt)
+        return NULL;
+
     if (pEnt->device) {
         void *configOptions = NULL;
 
@@ -240,6 +243,9 @@ xf86int10GetBiosLocationType(const xf86Int10InfoPtr pInt)
     BusType location_type;
 
     EntityInfoPtr pEnt = xf86GetEntityInfo(pInt->entityIndex);
+
+    if (!pEnt)
+        return BUS_NONE;
 
     location_type = pEnt->location.type;
     free(pEnt);

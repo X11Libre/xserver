@@ -542,7 +542,9 @@ xf86GetEntityInfo(int entityIndex)
     if (entityIndex >= xf86NumEntities)
         return NULL;
 
-    pEnt = XNFcallocarray(1, sizeof(EntityInfoRec));
+    pEnt = calloc(1, sizeof(EntityInfoRec));
+    if (!pEnt)
+        return NULL;
     pEnt->index = entityIndex;
     pEnt->location = xf86Entities[entityIndex]->bus;
     pEnt->active = xf86Entities[entityIndex]->active;
