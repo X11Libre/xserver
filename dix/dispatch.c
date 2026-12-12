@@ -2920,7 +2920,7 @@ ProcQueryColors(ClientPtr client)
             bytes_to_int32((client->req_len << 2) - sizeof(xQueryColorsReq));
 
         x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
-        xrgb *prgbs = x_rpcbuf_reserve0(&rpcbuf, count * sizeof(xrgb));
+        xrgb *prgbs = (xrgb *) x_rpcbuf_reserve_CARD16s(&rpcbuf, (size_t) count * 4);
         if (!prgbs && count)
             return BadAlloc;
         if ((rc =
@@ -2933,10 +2933,8 @@ ProcQueryColors(ClientPtr client)
             .nColors = count
         };
 
-        if (client->swapped) {
+        if (client->swapped)
             swaps(&reply.nColors);
-            SwapShorts((short*)prgbs, count * 4); // xrgb = 4 shorts
-        }
 
         return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
     }
