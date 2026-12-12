@@ -440,9 +440,7 @@ ProcRRListOutputProperties(ClientPtr client)
         .nAtoms = numProps
     };
 
-    if (client->swapped) {
-        swaps(&reply.nAtoms);
-    }
+    X_REPLY_FIELD_CARD16(nAtoms);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
