@@ -602,10 +602,8 @@ ProcRRGetProviderProperty(ClientPtr client)
         reply.bytesAfter = prop_value->size;
         reply.format = prop_value->format;
         reply.propertyType = prop_value->type;
-        if (client->swapped) {
-            swapl(&reply.propertyType);
-            swapl(&reply.bytesAfter);
-        }
+        X_REPLY_FIELD_CARD32(propertyType);
+        X_REPLY_FIELD_CARD32(bytesAfter);
 
         goto sendout;
     }
@@ -644,11 +642,9 @@ ProcRRGetProviderProperty(ClientPtr client)
         RRDeliverPropertyEvent(provider->pScreen, (xEvent *) &event);
     }
 
-    if (client->swapped) {
-        swapl(&reply.propertyType);
-        swapl(&reply.bytesAfter);
-        swapl(&reply.nItems);
-    }
+    X_REPLY_FIELD_CARD32(propertyType);
+    X_REPLY_FIELD_CARD32(bytesAfter);
+    X_REPLY_FIELD_CARD32(nItems);
 
     if (len) {
         const char *dataptr = ((char*)prop_value->data) + ind;
