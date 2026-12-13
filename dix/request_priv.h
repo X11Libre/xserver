@@ -40,28 +40,16 @@ static inline ssize_t WriteRpcbufToClient(ClientPtr pClient,
 #define X_REPLY_HEADER_UNITS(hdrtype) \
     (bytes_to_int32((sizeof(hdrtype) - sizeof(xGenericReply))))
 
-static inline int __write_reply_hdr_and_rpcbuf(
-    ClientPtr pClient, void *hdrData, size_t hdrLen, x_rpcbuf_t *rpcbuf)
-{
-    if (rpcbuf->error)
-        return BadAlloc;
-
-    xGenericReply *reply = hdrData;
-    reply->type = X_Reply;
-    reply->length = (bytes_to_int32(hdrLen - sizeof(xGenericReply)))
-                  + x_rpcbuf_wsize_units(rpcbuf);
-    reply->sequenceNumber = (CARD16)pClient->sequence; /* shouldn't go above 64k */
-
-    if (pClient->swapped) {
-         swaps(&reply->sequenceNumber);
-         swapl(&reply->length);
-    }
-
-    dixWriteToClient(pClient, (int)hdrLen, hdrData);
-    WriteRpcbufToClient(pClient, rpcbuf);
-
-    return Success;
-}
+/**
+ * @brief write a reply header followed by an rpcbuf payload
+ * @param pClient client receiving the reply
+ * @param hdrData reply header data
+ * @param hdrLen size of the reply header
+ * @param rpcbuf payload buffer, cleared after writing
+ * @return X11 result code
+ */
+_X_EXPORT int __write_reply_hdr_and_rpcbuf(
+    ClientPtr pClient, void *hdrData, size_t hdrLen, x_rpcbuf_t *rpcbuf);
 
 static inline int __write_reply_hdr_simple(
     ClientPtr pClient, void *hdrData, size_t hdrLen)

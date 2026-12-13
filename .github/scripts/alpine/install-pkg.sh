@@ -19,7 +19,10 @@ apk add --no-cache \
 	eudev-dev \
 	expat-dev \
 	font-util-dev \
+	gcompat \
 	git \
+	libstdc++ \
+	nodejs \
 	libbsd-dev \
 	libdrm-dev \
 	libepoxy-dev \

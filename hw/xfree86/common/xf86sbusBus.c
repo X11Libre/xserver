@@ -355,6 +355,9 @@ xf86ClaimSbusSlot(sbusDevicePtr psdp, DriverPtr drvp, GDevPtr dev, Bool active)
 
     if (xf86CheckSbusSlot(psdp->fbNum)) {
         num = xf86AllocateEntity();
+        if (num == -1)
+            return -1;
+
         p = xf86Entities[num];
         p->driver = drvp;
         p->chipset = -1;
@@ -374,7 +377,7 @@ xf86MatchSbusInstances(const char *driverName, int sbusDevId,
                        GDevPtr * devList, int numDevs, DriverPtr drvp,
                        int **foundEntities)
 {
-    int i, j;
+    int i, j, entity;
     sbusDevicePtr psdp, *psdpp;
     int numClaimedInstances = 0;
     int allocatedInstances = 0;
@@ -521,12 +524,14 @@ xf86MatchSbusInstances(const char *driverName, int sbusDevId,
         DebugF("%s: card at fb%d %08x is claimed by a Device section\n",
                driverName, psdp->fbNum, psdp->node.node);
 
+        entity = xf86ClaimSbusSlot(psdp, drvp, instances[i].dev,
+                                   instances[i].dev->active ? TRUE : FALSE);
+        if (entity == -1)
+            continue;
+
         /* Allocate an entry in the lists to be returned */
-        numFound++;
-        retEntities = XNFreallocarray(retEntities, numFound, sizeof(int));
-        retEntities[numFound - 1]
-            = xf86ClaimSbusSlot(psdp, drvp, instances[i].dev,
-                                instances[i].dev->active ? TRUE : FALSE);
+        retEntities = XNFreallocarray(retEntities, numFound + 1, sizeof(int));
+        retEntities[numFound++] = entity;
     }
     free(instances);
     if (numFound > 0) {

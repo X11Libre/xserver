@@ -32,13 +32,14 @@
 static int
 proc_present_query_version(ClientPtr client)
 {
-    REQUEST(xPresentQueryVersionReq);
+    X_REQUEST_HEAD_STRUCT(xPresentQueryVersionReq);
+    X_REQUEST_FIELD_CARD32(majorVersion);
+    X_REQUEST_FIELD_CARD32(minorVersion);
     xPresentQueryVersionReply reply = {
         .majorVersion = SERVER_PRESENT_MAJOR_VERSION,
         .minorVersion = SERVER_PRESENT_MINOR_VERSION
     };
 
-    REQUEST_SIZE_MATCH(xPresentQueryVersionReq);
     /* From presentproto:
      *
      * The client sends the highest supported version to the server
@@ -181,8 +182,23 @@ proc_present_pixmap_common(ClientPtr client,
 static int
 proc_present_pixmap(ClientPtr client)
 {
-    REQUEST(xPresentPixmapReq);
-    REQUEST_AT_LEAST_SIZE(xPresentPixmapReq);
+    X_REQUEST_HEAD_AT_LEAST(xPresentPixmapReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD32(pixmap);
+    X_REQUEST_FIELD_CARD32(serial);
+    X_REQUEST_FIELD_CARD32(valid);
+    X_REQUEST_FIELD_CARD32(update);
+    X_REQUEST_FIELD_CARD16(x_off);
+    X_REQUEST_FIELD_CARD16(y_off);
+    X_REQUEST_FIELD_CARD32(target_crtc);
+    X_REQUEST_FIELD_CARD32(wait_fence);
+    X_REQUEST_FIELD_CARD32(options);
+    X_REQUEST_FIELD_CARD64(target_msc);
+    X_REQUEST_FIELD_CARD64(divisor);
+    X_REQUEST_FIELD_CARD64(remainder);
+    X_REQUEST_FIELD_CARD32(idle_fence);
+    X_REQUEST_REST_CARD32();
+
     return proc_present_pixmap_common(client, stuff->window, stuff->pixmap, stuff->serial,
                                       stuff->valid, stuff->update, stuff->x_off, stuff->y_off,
                                       stuff->target_crtc,
@@ -199,11 +215,14 @@ proc_present_pixmap(ClientPtr client)
 static int
 proc_present_notify_msc(ClientPtr client)
 {
-    REQUEST(xPresentNotifyMSCReq);
+    X_REQUEST_HEAD_STRUCT(xPresentNotifyMSCReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD32(serial);
+    X_REQUEST_FIELD_CARD64(target_msc);
+    X_REQUEST_FIELD_CARD64(divisor);
+    X_REQUEST_FIELD_CARD64(remainder);
     WindowPtr   window;
     int         rc;
-
-    REQUEST_SIZE_MATCH(xPresentNotifyMSCReq);
     rc = dixLookupWindow(&window, stuff->window, client, DixReadAccess);
     if (rc != Success)
         return rc;
@@ -230,11 +249,12 @@ proc_present_notify_msc(ClientPtr client)
 static int
 proc_present_select_input (ClientPtr client)
 {
-    REQUEST(xPresentSelectInputReq);
+    X_REQUEST_HEAD_STRUCT(xPresentSelectInputReq);
+    X_REQUEST_FIELD_CARD32(eid);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD32(eventMask);
     WindowPtr window;
     int rc;
-
-    REQUEST_SIZE_MATCH(xPresentSelectInputReq);
 
     rc = dixLookupWindow(&window, stuff->window, client, DixGetAttrAccess);
     if (rc != Success)
@@ -250,12 +270,12 @@ proc_present_select_input (ClientPtr client)
 static int
 proc_present_query_capabilities (ClientPtr client)
 {
-    REQUEST(xPresentQueryCapabilitiesReq);
+    X_REQUEST_HEAD_STRUCT(xPresentQueryCapabilitiesReq);
+    X_REQUEST_FIELD_CARD32(target);
     WindowPtr   window;
     RRCrtcPtr   crtc = NULL;
     int         r;
 
-    REQUEST_SIZE_MATCH(xPresentQueryCapabilitiesReq);
     r = dixLookupWindow(&window, stuff->target, client, DixGetAttrAccess);
     switch (r) {
     case Success:
@@ -282,11 +302,27 @@ proc_present_query_capabilities (ClientPtr client)
 static int
 proc_present_pixmap_synced (ClientPtr client)
 {
-    REQUEST(xPresentPixmapSyncedReq);
+    X_REQUEST_HEAD_AT_LEAST(xPresentPixmapSyncedReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD32(pixmap);
+    X_REQUEST_FIELD_CARD32(serial);
+    X_REQUEST_FIELD_CARD32(valid);
+    X_REQUEST_FIELD_CARD32(update);
+    X_REQUEST_FIELD_CARD16(x_off);
+    X_REQUEST_FIELD_CARD16(y_off);
+    X_REQUEST_FIELD_CARD32(target_crtc);
+    X_REQUEST_FIELD_CARD32(acquire_syncobj);
+    X_REQUEST_FIELD_CARD32(release_syncobj);
+    X_REQUEST_FIELD_CARD64(acquire_point);
+    X_REQUEST_FIELD_CARD64(release_point);
+    X_REQUEST_FIELD_CARD32(options);
+    X_REQUEST_FIELD_CARD64(target_msc);
+    X_REQUEST_FIELD_CARD64(divisor);
+    X_REQUEST_FIELD_CARD64(remainder);
+    X_REQUEST_REST_CARD32();
     struct dri3_syncobj *acquire_syncobj;
     struct dri3_syncobj *release_syncobj;
 
-    REQUEST_AT_LEAST_SIZE(xPresentPixmapSyncedReq);
     VERIFY_DRI3_SYNCOBJ(stuff->acquire_syncobj, acquire_syncobj, DixWriteAccess);
     VERIFY_DRI3_SYNCOBJ(stuff->release_syncobj, release_syncobj, DixWriteAccess);
 
@@ -333,113 +369,6 @@ proc_present_dispatch(ClientPtr client)
     return BadRequest;
 }
 
-static int _X_COLD
-sproc_present_query_version(ClientPtr client)
-{
-    REQUEST(xPresentQueryVersionReq);
-    REQUEST_SIZE_MATCH(xPresentQueryVersionReq);
-
-    swapl(&stuff->majorVersion);
-    swapl(&stuff->minorVersion);
-    return proc_present_query_version(client);
-}
-
-static int _X_COLD
-sproc_present_pixmap(ClientPtr client)
-{
-    REQUEST(xPresentPixmapReq);
-    REQUEST_AT_LEAST_SIZE(xPresentPixmapReq);
-
-    swapl(&stuff->window);
-    swapl(&stuff->pixmap);
-    swapl(&stuff->serial);
-    swapl(&stuff->valid);
-    swapl(&stuff->update);
-    swaps(&stuff->x_off);
-    swaps(&stuff->y_off);
-    swapl(&stuff->target_crtc);
-    swapl(&stuff->wait_fence);
-    swapl(&stuff->options);
-    swapll(&stuff->target_msc);
-    swapll(&stuff->divisor);
-    swapll(&stuff->remainder);
-    swapl(&stuff->idle_fence);
-    SwapRestL(stuff);
-    return proc_present_pixmap(client);
-}
-
-static int _X_COLD
-sproc_present_notify_msc(ClientPtr client)
-{
-    REQUEST(xPresentNotifyMSCReq);
-    REQUEST_SIZE_MATCH(xPresentNotifyMSCReq);
-
-    swapl(&stuff->window);
-    swapll(&stuff->target_msc);
-    swapll(&stuff->divisor);
-    swapll(&stuff->remainder);
-    return proc_present_notify_msc(client);
-}
-
-static int _X_COLD
-sproc_present_select_input (ClientPtr client)
-{
-    REQUEST(xPresentSelectInputReq);
-    REQUEST_SIZE_MATCH(xPresentSelectInputReq);
-
-    swapl(&stuff->eid);
-    swapl(&stuff->window);
-    swapl(&stuff->eventMask);
-    return proc_present_select_input(client);
-}
-
-static int _X_COLD
-sproc_present_query_capabilities (ClientPtr client)
-{
-    REQUEST(xPresentQueryCapabilitiesReq);
-    REQUEST_SIZE_MATCH(xPresentQueryCapabilitiesReq);
-    swapl(&stuff->target);
-    return proc_present_query_capabilities(client);
-}
-
-
-#ifdef DRI3
-static int _X_COLD
-sproc_present_pixmap_synced(ClientPtr client)
-{
-    REQUEST(xPresentPixmapSyncedReq);
-    REQUEST_AT_LEAST_SIZE(xPresentPixmapSyncedReq);
-
-    swapl(&stuff->window);
-
-    swapl(&stuff->pixmap);
-    swapl(&stuff->serial);
-
-    swapl(&stuff->valid);
-    swapl(&stuff->update);
-
-    swaps(&stuff->x_off);
-    swaps(&stuff->y_off);
-    swapl(&stuff->target_crtc);
-
-    swapl(&stuff->acquire_syncobj);
-    swapl(&stuff->release_syncobj);
-    swapll(&stuff->acquire_point);
-    swapll(&stuff->release_point);
-
-    swapl(&stuff->options);
-
-    swapll(&stuff->target_msc);
-    swapll(&stuff->divisor);
-    swapll(&stuff->remainder);
-
-    /* Swap the trailing LISTofPRESENTNOTIFY, like sproc_present_pixmap(). */
-    SwapRestL(stuff);
-
-    return proc_present_pixmap_synced(client);
-}
-#endif /* DRI3 */
-
 int _X_COLD
 sproc_present_dispatch(ClientPtr client)
 {
@@ -447,18 +376,18 @@ sproc_present_dispatch(ClientPtr client)
 
     switch (stuff->data) {
         case X_PresentQueryVersion:
-            return sproc_present_query_version(client);
+            return proc_present_query_version(client);
         case X_PresentPixmap:
-            return sproc_present_pixmap(client);
+            return proc_present_pixmap(client);
         case X_PresentNotifyMSC:
-            return sproc_present_notify_msc(client);
+            return proc_present_notify_msc(client);
         case X_PresentSelectInput:
-            return sproc_present_select_input(client);
+            return proc_present_select_input(client);
         case X_PresentQueryCapabilities:
-            return sproc_present_query_capabilities(client);
+            return proc_present_query_capabilities(client);
 #ifdef DRI3
         case X_PresentPixmapSynced:
-            return sproc_present_pixmap_synced(client);
+            return proc_present_pixmap_synced(client);
 #endif
     }
 

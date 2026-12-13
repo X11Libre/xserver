@@ -34,6 +34,7 @@
 #include "xf86_priv.h"
 #include "xf86Config.h"
 #include "xf86Modes.h"
+#include <stdlib.h>
 #include "xf86Priv.h"
 
 /**
@@ -805,14 +806,25 @@ xf86CVTMode(int HDisplay, int VDisplay, float VRefresh, Bool Reduced,
             Bool Interlaced)
 {
     struct libxcvt_mode_info *libxcvt_mode_info;
-    DisplayModeRec *Mode = XNFcallocarray(1, sizeof(DisplayModeRec));
+    DisplayModeRec *Mode;
     char *tmp = NULL;
 
     libxcvt_mode_info =
         libxcvt_gen_mode_info(HDisplay, VDisplay, VRefresh, Reduced, Interlaced);
-
-    if (asprintf(&tmp, "%dx%d", HDisplay, VDisplay) == -1)
+    if (!libxcvt_mode_info)
         return NULL;
+
+    Mode = calloc(1, sizeof(DisplayModeRec));
+    if (!Mode) {
+        free(libxcvt_mode_info);
+        return NULL;
+    }
+
+    if (asprintf(&tmp, "%dx%d", HDisplay, VDisplay) == -1) {
+        free(libxcvt_mode_info);
+        free(Mode);
+        return NULL;
+    }
     Mode->name = tmp;
 
     Mode->VDisplay   = libxcvt_mode_info->vdisplay;

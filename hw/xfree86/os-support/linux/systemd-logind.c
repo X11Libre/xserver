@@ -210,7 +210,9 @@ systemd_logind_release_fd(int _major, int _minor, int fd)
 
     reply = dbus_connection_send_with_reply_and_block(info->conn, msg,
                                                       DBUS_TIMEOUT_USE_DEFAULT, &error);
-    if (!reply)
+    /* logind drops a removed device itself, which can beat this call */
+    if (!reply &&
+        !dbus_error_has_name(&error, "org.freedesktop.login1.DeviceNotTaken"))
         LogMessage(X_ERROR, "systemd-logind: failed to release device: %s\n",
                    error.message);
 
@@ -248,7 +250,7 @@ systemd_logind_vtenter(void)
         return; /* Already did vtenter */
 
     for (i = 0; i < xf86_num_platform_devices; i++) {
-        if (xf86_platform_devices[i].flags & XF86_PDEV_PAUSED)
+        if (xf86_platform_devices[i]->flags & XF86_PDEV_PAUSED)
             break;
     }
     if (i != xf86_num_platform_devices)
@@ -316,10 +318,10 @@ void systemd_logind_drop_master(void)
     /* Our VT_PROCESS usage guarantees we've already given up the vt */
     info->active = info->vt_active = FALSE;
     for (i = 0; i < xf86_num_platform_devices; i++) {
-        if (xf86_platform_devices[i].flags & XF86_PDEV_SERVER_FD) {
+        if (xf86_platform_devices[i]->flags & XF86_PDEV_SERVER_FD) {
             dbus_int32_t major, minor;
 
-            xf86_platform_devices[i].flags |= XF86_PDEV_PAUSED;
+            xf86_platform_devices[i]->flags |= XF86_PDEV_PAUSED;
             major = xf86_platform_odev_attributes(i)->major;
             minor = xf86_platform_odev_attributes(i)->minor;
             LogMessage(X_INFO, "systemd-logind: drop master for %u:%u\n",
@@ -332,7 +334,7 @@ void systemd_logind_drop_master(void)
 static Bool are_platform_devices_resumed(void) {
     int i;
     for (i = 0; i < xf86_num_platform_devices; i++) {
-        if (xf86_platform_devices[i].flags & XF86_PDEV_PAUSED) {
+        if (xf86_platform_devices[i]->flags & XF86_PDEV_PAUSED) {
             return FALSE;
         }
     }

@@ -1,0 +1,109 @@
+.\" SPDX-License-Identifier: X11 OR MIT OR AGPL-3.0-or-later
+.TH XSIXEL 1 @xorgversion@
+.SH NAME
+Xsixel \- run an interactive X11 display in a SIXEL terminal
+.SH COPYRIGHT AND LICENSE
+Copyright (C) 2026 by the Dyne.org foundation
+.br
+Designed, written and maintained by Denis Roio <jaromil@dyne.org>
+.PP
+You may use Xsixel under your choice of the X11 License, the MIT License,
+or the GNU Affero General Public License, version 3 or later.
+.SH SYNOPSIS
+.B Xsixel
+.RI [ :display ]
+.RI [ options ]
+.SH DESCRIPTION
+Xsixel runs in the foreground of a SIXEL-capable terminal.
+At startup the terminal must advertise SIXEL in its primary device attributes
+within one second or the server exits before drawing.
+It provides one software-rendered 24-bit X screen. X clients connect
+using the usual DISPLAY and Xauthority settings.
+The screen stays active when a client exits. Ctrl-C stops the server
+and restores the terminal.
+.PP
+Xsixel uses the terminal pixel dimensions at startup. When the tty reports
+only rows and columns, Xsixel queries the terminal for its pixel size.
+If the query goes unanswered, it uses the reported cell size when available
+or assumes 8 by 16 pixels per cell.
+Xsixel automatically negotiates SIXEL+ with a compatible terminal.
+A terminal advertising SIXEL in its primary device attributes can use the
+standard SIXEL path at the initial resolution.
+With the fixed palette and known cell dimensions, screen damage triggers a partial repaint. While terminal output is
+blocked, the server merges new damage and continues handling input.
+.PP
+The focused X client receives printable ASCII, arrow keys, Return, Tab,
+Escape and Backspace. Mouse motion, dragging, three buttons and the scroll
+wheel use xterm-style mouse reports. Xsixel tries SGR pixel mode (1016)
+and uses pixel coordinates when the terminal confirms the mode is active.
+Otherwise it uses character-cell coordinates.
+.SH OPTIONS
+.TP
+.B \-sixel-auto
+Use the features advertised by a SIXEL+ terminal, with plain SIXEL as the
+fallback (default).
+.TP
+.B \-sixel, \-no-sixel-plus
+Use plain SIXEL regardless of other feature switches.
+.TP
+.B \-sixel-plus
+Require a SIXEL+ version 1 announcement at startup. Individual switches can
+disable features. To restore one, use the corresponding positive switch.
+Features require client support in either negotiation mode.
+.TP
+.B \-rgb24, \-no-rgb24
+Enable or disable lossless RGB rectangles and the client DPI. In automatic
+mode, the positive switch also offers the legacy RGB24 handshake.
+An explicit \fB-dpi\fP setting takes precedence.
+.TP
+.B \-scroll-copy, \-no-scroll-copy
+Enable or disable vertical copies from acknowledged frames. Requires RGB24
+and frame acknowledgments.
+.TP
+.B \-frame-acks, \-no-frame-acks
+Enable or disable decoded-frame acknowledgments for adaptive pacing.
+.TP
+.B \-localcursor, \-no-localcursor
+Display pointer shapes and hotspots on the client or draw the pointer into
+the server image. Mouse reporting continues in both modes.
+.TP
+.B \-autoresize, \-no-autoresize
+Follow PTY geometry changes with RandR or keep the initial desktop size.
+Live resize sends size notifications so the client can switch its canvas
+and pointer coordinates with the new full frame.
+.TP
+.B \-damage
+Use automatic partial redraws with the fixed palette (default). Xsixel expands changed
+areas to cell boundaries and sends them at the terminal cursor position.
+It sends a full frame at startup, when the cell size is unknown, or when
+a patch could scroll the bottom of the viewport.
+.TP
+.B \-nodamage
+Always repaint the full screen. Use this if the terminal misplaces patches
+or scrolls during a partial redraw.
+.TP
+.BI "\-colors " "fixed|adaptive|high"
+The default, fixed, uses the xterm 256-color palette.
+Adaptive chooses up to 256 colors from each frame.
+High uses 15-bit SIXEL encoding, which can use up to 32768 colors in a frame
+on terminals that preserve previously drawn pixels when palette entries change.
+.SH EXAMPLE
+In the terminal where the display should appear, choose an unused display
+number, create its cookie, and launch Xsixel:
+.PP
+.nf
+xauth add :90 . "$(mcookie)"
+Xsixel :90 -nolisten tcp -auth "${XAUTHORITY:-$HOME/.Xauthority}"
+.fi
+.PP
+In another shell using the same authority file, run
+.B DISPLAY=:90 xev
+to open a window that reports keyboard and pointer events.
+.SH BUILD
+Enable the Meson option \fB-Dxsixel=true\fP.
+The server requires libsixel and ncursesw.
+.SH SEE ALSO
+.BR Xserver (1),
+.BR Xvfb (1),
+.BR xauth (1),
+.BR xev (1)

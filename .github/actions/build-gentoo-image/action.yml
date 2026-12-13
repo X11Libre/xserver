@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+name: Build Gentoo builder image
+description: Build, reuse, publish and smoke-test the Gentoo builder image
+
+inputs:
+    image:
+        description: Full image name, without tag
+        required: true
+    tag:
+        description: Image tag
+        required: true
+    dockerfile:
+        description: Dockerfile path
+        required: false
+        default: .github/docker/gentoo/Dockerfile
+    context:
+        description: Docker build context
+        required: false
+        default: .github/docker/gentoo
+    rebuild:
+        description: Always rebuild, pulling the latest base image and disabling the build cache
+        required: false
+        default: "false"
+    push:
+        description: Push the image and verify it by pulling the exact reference
+        required: false
+        default: "false"
+    verify-command:
+        description: Optional command executed in the built image
+        required: false
+        default: ""
+
+runs:
+    using: composite
+    steps:
+        - name: Build or reuse Gentoo image
+          uses: ./.github/actions/build-container-image
+          with:
+              image: ${{ inputs.image }}
+              tag: ${{ inputs.tag }}
+              dockerfile: ${{ inputs.dockerfile }}
+              context: ${{ inputs.context }}
+              rebuild: ${{ inputs.rebuild }}
+              push: ${{ inputs.push }}
+              verify-command: ${{ inputs.verify-command }}

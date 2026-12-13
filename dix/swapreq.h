@@ -30,43 +30,7 @@ extern void SwapColorItem(xColorItem * /* pItem */ );
 
 extern void SwapConnClientPrefix(xConnClientPrefix * /* pCCP */ );
 
-int SProcAllocColorCells(ClientPtr client);
-int SProcAllocColorPlanes(ClientPtr client);
-int SProcAllocNamedColor(ClientPtr client);
-int SProcChangeGC(ClientPtr client);
-int SProcChangeHosts(ClientPtr client);
-int SProcChangeKeyboardControl(ClientPtr client);
-int SProcChangeKeyboardMapping(ClientPtr client);
-int SProcChangePointerControl(ClientPtr client);
-int SProcChangeWindowAttributes(ClientPtr client);
-int SProcClearToBackground(ClientPtr client);
-int SProcConfigureWindow(ClientPtr client);
-int SProcConvertSelection(ClientPtr client);
-int SProcCopyArea(ClientPtr client);
-int SProcCopyColormapAndFree(ClientPtr client);
-int SProcCopyGC(ClientPtr client);
-int SProcCopyPlane(ClientPtr client);
-int SProcCreateColormap(ClientPtr client);
-int SProcCreateCursor(ClientPtr client);
-int SProcCreateGC(ClientPtr client);
-int SProcCreatePixmap(ClientPtr client);
-int SProcCreateWindow(ClientPtr client);
-int SProcFillPoly(ClientPtr client);
-int SProcFreeColors(ClientPtr client);
-int SProcGetImage(ClientPtr client);
-int SProcGetMotionEvents(ClientPtr client);
-int SProcImageText(ClientPtr client);
-int SProcListFonts(ClientPtr client);
-int SProcListFontsWithInfo(ClientPtr client);
-int SProcOpenFont(ClientPtr client);
-int SProcPutImage(ClientPtr client);
-int SProcQueryBestSize(ClientPtr client);
 int SProcReparentWindow(ClientPtr client);
-int SProcSetClipRectangles(ClientPtr client);
-int SProcSetDashes(ClientPtr client);
-int SProcSetFontPath(ClientPtr client);
-int SProcStoreColors(ClientPtr client);
-int SProcStoreNamedColor(ClientPtr client);
 int SProcTranslateCoords(ClientPtr client);
 
 #endif                          /* SWAPREQ_H */

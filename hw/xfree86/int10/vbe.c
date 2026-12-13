@@ -936,6 +936,8 @@ VBEInterpretPanelID(ScrnInfoPtr pScrn, struct vbePanelID *data)
     }
 
     mode = xf86CVTMode(data->hsize, data->vsize, PANEL_HZ, 1, 0);
+    if (!mode)
+        return;
 
     pScrn->monitor->nHsync = 1;
     pScrn->monitor->hsync[0].lo = 29.37;

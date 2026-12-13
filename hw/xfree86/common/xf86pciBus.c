@@ -53,6 +53,8 @@
 #include "xf86Bus.h"
 
 #include "xf86_OSproc.h"
+#include "../loader/xf86ProcVectorDebug.h"
+
 
 #define PCI_VENDOR_GENERIC		0x00FF
 
@@ -229,6 +231,9 @@ xf86ClaimPciSlot(struct pci_device *d, DriverPtr drvp,
 
     if (xf86CheckPciSlot(d)) {
         num = xf86AllocateEntity();
+        if (num == -1)
+            return -1;
+
         p = xf86Entities[num];
         p->driver = drvp;
         p->chipset = chipset;
@@ -558,12 +563,20 @@ xf86PciProbeDev(DriverPtr drvp)
                 }
 
                 if (entry != -1) {
+#ifdef XF86_PROC_VECTOR_DEBUG
+                    xf86ProcVectorDebugSnapshot proc_vector_snapshot;
+                    xf86ProcVectorDebugBegin(&proc_vector_snapshot);
+#endif
                     if ((*drvp->PciProbe) (drvp, entry, pPci,
                                            devices[j].match_data)) {
                         foundScreen = TRUE;
                     }
                     else
                         xf86UnclaimPciSlot(pPci, devList[i]);
+#ifdef XF86_PROC_VECTOR_DEBUG
+                    xf86ProcVectorDebugEnd(&proc_vector_snapshot, drvp->driverName,
+                                           "PciProbe");
+#endif
                 }
 
                 break;
@@ -1184,7 +1197,6 @@ xf86VideoPtrToDriverList(struct pci_device *dev, XF86MatchedDrivers *md)
 
         driverList[idx++] = "nouveau";
 #endif
-        driverList[idx++] = "modesetting";
         driverList[idx++] = "nvidia";
         driverList[idx++] = "nv";
         break;

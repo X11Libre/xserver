@@ -1111,9 +1111,7 @@ glamor_generate_radial_gradient_picture(ScreenPtr screen,
     return dst_picture;
 
  GRADIENT_FAIL:
-    if (dst_picture) {
-        FreePicture(dst_picture, 0);
-    }
+    FreePicture(dst_picture, 0);
 
     if (stops_count > RADIAL_SMALL_STOPS) {
         free(n_stops);
@@ -1453,9 +1451,7 @@ glamor_generate_linear_gradient_picture(ScreenPtr screen,
     return dst_picture;
 
  GRADIENT_FAIL:
-    if (dst_picture) {
-        FreePicture(dst_picture, 0);
-    }
+    FreePicture(dst_picture, 0);
 
     if (stops_count > LINEAR_SMALL_STOPS) {
         free(n_stops);

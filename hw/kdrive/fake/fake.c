@@ -25,26 +25,14 @@
 #include "fake.h"
 
 Bool
-fakeInitialize(KdCardInfo * card, FakePriv * priv)
-{
-    priv->base = 0;
-    priv->bytes_per_line = 0;
-    return TRUE;
-}
-
-Bool
 fakeCardInit(KdCardInfo * card)
 {
     FakePriv *priv;
 
-    priv = (FakePriv *) malloc(sizeof(FakePriv));
+    priv = calloc(1, sizeof(*priv));
     if (!priv)
         return FALSE;
 
-    if (!fakeInitialize(card, priv)) {
-        free(priv);
-        return FALSE;
-    }
     card->driver = priv;
 
     return TRUE;

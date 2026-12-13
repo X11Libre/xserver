@@ -5,7 +5,7 @@
 # Bakes in everything those jobs install before building the xserver itself:
 #   - the apt build dependencies (.github/scripts/ubuntu/install-pkg.sh)
 #   - the from-source prereqs that are otherwise rebuilt/actions-cached each run
-#     (.github/scripts/ubuntu/install-prereq.sh: rendercheck, libdrm, libxcvt,
+#     (.github/scripts/ubuntu/install-prereq.sh: rendercheck, libxcvt,
 #      xorgproto, xts, piglit, goxproto)
 #
 # So CI jobs based on this image skip apt + the prereq build/restore entirely
@@ -13,10 +13,10 @@
 # rework; later steps build the xserver+SDK on top of it and feed the driver
 # builds from a per-commit image instead of the eviction-prone actions/cache.
 #
-# Built + pushed to GHCR by .github/workflows/ubuntu-deps-image.yml. The prereq
-# versions come from .github/scripts/conf.sh (PKG_*_REF), so a change there (or
-# to the install scripts) rebuilds the image via that workflow's path filter.
-FROM ubuntu:24.04
+# Built + pushed to GHCR by the ubuntu-deps-image job in
+# .github/workflows/build-xserver.yml. The image tag fingerprints this Dockerfile
+# and every script copied below, including their tracked file modes and paths.
+FROM ubuntu:26.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 # Stable, documented locations for the baked prereqs; consuming jobs point
@@ -24,7 +24,14 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV X11_PREFIX=/opt/x11
 ENV X11_BUILD_DIR=/opt/x11-build
 
-COPY .github /src/.github
+# Copy only the scripts used by the image build. The fingerprint covers
+# the Dockerfile and every copied input, so unrelated workflow/action changes
+# do not trigger an unnecessary image rebuild.
+COPY .github/scripts/ubuntu/install-pkg.sh /src/.github/scripts/ubuntu/install-pkg.sh
+COPY .github/scripts/ubuntu/install-prereq.sh /src/.github/scripts/ubuntu/install-prereq.sh
+COPY .github/scripts/conf.sh /src/.github/scripts/conf.sh
+COPY .github/scripts/util.sh /src/.github/scripts/util.sh
+COPY .github/scripts/git-smart-checkout.sh /src/.github/scripts/git-smart-checkout.sh
 WORKDIR /src
 
 # apt build dependencies (same list the ubuntu-install-pkg action uses)
@@ -32,7 +39,7 @@ RUN apt-get update && \
     ./.github/scripts/ubuntu/install-pkg.sh && \
     rm -rf /var/lib/apt/lists/*
 
-# from-source prereqs (rendercheck, libdrm, libxcvt, xorgproto, xts, piglit,
+# from-source prereqs (rendercheck, libxcvt, xorgproto, xts, piglit,
 # goxproto) — installed into $X11_PREFIX, sources/test trees kept in
 # $X11_BUILD_DIR (piglit/goxproto/xts are used directly from there at test time)
 RUN ./.github/scripts/ubuntu/install-prereq.sh

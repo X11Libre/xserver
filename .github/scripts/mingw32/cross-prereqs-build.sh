@@ -56,6 +56,10 @@ try_clone() {
     else
         git clone --depth 1 --branch ${commit:-master} --recurse-submodules -c advice.detachedHead=false ${url} ${name} || return 1
     fi
+
+    # A detached commit checkout above may change the gitlink revisions after
+    # clone. Initialize/update submodules at the selected commit before building.
+    git -C ${name} submodule update --init --recursive || return 1
 }
 
 build() {
@@ -109,8 +113,8 @@ build_fdo 'libXfixes'               'libXfixes-5.0.3'
 build_fdo 'libxcb-util'             'xcb-util-0.4.1-gitlab'
 build_fdo 'libxcb-image'            'xcb-util-image-0.4.1-gitlab'
 build_fdo 'libxcb-wm'               'xcb-util-wm-0.4.2'
-build_fdo 'libxcb-render-util'      'master'
-build_fdo 'libxcb-keysyms'          'master'
+build_fdo 'libxcb-render-util'      '9871b2d1df432b72df7aae780775bb8679ee7c98'
+build_fdo 'libxcb-keysyms'          '8512ff8ec39f0f8fd3fa927190a353f998ff03ca'
 
 # workaround xcb_windefs.h leaking all Windows API types into X server build
 # (some of which clash which types defined by Xmd.h) XXX: This is a bit of a

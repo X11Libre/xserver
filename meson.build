@@ -82,7 +82,7 @@ endforeach
 
 add_project_arguments(common_wflags, language : ['c', 'objc'])
 
-libdrm_req = '>= 2.4.89'
+libdrm_req = '>= 2.4.104'
 libselinux_req = '>= 2.0.86'
 xext_req = '>= 1.0.99.4'
 xproto_req = '>= 7.0.31'
@@ -278,6 +278,7 @@ if build_xquartz
 endif
 
 build_xvfb = get_option('xvfb')
+build_xsixel = get_option('xsixel')
 
 build_xephyr = get_option('xephyr')
 
@@ -290,6 +291,7 @@ build_xmodesetting = get_option('xmodesetting')
 build_xserver = (build_xorg or
                  build_xnest or
                  build_xvfb or
+                 build_xsixel or
                  build_xquartz or
                  build_xephyr or
                  build_xfake or
@@ -300,6 +302,7 @@ summary({
         'Xorg': build_xorg,
         'Xnest': build_xnest,
         'Xvfb': build_xvfb,
+        'Xsixel': build_xsixel,
         'Xwin': build_xwin,
         'Xquartz': build_xquartz,
         'Xephyr': build_xephyr,
@@ -843,6 +846,7 @@ if build_xserver
 endif
 
 subdir('hw')
+subdir('abi')
 
 if (get_option('tests') and host_machine.system() != 'windows' and build_xserver)
     subdir('test')

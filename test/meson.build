@@ -79,6 +79,24 @@ rendercheck = find_program('rendercheck', required:false)
 
 subdir('info')
 
+if build_xsixel
+    xsixel_python = find_program('python3')
+    test('SIXEL display and input', xsixel_python,
+         args: [files('scripts/xsixel.py'), xsixel_server],
+         suite: 'xsixel', is_parallel: false)
+    test('SIXEL+ negotiation', xsixel_python,
+         args: [files('scripts/xsixel_protocol.py'), xsixel_server],
+         suite: 'xsixel', is_parallel: false)
+    foreach protocol : ['SIXEL', 'SIXEL+']
+        test(protocol + ' framebuffer', xsixel_python,
+             args: [files('scripts/xsixel_frames.py'), xsixel_server, protocol],
+             suite: 'xsixel', is_parallel: false)
+    endforeach
+    test('SIXEL+ frame pacing', executable('xsixel-pacing-test',
+         ['xsixel-pacing.c', '../hw/xsixel/pacing.c'],
+         include_directories: include_directories('../hw/xsixel')), suite: 'xsixel')
+endif
+
 if get_option('xvfb')
     xvfb_args = [
         xvfb_server.full_path(),
@@ -142,6 +160,29 @@ if get_option('xvfb')
                 suite: 'xephyr-glamor' + testsuite,
             )
         endforeach
+        # GLAMOR setup must also work when the host X server has no GLX.
+        # The nested simple-xinit starts Xephyr on an Xvfb with GLX disabled,
+        # then connects a trivial client to ensure Xephyr became available.
+        test('Xephyr without host GLX',
+            simple_xinit,
+            args: [
+                simple_xinit.full_path(),
+                'xdpyinfo',
+                '----',
+                xephyr_server.full_path(),
+                '-glamor',
+                '-schedMax', '2000',
+                '-screen', '640x480x24',
+                '--',
+                xvfb_server.full_path(),
+                '-extension', 'GLX',
+                '-screen', 'scrn', '1280x1024x24',
+            ],
+            env: piglit_env,
+            suite: 'xephyr-glamor',
+            timeout: 60,
+        )
+
         test_parameters = [
                 [rendercheck_tests, '', piglit_env, '', false],
                 [rendercheck_tests_gles2_success, '_gles2', gles20_env, '-gles2', false],
@@ -190,6 +231,7 @@ if build_xorg
      '../mi/miinitext.h',
      '../mi/micmap.c',
      '../include/micmap.h',
+     'dri3.c',
      'fixes.c',
      'input.c',
      'list.c',
@@ -231,6 +273,7 @@ if build_xorg
         'xi2/protocol-xiwarppointer.c',
         'xi2/protocol-eventconvert.c',
         'xi2/xi2.c',
+        'writefd-error.c',
        ]
        unit_c_args += ['-DLDWRAP_TESTS']
        unit_includes += [include_directories('xi1', 'xi2')]
@@ -242,6 +285,7 @@ if build_xorg
         '-Wl,-wrap,XISetEventMask',
         '-Wl,-wrap,AddResource',
         '-Wl,-wrap,GrabButton',
+        '-Wl,-wrap,_XSERVTransSendFd',
        ]
     else
        ldwraps = []

@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
 name: delete old workflow runs
 on:
+    workflow_dispatch:
     schedule:
         - cron: '0 0 * * *' # nightly
     push:
@@ -26,6 +27,20 @@ jobs:
                 repository: ${{ github.repository }}
                 retain_days: 14
                 keep_minimum_runs: 2
+
+            # These workflows are housekeeping/automation noise. Delete every
+            # completed successful, skipped, or cancelled run. Failed runs
+            # remain available for diagnosis; queued/in-progress runs are
+            # never eligible for deletion by the action.
+            - name: prune completed automation workflow runs
+              uses: Mattraks/delete-workflow-runs@v2
+              with:
+                token: ${{ github.token }}
+                repository: ${{ github.repository }}
+                retain_days: 0
+                keep_minimum_runs: 0
+                delete_workflow_pattern: delete old workflow runs|CI-gated auto-merge|Test CI-gated auto-merge|retry transient CI failures
+                delete_run_by_conclusion_pattern: success,skipped,cancelled
 
     purge_deleted_branch_workflows:
         runs-on: ubuntu-latest

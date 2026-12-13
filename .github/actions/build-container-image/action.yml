@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+name: Build and verify container image
+description: Build, reuse, publish and smoke-test container images
+
+inputs:
+    image:
+        description: Full image name, without tag
+        required: true
+    tag:
+        description: Image tag
+        required: true
+    dockerfile:
+        description: Dockerfile path
+        required: false
+        default: Dockerfile
+    context:
+        description: Docker build context
+        required: false
+        default: .
+    rebuild:
+        description: Always rebuild, pulling the latest base image and disabling the build cache
+        required: false
+        default: "false"
+    push:
+        description: Push the image and verify it by pulling the exact reference
+        required: false
+        default: "false"
+    verify-command:
+        description: Optional command executed in the built image
+        required: false
+        default: ""
+
+runs:
+    using: composite
+    steps:
+        - name: Build or reuse image
+          shell: bash
+          env:
+              IMAGE: ${{ inputs.image }}
+              TAG: ${{ inputs.tag }}
+              DOCKERFILE: ${{ inputs.dockerfile }}
+              CONTEXT: ${{ inputs.context }}
+              REBUILD: ${{ inputs.rebuild }}
+              PUSH: ${{ inputs.push }}
+              VERIFY_COMMAND: ${{ inputs.verify-command }}
+          run: |
+              set -euo pipefail
+              image_ref="${IMAGE}:${TAG}"
+
+              if [[ "${REBUILD}" != "true" ]] && docker manifest inspect "${image_ref}" >/dev/null 2>&1; then
+                  echo "Reusing existing image ${image_ref}"
+                  docker pull "${image_ref}"
+              else
+                  build_args=(build --pull --progress=plain)
+                  if [[ "${REBUILD}" == "true" ]]; then
+                      build_args+=(--no-cache)
+                  fi
+                  docker "${build_args[@]}" --file "${DOCKERFILE}" --tag "${image_ref}" "${CONTEXT}"
+
+                  if [[ "${PUSH}" == "true" ]]; then
+                      docker push "${image_ref}"
+                      # Verify the exact reference that consumers will use.
+                      docker pull "${image_ref}"
+                  fi
+              fi
+
+              if [[ -n "${VERIFY_COMMAND}" ]]; then
+                  docker run --rm "${image_ref}" sh -ec "${VERIFY_COMMAND}"
+              fi

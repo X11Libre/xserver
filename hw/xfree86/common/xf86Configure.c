@@ -27,6 +27,7 @@
 #include <assert.h>
 #include <errno.h>
 #include <stdbool.h>
+#include <stdlib.h>
 
 #include "include/misc.h"
 #include "os/ddx_priv.h"
@@ -115,9 +116,19 @@ xf86AddBusDeviceToConfigure(const char *driver, BusType bus, void *busData,
     }
 
     /* Allocate new structure occurrence */
+    lower_driver = malloc(strlen(driver) + 1);
+    if (!lower_driver)
+        return NULL;
+
+    DevToConfigPtr new_config =
+        reallocarray(DevToConfig, nDevToConfig + 1, sizeof(DevToConfigRec));
+    if (!new_config) {
+        free(lower_driver);
+        return NULL;
+    }
+
+    DevToConfig = new_config;
     i = nDevToConfig++;
-    DevToConfig =
-        XNFreallocarray(DevToConfig, nDevToConfig, sizeof(DevToConfigRec));
     memset(DevToConfig + i, 0, sizeof(DevToConfigRec));
 
     DevToConfig[i].GDev.chipID =
@@ -126,7 +137,6 @@ xf86AddBusDeviceToConfigure(const char *driver, BusType bus, void *busData,
     DevToConfig[i].iDriver = CurrentDriver;
 
     /* Fill in what we know, converting the driver name to lower case */
-    lower_driver = XNFalloc(strlen(driver) + 1);
     for (j = 0; (lower_driver[j] = tolower((unsigned char)driver[j])); j++);
     DevToConfig[i].GDev.driver = lower_driver;
 

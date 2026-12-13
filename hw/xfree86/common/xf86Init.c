@@ -35,6 +35,9 @@
 #include <stdlib.h>
 #include <errno.h>
 #include <sys/stat.h>
+#include "dixstruct.h"
+#include "../loader/xf86ProcVectorDebug.h"
+
 
 #undef HAS_UTSNAME
 #if !defined(WIN32)
@@ -124,32 +127,7 @@ static Bool formatsDone = FALSE;
 static void
 xf86PrintBanner(void)
 {
-    xf86ErrorFVerb(0, "\nXLibre X Server %d.%d.%d",
-                   XORG_VERSION_MAJOR, XORG_VERSION_MINOR, XORG_VERSION_PATCH);
-#if XORG_VERSION_SNAP > 0
-    xf86ErrorFVerb(0, ".%d", XORG_VERSION_SNAP);
-#endif
-
-#if XORG_VERSION_SNAP >= 900
-    /* When the minor number is 99, that signifies that the we are making
-     * a release candidate for a major version.  (X.0.0)
-     * When the patch number is 99, that signifies that the we are making
-     * a release candidate for a minor version.  (X.Y.0)
-     * When the patch number is < 99, then we are making a release
-     * candidate for the next point release.  (X.Y.Z)
-     */
-#if XORG_VERSION_MINOR >= 99
-    xf86ErrorFVerb(0, " (%d.0.0 RC %d)", XORG_VERSION_MAJOR + 1,
-                   XORG_VERSION_SNAP - 900);
-#elif XORG_VERSION_PATCH == 99
-    xf86ErrorFVerb(0, " (%d.%d.0 RC %d)", XORG_VERSION_MAJOR,
-                   XORG_VERSION_MINOR + 1, XORG_VERSION_SNAP - 900);
-#else
-    xf86ErrorFVerb(0, " (%d.%d.%d RC %d)", XORG_VERSION_MAJOR,
-                   XORG_VERSION_MINOR, XORG_VERSION_PATCH + 1,
-                   XORG_VERSION_SNAP - 900);
-#endif
-#endif
+    xf86ErrorFVerb(0, "\nXLibre X Server %s", XLIBRE_VERSION_STRING);
 
 #ifdef XORG_CUSTOM_VERSION
     xf86ErrorFVerb(0, " (%s)", XORG_CUSTOM_VERSION);
@@ -412,13 +390,32 @@ InitOutput(int argc, char **argv)
         for (i = 0; i < xf86NumDrivers; i++) {
             xorgHWFlags flags = HW_IO;
 
-            if (xf86DriverList[i]->Identify != NULL)
+#ifdef XF86_PROC_VECTOR_DEBUG
+            xf86ProcVectorDebugSnapshot proc_vector_snapshot;
+#endif
+            if (xf86DriverList[i]->Identify != NULL) {
+#ifdef XF86_PROC_VECTOR_DEBUG
+                xf86ProcVectorDebugBegin(&proc_vector_snapshot);
+#endif
                 xf86DriverList[i]->Identify(0);
+#ifdef XF86_PROC_VECTOR_DEBUG
+                xf86ProcVectorDebugEnd(&proc_vector_snapshot,
+                                       xf86DriverList[i]->driverName, "Identify");
+#endif
+            }
 
-            if (xf86DriverList[i]->driverFunc)
+            if (xf86DriverList[i]->driverFunc) {
+#ifdef XF86_PROC_VECTOR_DEBUG
+                xf86ProcVectorDebugBegin(&proc_vector_snapshot);
+#endif
                 xf86DriverList[i]->driverFunc(NULL,
                                               GET_REQUIRED_HW_INTERFACES,
                                               &flags);
+#ifdef XF86_PROC_VECTOR_DEBUG
+                xf86ProcVectorDebugEnd(&proc_vector_snapshot,
+                                       xf86DriverList[i]->driverName, "driverFunc");
+#endif
+            }
 
             if (NEED_IO_ENABLED(flags))
                 want_hw_access = TRUE;
@@ -471,9 +468,18 @@ InitOutput(int argc, char **argv)
         for (i = 0; i < xf86NumScreens; i++) {
             xf86VGAarbiterScrnInit(xf86Screens[i]);
             xf86VGAarbiterLock(xf86Screens[i]);
-            if (xf86Screens[i]->PreInit &&
-                xf86Screens[i]->PreInit(xf86Screens[i], 0))
-                xf86Screens[i]->configured = TRUE;
+            if (xf86Screens[i]->PreInit) {
+#ifdef XF86_PROC_VECTOR_DEBUG
+                xf86ProcVectorDebugSnapshot proc_vector_snapshot;
+                xf86ProcVectorDebugBegin(&proc_vector_snapshot);
+#endif
+                if (xf86Screens[i]->PreInit(xf86Screens[i], 0))
+                    xf86Screens[i]->configured = TRUE;
+#ifdef XF86_PROC_VECTOR_DEBUG
+                xf86ProcVectorDebugEnd(&proc_vector_snapshot,
+                                       xf86Screens[i]->driverName, "PreInit");
+#endif
+            }
             xf86VGAarbiterUnlock(xf86Screens[i]);
         }
         for (i = 0; i < xf86NumScreens; i++)
@@ -483,9 +489,18 @@ InitOutput(int argc, char **argv)
         for (i = 0; i < xf86NumGPUScreens; i++) {
             xf86VGAarbiterScrnInit(xf86GPUScreens[i]);
             xf86VGAarbiterLock(xf86GPUScreens[i]);
-            if (xf86GPUScreens[i]->PreInit &&
-                xf86GPUScreens[i]->PreInit(xf86GPUScreens[i], 0))
-                xf86GPUScreens[i]->configured = TRUE;
+            if (xf86GPUScreens[i]->PreInit) {
+#ifdef XF86_PROC_VECTOR_DEBUG
+                xf86ProcVectorDebugSnapshot proc_vector_snapshot;
+                xf86ProcVectorDebugBegin(&proc_vector_snapshot);
+#endif
+                if (xf86GPUScreens[i]->PreInit(xf86GPUScreens[i], 0))
+                    xf86GPUScreens[i]->configured = TRUE;
+#ifdef XF86_PROC_VECTOR_DEBUG
+                xf86ProcVectorDebugEnd(&proc_vector_snapshot,
+                                       xf86GPUScreens[i]->driverName, "GPU PreInit");
+#endif
+            }
             xf86VGAarbiterUnlock(xf86GPUScreens[i]);
         }
         for (i = 0; i < xf86NumGPUScreens; i++)

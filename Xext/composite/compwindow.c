@@ -89,8 +89,9 @@ compSetPixmapVisitWindow(WindowPtr pWindow, void *data)
     CompPixmapVisitPtr pVisit = (CompPixmapVisitPtr) data;
     ScreenPtr pScreen = pWindow->drawable.pScreen;
 
-    if (pWindow != pVisit->pWindow && pWindow->redirectDraw != RedirectDrawNone)
+    if (pWindow != pVisit->pWindow && pWindow->redirectDraw != RedirectDrawNone) {
         return WT_DONTWALKCHILDREN;
+    }
     (*pScreen->SetWindowPixmap) (pWindow, pVisit->pPixmap);
     /*
      * Recompute winSize and borderSize.  This is duplicate effort
@@ -99,9 +100,10 @@ compSetPixmapVisitWindow(WindowPtr pWindow, void *data)
      */
     SetWinSize(pWindow);
     SetBorderSize(pWindow);
-    if (pVisit->bw)
+    if (pVisit->bw) {
         QueueWorkProc(compRepaintBorder, serverClient,
                       (void *) (intptr_t) pWindow->drawable.id);
+    }
     return WT_WALKCHILDREN;
 }
 
@@ -145,10 +147,11 @@ bool compCheckRedirect(WindowPtr pWin)
         }
     }
     else if (should) {
-        if (cw->update == CompositeRedirectAutomatic)
+        if (cw->update == CompositeRedirectAutomatic) {
             pWin->redirectDraw = RedirectDrawAutomatic;
-        else
+        } else {
             pWin->redirectDraw = RedirectDrawManual;
+        }
     }
     return TRUE;
 }
@@ -171,8 +174,9 @@ updateOverlayWindow(ScreenPtr pScreen)
 
     cs = GetCompScreen(pScreen);
     if ((pWin = cs->pOverlayWin) != NULL) {
-        if ((pWin->drawable.width == w) && (pWin->drawable.height == h))
+        if ((pWin->drawable.width == w) && (pWin->drawable.height == h)) {
             return Success;
+        }
 
         /* Let's resize the overlay window. */
         vlist[0] = w;
@@ -218,8 +222,9 @@ compRealizeWindow(WindowPtr pWin)
 
     pScreen->RealizeWindow = cs->RealizeWindow;
     compCheckRedirect(pWin);
-    if (!(*pScreen->RealizeWindow) (pWin))
+    if (!(*pScreen->RealizeWindow) (pWin)) {
         ret = FALSE;
+    }
     cs->RealizeWindow = pScreen->RealizeWindow;
     pScreen->RealizeWindow = compRealizeWindow;
     return ret;
@@ -234,8 +239,9 @@ compUnrealizeWindow(WindowPtr pWin)
 
     pScreen->UnrealizeWindow = cs->UnrealizeWindow;
     compCheckRedirect(pWin);
-    if (!(*pScreen->UnrealizeWindow) (pWin))
+    if (!(*pScreen->UnrealizeWindow) (pWin)) {
         ret = FALSE;
+    }
     cs->UnrealizeWindow = pScreen->UnrealizeWindow;
     pScreen->UnrealizeWindow = compUnrealizeWindow;
     return ret;
@@ -276,9 +282,11 @@ compIsAlternateVisual(ScreenPtr pScreen, XID visual)
 {
     CompScreenPtr cs = GetCompScreen(pScreen);
 
-    for (int i = 0; cs && i < cs->numAlternateVisuals; i++)
-        if (cs->alternateVisuals[i] == visual)
+    for (int i = 0; cs && i < cs->numAlternateVisuals; i++) {
+        if (cs->alternateVisuals[i] == visual) {
             return TRUE;
+        }
+    }
     return FALSE;
 }
 
@@ -287,10 +295,12 @@ static bool CompositeIsImplicitRedirectException(ScreenPtr pScreen,
 {
     CompScreenPtr cs = GetCompScreen(pScreen);
 
-    for (int i = 0; i < cs->numImplicitRedirectExceptions; i++)
+    for (int i = 0; i < cs->numImplicitRedirectExceptions; i++) {
         if (cs->implicitRedirectExceptions[i].parentVisual == parentVisual &&
-            cs->implicitRedirectExceptions[i].winVisual == winVisual)
+            cs->implicitRedirectExceptions[i].winVisual == winVisual) {
             return TRUE;
+        }
+    }
 
     return FALSE;
 }
@@ -303,13 +313,15 @@ compImplicitRedirect(WindowPtr pWin, WindowPtr pParent)
         XID winVisual = wVisual(pWin);
         XID parentVisual = wVisual(pParent);
 
-        if (CompositeIsImplicitRedirectException(pScreen, parentVisual, winVisual))
+        if (CompositeIsImplicitRedirectException(pScreen, parentVisual, winVisual)) {
             return FALSE;
+        }
 
         if (winVisual != parentVisual &&
             (compIsAlternateVisual(pScreen, winVisual) ||
-             compIsAlternateVisual(pScreen, parentVisual)))
+             compIsAlternateVisual(pScreen, parentVisual))) {
             return TRUE;
+        }
     }
     return FALSE;
 }
@@ -381,8 +393,9 @@ compReparentWindow(WindowPtr pWin, WindowPtr pPriorParent)
     /*
      * Remove any implicit redirect due to synthesized visual
      */
-    if (compImplicitRedirect(pWin, pPriorParent))
+    if (compImplicitRedirect(pWin, pPriorParent)) {
         compUnredirectWindow(serverClient, pWin, CompositeRedirectAutomatic);
+    }
     /*
      * Handle subwindows redirection
      */
@@ -391,8 +404,9 @@ compReparentWindow(WindowPtr pWin, WindowPtr pPriorParent)
     /*
      * Add any implicit redirect due to synthesized visual
      */
-    if (compImplicitRedirect(pWin, pWin->parent))
+    if (compImplicitRedirect(pWin, pWin->parent)) {
         compRedirectWindow(serverClient, pWin, CompositeRedirectAutomatic);
+    }
 
     /*
      * Allocate any necessary redirect pixmap
@@ -403,20 +417,23 @@ compReparentWindow(WindowPtr pWin, WindowPtr pPriorParent)
     /*
      * Reset pixmap pointers as appropriate
      */
-    if (pWin->parent && pWin->redirectDraw == RedirectDrawNone)
+    if (pWin->parent && pWin->redirectDraw == RedirectDrawNone) {
         compSetPixmap(pWin, (*pScreen->GetWindowPixmap) (pWin->parent),
                       pWin->borderWidth);
+    }
     /*
      * Call down to next function
      */
-    if (pScreen->ReparentWindow)
+    if (pScreen->ReparentWindow) {
         (*pScreen->ReparentWindow) (pWin, pPriorParent);
+    }
     cs->ReparentWindow = pScreen->ReparentWindow;
     pScreen->ReparentWindow = compReparentWindow;
 
     cw = GetCompWindow(pWin);
-    if (pWin->damagedDescendants || (cw && cw->damaged))
+    if (pWin->damagedDescendants || (cw && cw->damaged)) {
         compMarkAncestors(pWin);
+    }
 }
 
 void
@@ -479,11 +496,13 @@ compCopyWindow(WindowPtr pWin, xPoint ptOldOrg, RegionPtr prgnSrc)
 
     pScreen->CopyWindow = cs->CopyWindow;
     if (ptOldOrg.x != pWin->drawable.x || ptOldOrg.y != pWin->drawable.y) {
-        if (dx || dy)
+        if (dx || dy) {
             RegionTranslate(prgnSrc, dx, dy);
+        }
         (*pScreen->CopyWindow) (pWin, ptOldOrg, prgnSrc);
-        if (dx || dy)
+        if (dx || dy) {
             RegionTranslate(prgnSrc, -dx, -dy);
+        }
     }
     else {
         ptOldOrg.x -= dx;
@@ -511,14 +530,18 @@ compCreateWindow(WindowPtr pWin)
         PixmapPtr parent_pixmap = (*pScreen->GetWindowPixmap)(pWin->parent);
         PixmapPtr window_pixmap = (*pScreen->GetWindowPixmap)(pWin);
 
-        if (window_pixmap != parent_pixmap)
+        if (window_pixmap != parent_pixmap) {
             (*pScreen->SetWindowPixmap) (pWin, parent_pixmap);
-        if (csw)
-            for (CompClientWindowPtr ccw = csw->clients; ccw; ccw = ccw->next)
+        }
+        if (csw) {
+            for (CompClientWindowPtr ccw = csw->clients; ccw; ccw = ccw->next) {
                 compRedirectWindow(dixClientForXID(ccw->id),
                                    pWin, ccw->update);
-        if (compImplicitRedirect(pWin, pWin->parent))
+            }
+        }
+        if (compImplicitRedirect(pWin, pWin->parent)) {
             compRedirectWindow(serverClient, pWin, CompositeRedirectAutomatic);
+        }
     }
     cs->CreateWindow = pScreen->CreateWindow;
     pScreen->CreateWindow = compCreateWindow;
@@ -531,10 +554,12 @@ void compWindowDestroy(CallbackListPtr *pcbl, ScreenPtr pScreen, WindowPtr pWin)
     CompWindowPtr cw;
     CompSubwindowsPtr csw;
 
-    while ((cw = GetCompWindow(pWin)))
+    while ((cw = GetCompWindow(pWin))) {
         FreeResource(cw->clients->id, X11_RESTYPE_NONE);
-    while ((csw = GetCompSubwindows(pWin)))
+    }
+    while ((csw = GetCompSubwindows(pWin))) {
         FreeResource(csw->clients->id, X11_RESTYPE_NONE);
+    }
 
     if (pWin->redirectDraw != RedirectDrawNone) {
         PixmapPtr pPixmap = (*pScreen->GetWindowPixmap) (pWin);
@@ -544,8 +569,9 @@ void compWindowDestroy(CallbackListPtr *pcbl, ScreenPtr pScreen, WindowPtr pWin)
     }
 
     /* Did we just destroy the overlay window? */
-    if (pWin == cs->pOverlayWin)
+    if (pWin == cs->pOverlayWin) {
         cs->pOverlayWin = NULL;
+    }
 }
 
 void
@@ -669,8 +695,9 @@ compPaintChildrenToWindow(WindowPtr pWin)
     if (!pWin->damagedDescendants)
         return;
 
-    for (WindowPtr pChild = pWin->lastChild; pChild; pChild = pChild->prevSib)
+    for (WindowPtr pChild = pWin->lastChild; pChild; pChild = pChild->prevSib) {
         compPaintWindowToParent(pChild);
+    }
 
     pWin->damagedDescendants = FALSE;
 }
@@ -688,9 +715,7 @@ CompositeRealChildHead(WindowPtr pWin)
         /* First child is the screen saver; see if next child is the overlay */
         pChildBefore = pWin->firstChild;
         pChild = pChildBefore->nextSib;
-
-    }
-    else {
+    } else {
         pChildBefore = NullWindow;
         pChild = pWin->firstChild;
     }
@@ -702,8 +727,7 @@ CompositeRealChildHead(WindowPtr pWin)
     cs = GetCompScreen(pWin->drawable.pScreen);
     if (pChild == cs->pOverlayWin) {
         return pChild;
-    }
-    else {
+    } else {
         return pChildBefore;
     }
 }
@@ -724,18 +748,21 @@ compConfigNotify(WindowPtr pWin, int x, int y, int w, int h,
         cs->ConfigNotify = pScreen->ConfigNotify;
         pScreen->ConfigNotify = compConfigNotify;
 
-        if (ret)
+        if (ret) {
             return ret;
+        }
     }
 
-    if (pWin->redirectDraw == RedirectDrawNone)
+    if (pWin->redirectDraw == RedirectDrawNone) {
         return Success;
+    }
 
     draw_x = pParent->drawable.x + x + bw;
     draw_y = pParent->drawable.y + y + bw;
 
-    if (!compReallocPixmap(pWin, draw_x, draw_y, w, h, bw))
+    if (!compReallocPixmap(pWin, draw_x, draw_y, w, h, bw)) {
         return BadAlloc;
+    }
 
     return Success;
 }

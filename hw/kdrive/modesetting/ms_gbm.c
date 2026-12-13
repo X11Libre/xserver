@@ -183,6 +183,7 @@ gbm_bo_create_tiled(struct gbm_device *gbm, uint32_t width, uint32_t height, uin
         return NULL;
     }
 
+#ifdef GBM_BO_WITH_MODIFIERS2
     if (!bo) {
         bo = gbm_bo_create_with_modifiers2(gbm, width, height, format,
                                            modifiers, num_modifiers, flags);
@@ -192,6 +193,22 @@ gbm_bo_create_tiled(struct gbm_device *gbm, uint32_t width, uint32_t height, uin
         bo = gbm_bo_create_with_modifiers2(gbm, width, height, format,
                                            modifiers, num_modifiers, flags2);
     }
+#else
+#ifdef GBM_BO_WITH_MODIFIERS
+    if (!bo && num_modifiers) {
+        bo = gbm_bo_create_with_modifiers(gbm, width, height, format,
+                                          modifiers, num_modifiers);
+    }
+#endif
+
+    if (!bo) {
+        bo = gbm_bo_create(gbm, width, height, format, flags);
+    }
+
+    if (!bo) {
+        bo = gbm_bo_create(gbm, width, height, format, flags2);
+    }
+#endif
 
     if (num_modifiers &&
         !(num_modifiers == 1 && modifiers[0] == DRM_FORMAT_MOD_INVALID)) {

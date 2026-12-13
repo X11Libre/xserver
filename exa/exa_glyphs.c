@@ -126,10 +126,8 @@ exaUnrealizeGlyphCaches(ScreenPtr pScreen, unsigned int format)
         if (cache->format != format)
             continue;
 
-        if (cache->picture) {
-            FreePicture((void *) cache->picture, (XID) 0);
-            cache->picture = NULL;
-        }
+        FreePicture((void *) cache->picture, (XID) 0);
+        cache->picture = NULL;
 
         free(cache->hashEntries);
         cache->hashEntries = NULL;

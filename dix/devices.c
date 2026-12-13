@@ -165,10 +165,15 @@ DeviceSetProperty(DeviceIntPtr dev, Atom property, XIPropertyValuePtr prop,
             return BadAccess;
 
         if (!checkonly) {
+            Bool ok = TRUE;
+
             if ((*((CARD8 *) prop->data)) && !dev->enabled)
-                EnableDevice(dev, TRUE);
+                ok = EnableDevice(dev, TRUE);
             else if (!(*((CARD8 *) prop->data)) && dev->enabled)
-                DisableDevice(dev, TRUE);
+                ok = DisableDevice(dev, TRUE);
+            /* the only commit-pass error XIChangeDeviceProperty() honors */
+            if (!ok)
+                return BadImplementation;
         }
     }
     else if (property == XIGetKnownProperty(XI_PROP_TRANSFORM)) {
@@ -1790,8 +1795,8 @@ ProcGetModifierMapping(ClientPtr client)
 int
 ProcChangeKeyboardMapping(ClientPtr client)
 {
-    REQUEST(xChangeKeyboardMappingReq);
-    REQUEST_AT_LEAST_SIZE(xChangeKeyboardMappingReq);
+    X_REQUEST_HEAD_AT_LEAST(xChangeKeyboardMappingReq);
+    X_REQUEST_REST_CARD32();
 
     unsigned len = client->req_len - bytes_to_int32(sizeof(xChangeKeyboardMappingReq));
     if (len != (stuff->keyCodes * stuff->keySymsPerKeyCode))
@@ -2153,8 +2158,9 @@ DoChangeKeyboardControl(ClientPtr client, DeviceIntPtr keybd, XID *vlist,
 int
 ProcChangeKeyboardControl(ClientPtr client)
 {
-    REQUEST(xChangeKeyboardControlReq);
-    REQUEST_AT_LEAST_SIZE(xChangeKeyboardControlReq);
+    X_REQUEST_HEAD_AT_LEAST(xChangeKeyboardControlReq);
+    X_REQUEST_FIELD_CARD32(mask);
+    X_REQUEST_REST_CARD32();
 
     BITS32 vmask = stuff->mask;
     if (client->req_len !=
@@ -2255,8 +2261,10 @@ ProcBell(ClientPtr client)
 int
 ProcChangePointerControl(ClientPtr client)
 {
-    REQUEST(xChangePointerControlReq);
-    REQUEST_SIZE_MATCH(xChangePointerControlReq);
+    X_REQUEST_HEAD_STRUCT(xChangePointerControlReq);
+    X_REQUEST_FIELD_CARD16(accelNum);
+    X_REQUEST_FIELD_CARD16(accelDenum);
+    X_REQUEST_FIELD_CARD16(threshold);
 
     DeviceIntPtr mouse = PickPointer(client);
 
@@ -2374,8 +2382,10 @@ MaybeStopHint(DeviceIntPtr dev, ClientPtr client)
 int
 ProcGetMotionEvents(ClientPtr client)
 {
-    REQUEST(xGetMotionEventsReq);
-    REQUEST_SIZE_MATCH(xGetMotionEventsReq);
+    X_REQUEST_HEAD_STRUCT(xGetMotionEventsReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD32(start);
+    X_REQUEST_FIELD_CARD32(stop);
 
     WindowPtr pWin;
     int rc = dixLookupWindow(&pWin, stuff->window, client, DixGetAttrAccess);

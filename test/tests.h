@@ -23,6 +23,7 @@ extern int verbose;
 
 typedef void (*testfunc_t)(void);
 
+const testfunc_t* dri3_test(void);
 const testfunc_t* fixes_test(void);
 const testfunc_t* hashtabletest_test(void);
 const testfunc_t* input_test(void);
@@ -49,6 +50,7 @@ const testfunc_t* protocol_xiwarppointer_test(void);
 const testfunc_t* protocol_eventconvert_test(void);
 const testfunc_t* xi2_test(void);
 const testfunc_t* ddc_tests(void);
+const testfunc_t* writefd_error_test(void);
 
 #endif /* TESTS_H */
 

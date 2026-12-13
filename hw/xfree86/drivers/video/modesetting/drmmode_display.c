@@ -684,7 +684,7 @@ drmmode_crtc_get_fb_id(xf86CrtcPtr crtc, uint32_t *fb_id, int *x, int *y)
     }
 
     if (*fb_id == 0) {
-        ret = drmmode_bo_import(drmmode, drmmode->front_bo,
+        ret = drmmode_bo_add_fb(drmmode, drmmode->front_bo,
                                 &drmmode->fb_id);
         if (ret < 0) {
             ErrorF("failed to add fb %d\n", ret);
@@ -1013,12 +1013,12 @@ drmmode_SetSlaveBO(PixmapPtr ppix,
     msPixmapPrivPtr ppriv = msGetPixmapPriv(drmmode, ppix);
 
     if (fd_handle == -1) {
-        gbm_bo_destroy(ppriv->backing_bo);
+        drmmode_bo_destroy(drmmode, ppriv->backing_bo);
         ppriv->backing_bo = NULL;
         return TRUE;
     }
 
-    ppriv->backing_bo = gbm_back_bo_from_fd(drmmode, TRUE, fd_handle, pitch, size);
+    ppriv->backing_bo = drmmode_bo_from_fd(drmmode, TRUE, fd_handle, pitch, size);
     if (!ppriv->backing_bo)
         return FALSE;
 
@@ -1448,7 +1448,7 @@ drmmode_copy_damage(xf86CrtcPtr crtc, PixmapPtr dst, RegionPtr dmg, Bool empty)
 
 static void
 drmmode_shadow_fb_destroy(xf86CrtcPtr crtc, PixmapPtr pixmap,
-                          void *data, struct gbm_bo *bo, uint32_t *fb_id);
+                          void *data, drmmode_bo *bo, uint32_t *fb_id);
 static void
 drmmode_destroy_tearfree_shadow(xf86CrtcPtr crtc)
 {
@@ -1472,7 +1472,7 @@ drmmode_destroy_tearfree_shadow(xf86CrtcPtr crtc)
 
 static PixmapPtr
 drmmode_shadow_fb_create(xf86CrtcPtr crtc, void *data, int width, int height,
-                         struct gbm_bo **bo, uint32_t *fb_id);
+                         drmmode_bo **bo, uint32_t *fb_id);
 static Bool
 drmmode_create_tearfree_shadow(xf86CrtcPtr crtc)
 {
@@ -1652,6 +1652,30 @@ drmmode_set_cursor_colors(xf86CrtcPtr crtc, int bg, int fg)
 
 }
 
+/*
+ * The core decides whether the cursor is on a CRTC by the maximum cursor
+ * size, but the plane in use can be much smaller.  A plane that lies
+ * completely outside the CRTC shows nothing, so keep it off instead of
+ * moving it around; some kernels (vc4) oops on updates of such a plane.
+ */
+static Bool
+drmmode_cursor_is_offscreen(xf86CrtcPtr crtc, int width, int height)
+{
+    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+    /*
+     * The position is relative to the CRTC and negative while the cursor
+     * starts left of or above it.  The plane only lies completely outside
+     * once it also ends there, at -width or -height.
+     */
+    return drmmode_crtc->cursor_x <= -width ||
+           drmmode_crtc->cursor_y <= -height ||
+           drmmode_crtc->cursor_x >= crtc->mode.HDisplay ||
+           drmmode_crtc->cursor_y >= crtc->mode.VDisplay;
+}
+
+static Bool drmmode_set_cursor(xf86CrtcPtr crtc, int width, int height);
+
 static void
 drmmode_set_cursor_position(xf86CrtcPtr crtc, int x, int y)
 {
@@ -1662,7 +1686,26 @@ drmmode_set_cursor_position(xf86CrtcPtr crtc, int x, int y)
     x += drmmode_crtc->cursor_src_x;
     y += drmmode_crtc->cursor_src_y;
 
+    drmmode_crtc->cursor_x = x;
+    drmmode_crtc->cursor_y = y;
+
+    if (drmmode_cursor_is_offscreen(crtc, drmmode_crtc->cursor_width,
+                                    drmmode_crtc->cursor_height)) {
+        if (!drmmode_crtc->cursor_offscreen && drmmode_crtc->cursor_up)
+            drmModeSetCursor(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
+                             0, 0, 0);
+        drmmode_crtc->cursor_offscreen = TRUE;
+        return;
+    }
+
     drmModeMoveCursor(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id, x, y);
+
+    if (drmmode_crtc->cursor_offscreen) {
+        drmmode_crtc->cursor_offscreen = FALSE;
+        if (drmmode_crtc->cursor_up)
+            drmmode_set_cursor(crtc, drmmode_crtc->cursor_width,
+                               drmmode_crtc->cursor_height);
+    }
 }
 
 static Bool
@@ -1670,12 +1713,27 @@ drmmode_set_cursor(xf86CrtcPtr crtc, int width, int height)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmmode_ptr drmmode = drmmode_crtc->drmmode;
-    uint32_t handle = gbm_bo_get_handle(drmmode_crtc->cursor.bo).u32;
+    uint32_t handle = drmmode_bo_get_handle(drmmode_crtc->cursor.bo);
     CursorPtr cursor = xf86CurrentCursor(crtc->scrn->pScreen);
     int ret = -EINVAL;
 
     if (cursor == NullCursor)
         return TRUE;
+
+    if (drmmode_cursor_is_offscreen(crtc, width, height)) {
+        if (!drmmode_crtc->cursor_offscreen)
+            drmModeSetCursor(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
+                             0, 0, 0);
+        drmmode_crtc->cursor_offscreen = TRUE;
+        return TRUE;
+    }
+
+    if (drmmode_crtc->cursor_offscreen) {
+        /* the plane was kept off, so the kernel has a stale position */
+        drmModeMoveCursor(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
+                          drmmode_crtc->cursor_x, drmmode_crtc->cursor_y);
+        drmmode_crtc->cursor_offscreen = FALSE;
+    }
 
     ret = drmModeSetCursor2(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
                             handle, width, height,
@@ -1716,16 +1774,16 @@ drmmode_cursor_get_pitch_slow(drmmode_crtc_private_ptr drmmode_crtc, int idx, in
     int width  = drmmode_cursor->dimensions[idx].width;
     int height = drmmode_cursor->dimensions[idx].height;
 
-    struct gbm_bo *bo = gbm_create_best_bo(drmmode, FALSE, width, height, DRMMODE_CURSOR_BO);
+    drmmode_bo *bo = drmmode_bo_create(drmmode, FALSE, width, height, DRMMODE_CURSOR_BO);
     if (!bo) {
         /* We couldn't allocate a bo, so we try to guess the pitch */
         *pitch = MAX(width, 64);
         return FALSE;
     }
 
-    *pitch = gbm_bo_get_stride(bo) / drmmode->cpp;
+    *pitch = drmmode_bo_get_stride(bo) / drmmode->cpp;
 
-    gbm_bo_destroy(bo);
+    drmmode_bo_destroy(drmmode, bo);
     return TRUE;
 }
 
@@ -1850,7 +1908,7 @@ drmmode_transform_box_back(Rotation rotation, int image_width, int image_height,
 }
 
 static void
-drmmode_paint_cursor(struct gbm_bo *cursor_bo, int cursor_pitch, int cursor_width, int cursor_height,
+drmmode_paint_cursor(drmmode_bo *cursor_bo, int cursor_pitch, int cursor_width, int cursor_height,
                      const CARD32 * restrict image, int image_width, int image_height,
                      drmmode_crtc_private_ptr restrict drmmode_crtc, int glyph_width, int glyph_height,
                      int rotation, int src_x, int src_y)
@@ -1858,7 +1916,7 @@ drmmode_paint_cursor(struct gbm_bo *cursor_bo, int cursor_pitch, int cursor_widt
     int width_todo;
     int height_todo;
 
-    CARD32 *cursor = gbm_bo_get_map(cursor_bo);
+    CARD32 *cursor = drmmode_bo_get_map(cursor_bo);
 
     /* Clamp to the source image bounds to avoid pointer UB and OOB reads. */
     src_x = MAX(MIN(src_x, image_width - 1), 0);
@@ -1885,8 +1943,8 @@ drmmode_paint_cursor(struct gbm_bo *cursor_bo, int cursor_pitch, int cursor_widt
         /* If rotation changed, the glyph moves to a different region */
         (drmmode_crtc->cursor_rotation != rotation)
        ) {
-        int pitch = gbm_bo_get_stride(cursor_bo);
-        int height = gbm_bo_get_height(cursor_bo);
+        int pitch = drmmode_bo_get_stride(cursor_bo);
+        int height = drmmode_bo_get_height(cursor_bo);
         memset(cursor, 0, pitch * height);
 
         /* Since we already cleared the buffer, no need to clear it again below */
@@ -2167,7 +2225,7 @@ drmmode_set_target_scanout_pixmap_cpu(xf86CrtcPtr crtc, PixmapPtr ppix,
                                            crtc->randr_crtc->pScreen,
                                            NULL);
     }
-    ppix->devPrivate.ptr = gbm_bo_get_map(ppriv->backing_bo);
+    ppix->devPrivate.ptr = drmmode_bo_get_map(ppriv->backing_bo);
     DamageRegister(&ppix->drawable, ppriv->secondary_damage);
 
     if (ppriv->fb_id == 0) {
@@ -2175,7 +2233,7 @@ drmmode_set_target_scanout_pixmap_cpu(xf86CrtcPtr crtc, PixmapPtr ppix,
                      ppix->drawable.height,
                      ppix->drawable.depth,
                      ppix->drawable.bitsPerPixel,
-                     ppix->devKind, gbm_bo_get_handle(ppriv->backing_bo).s32, &ppriv->fb_id);
+                     ppix->devKind, drmmode_bo_get_handle(ppriv->backing_bo), &ppriv->fb_id);
     }
     *target = ppix;
     return TRUE;
@@ -2228,23 +2286,23 @@ drmmode_clear_pixmap(PixmapPtr pixmap)
     }
 }
 
-static struct gbm_bo*
+static drmmode_bo*
 drmmode_shadow_fb_allocate(xf86CrtcPtr crtc, int width, int height,
                            uint32_t *fb_id)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmmode_ptr drmmode = drmmode_crtc->drmmode;
 
-    struct gbm_bo *ret = gbm_create_best_bo(drmmode, !drmmode->glamor_gbm, width, height, DRMMODE_FRONT_BO);
+    drmmode_bo *ret = drmmode_bo_create(drmmode, !drmmode->glamor_gbm, width, height, DRMMODE_FRONT_BO);
     if (ret == NULL) {
         xf86DrvMsg(crtc->scrn->scrnIndex, X_ERROR,
                "Couldn't allocate shadow memory for rotated CRTC\n");
         return NULL;
     }
 
-    if (drmmode_bo_import(drmmode, ret, fb_id)) {
+    if (drmmode_bo_add_fb(drmmode, ret, fb_id)) {
         ErrorF("failed to add rotate fb\n");
-        gbm_bo_destroy(ret);
+        drmmode_bo_destroy(drmmode, ret);
         return NULL;
     }
 
@@ -2282,11 +2340,11 @@ drmmode_create_pixmap_header(ScreenPtr pScreen, int width, int height,
 }
 
 static Bool
-drmmode_set_pixmap_bo(drmmode_ptr drmmode, PixmapPtr pixmap, struct gbm_bo *bo);
+drmmode_set_pixmap_bo(drmmode_ptr drmmode, PixmapPtr pixmap, drmmode_bo *bo);
 
 static PixmapPtr
 drmmode_shadow_fb_create(xf86CrtcPtr crtc, void *data, int width, int height,
-                         struct gbm_bo **bo, uint32_t *fb_id)
+                         drmmode_bo **bo, uint32_t *fb_id)
 {
     ScrnInfoPtr scrn = crtc->scrn;
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
@@ -2311,8 +2369,8 @@ drmmode_shadow_fb_create(xf86CrtcPtr crtc, void *data, int width, int height,
         return NULL;
     }
 
-    pPixData = gbm_bo_get_map(*bo);
-    pitch = gbm_bo_get_stride(*bo);
+    pPixData = drmmode_bo_get_map(*bo);
+    pitch = drmmode_bo_get_stride(*bo);
 
     pixmap = drmmode_create_pixmap_header(scrn->pScreen,
                                           width, height,
@@ -2344,7 +2402,7 @@ drmmode_shadow_create(xf86CrtcPtr crtc, void *data, int width, int height)
 
 static void
 drmmode_shadow_fb_destroy(xf86CrtcPtr crtc, PixmapPtr pixmap,
-                          void *data, struct gbm_bo *bo, uint32_t *fb_id)
+                          void *data, drmmode_bo *bo, uint32_t *fb_id)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmmode_ptr drmmode = drmmode_crtc->drmmode;
@@ -2355,7 +2413,7 @@ drmmode_shadow_fb_destroy(xf86CrtcPtr crtc, PixmapPtr pixmap,
         drmModeRmFB(drmmode->fd, *fb_id);
         *fb_id = 0;
 
-        gbm_bo_destroy(bo);
+        drmmode_bo_destroy(drmmode, bo);
     }
 }
 
@@ -3204,10 +3262,11 @@ drmmode_output_get_modes(xf86OutputPtr output)
         koutput_get_prop_blob(drmmode->fd, koutput, "EDID");
 
     if (drmmode_output->edid_blob) {
-        mon = xf86InterpretEDID(output->scrn->scrnIndex,
-                                drmmode_output->edid_blob->data);
-        if (mon && drmmode_output->edid_blob->length > 128)
-            mon->flags |= MONITOR_EDID_COMPLETE_RAWDATA;
+        mon = xf86ParseEDID(output->scrn, drmmode_output->edid_blob->data,
+                            drmmode_output->edid_blob->length);
+        if (mon) {
+            xf86DoInterpretHDRMetadata(mon);
+        }
     }
     xf86OutputSetEDID(output, mon);
 
@@ -3890,7 +3949,7 @@ drmmode_clones_init(ScrnInfoPtr scrn, drmmode_ptr drmmode, drmModeResPtr mode_re
 }
 
 static Bool
-drmmode_set_pixmap_bo(drmmode_ptr drmmode, PixmapPtr pixmap, struct gbm_bo *bo)
+drmmode_set_pixmap_bo(drmmode_ptr drmmode, PixmapPtr pixmap, drmmode_bo *bo)
 {
 #ifdef GLAMOR
     ScrnInfoPtr scrn = drmmode->scrn;
@@ -3899,8 +3958,8 @@ drmmode_set_pixmap_bo(drmmode_ptr drmmode, PixmapPtr pixmap, struct gbm_bo *bo)
     if (!drmmode->glamor_gbm)
         return TRUE;
 
-    if (!ms->glamor.egl_create_textured_pixmap_from_gbm_bo(pixmap, bo,
-                                                           gbm_bo_get_used_modifiers(bo))) {
+    if (!ms->glamor.egl_create_textured_pixmap_from_gbm_bo(pixmap, bo->gbm,
+                                                           gbm_bo_get_used_modifiers(bo->gbm))) {
         xf86DrvMsg(scrn->scrnIndex, X_ERROR, "Failed to create pixmap\n");
         return FALSE;
     }
@@ -3927,7 +3986,7 @@ drmmode_xf86crtc_resize(ScrnInfoPtr scrn, int width, int height)
     xf86CrtcConfigPtr xf86_config = XF86_CRTC_CONFIG_PTR(scrn);
     modesettingPtr ms = modesettingPTR(scrn);
     drmmode_ptr drmmode = &ms->drmmode;
-    struct gbm_bo *old_front;
+    drmmode_bo *old_front;
     ScreenPtr screen = xf86ScrnToScreen(scrn);
     uint32_t old_fb_id;
     int i, pitch, old_width, old_height, old_pitch;
@@ -3944,23 +4003,23 @@ drmmode_xf86crtc_resize(ScrnInfoPtr scrn, int width, int height)
 
     old_width = scrn->virtualX;
     old_height = scrn->virtualY;
-    old_pitch = gbm_bo_get_stride(drmmode->front_bo);
+    old_pitch = drmmode_bo_get_stride(drmmode->front_bo);
     old_front = drmmode->front_bo;
     old_fb_id = drmmode->fb_id;
     drmmode->fb_id = 0;
 
-    drmmode->front_bo = gbm_create_best_bo(drmmode, !drmmode->glamor_gbm, width, height, DRMMODE_FRONT_BO);
+    drmmode->front_bo = drmmode_bo_create(drmmode, !drmmode->glamor_gbm, width, height, DRMMODE_FRONT_BO);
     if (!drmmode->front_bo)
         goto fail;
 
-    pitch = gbm_bo_get_stride(drmmode->front_bo);
+    pitch = drmmode_bo_get_stride(drmmode->front_bo);
 
     scrn->virtualX = width;
     scrn->virtualY = height;
     scrn->displayWidth = pitch / kcpp;
 
     if (!drmmode->glamor_gbm) {
-        new_pixels = gbm_bo_get_map(drmmode->front_bo);
+        new_pixels = drmmode_bo_get_map(drmmode->front_bo);
     }
 
     if (drmmode->shadow_enable) {
@@ -4000,12 +4059,12 @@ drmmode_xf86crtc_resize(ScrnInfoPtr scrn, int width, int height)
     if (old_fb_id)
         drmModeRmFB(drmmode->fd, old_fb_id);
 
-    gbm_bo_destroy(old_front);
+    drmmode_bo_destroy(drmmode, old_front);
 
     return TRUE;
 
  fail:
-    gbm_bo_destroy(drmmode->front_bo);
+    drmmode_bo_destroy(drmmode, drmmode->front_bo);
     drmmode->front_bo = old_front;
     scrn->virtualX = old_width;
     scrn->virtualY = old_height;
@@ -4692,7 +4751,7 @@ drmmode_reset_cursor(drmmode_crtc_private_ptr drmmode_crtc)
 static void drmmode_probe_cursor_size(xf86CrtcPtr crtc)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
-    uint32_t handle = gbm_bo_get_handle(drmmode_crtc->cursor.bo).u32;
+    uint32_t handle = drmmode_bo_get_handle(drmmode_crtc->cursor.bo);
     drmmode_ptr drmmode = drmmode_crtc->drmmode;
     drmmode_cursor_ptr drmmode_cursor = &drmmode_crtc->cursor;
     int width, height, size;
@@ -4718,6 +4777,9 @@ static void drmmode_probe_cursor_size(xf86CrtcPtr crtc)
 
     min_width = max_width;
     min_height = max_height;
+
+    /* A tiny cursor at the current position may lie outside the CRTC */
+    drmModeMoveCursor(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id, 0, 0);
 
     /* probe square min first */
     for (size = 1; size <= max_width &&
@@ -4758,6 +4820,8 @@ static void drmmode_probe_cursor_size(xf86CrtcPtr crtc)
     }
 
     drmModeSetCursor2(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id, 0, 0, 0, 0, 0);
+    /* The plane is off at the probe position; drmmode_set_cursor restores it. */
+    drmmode_crtc->cursor_offscreen = TRUE;
 
     if (min_width == max_width && min_height == max_height) {
         xf86DrvMsgVerb(crtc->scrn->scrnIndex, X_INFO, MS_LOGLEVEL_DEBUG,
@@ -4834,12 +4898,12 @@ drmmode_create_initial_bos(ScrnInfoPtr pScrn, drmmode_ptr drmmode)
     width = pScrn->virtualX;
     height = pScrn->virtualY;
 
-    drmmode->front_bo = gbm_create_best_bo(drmmode, !drmmode->glamor_gbm, width, height, DRMMODE_FRONT_BO);
+    drmmode->front_bo = drmmode_bo_create(drmmode, !drmmode->glamor_gbm, width, height, DRMMODE_FRONT_BO);
     if (!drmmode->front_bo) {
         return FALSE;
     }
 
-    pScrn->displayWidth = gbm_bo_get_stride(drmmode->front_bo) / cpp;
+    pScrn->displayWidth = drmmode_bo_get_stride(drmmode->front_bo) / cpp;
 
     for (int i = 0; i < xf86_config->num_crtc; i++) {
         xf86CrtcPtr crtc = xf86_config->crtc[i];
@@ -4860,13 +4924,13 @@ drmmode_create_initial_bos(ScrnInfoPtr pScrn, drmmode_ptr drmmode)
         min_width  = MIN(width, min_width);
         min_height = MIN(height, min_height);
 
-        drmmode_crtc->cursor.bo = gbm_create_best_bo(drmmode, TRUE, width, height, DRMMODE_CURSOR_BO);
+        drmmode_crtc->cursor.bo = drmmode_bo_create(drmmode, TRUE, width, height, DRMMODE_CURSOR_BO);
         if (!drmmode_crtc->cursor.bo) {
-            gbm_bo_destroy(drmmode->front_bo);
+            drmmode_bo_destroy(drmmode, drmmode->front_bo);
             for (int j = 0; j < i; j++) {
                 xf86CrtcPtr free_crtc = xf86_config->crtc[j];
                 drmmode_crtc_private_ptr free_drmmode_crtc = free_crtc->driver_private;
-                gbm_bo_destroy(free_drmmode_crtc->cursor.bo);
+                drmmode_bo_destroy(drmmode, free_drmmode_crtc->cursor.bo);
                 free_drmmode_crtc->cursor.bo = NULL;
             }
             return FALSE;
@@ -4890,13 +4954,13 @@ drmmode_free_bos(ScrnInfoPtr pScrn, drmmode_ptr drmmode)
         drmmode->fb_id = 0;
     }
 
-    gbm_bo_destroy(drmmode->front_bo);
+    drmmode_bo_destroy(drmmode, drmmode->front_bo);
 
     for (i = 0; i < xf86_config->num_crtc; i++) {
         xf86CrtcPtr crtc = xf86_config->crtc[i];
         drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
 
-        gbm_bo_destroy(drmmode_crtc->cursor.bo);
+        drmmode_bo_destroy(drmmode, drmmode_crtc->cursor.bo);
         drmmode_destroy_tearfree_shadow(crtc);
     }
 }

@@ -13,46 +13,52 @@ env:
 
 on:
     push:
+        branches:
+            - master
+            - 'release/**'
+            - 'qemu/**'
+        tags:
+            - '**'
     pull_request:
 
 # If a ref is pushed again (or a PR gets a new commit) while its previous run is
 # still in flight, cancel the stale run — only the newest commit needs building.
 # Keyed by ref, so each branch/PR is independent.
 concurrency:
-    group: ${{ github.workflow }}-${{ github.ref }}
+    group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
     cancel-in-progress: true
 
 jobs:
     xserver-build-ubuntu-no-gbm:
+        needs: ubuntu-deps-image
+        if: >-
+            !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
+            needs.ubuntu-deps-image.outputs.available == 'true'
         env:
             MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dgbm=false -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
             LIBGL_ALWAYS_SOFTWARE: 1
             GALLIUM_DRIVER: llvmpipe
             PIGLIT_PLATFORM: x11_egl
+            X11_PREFIX: /opt/x11
+            X11_BUILD_DIR: /opt/x11-build
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: read
+        container:
+            image: ${{ needs.ubuntu-deps-image.outputs.image }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
         steps:
             - name: Check out repository code
               uses: actions/checkout@v4
-
-            - uses: ./.github/actions/ubuntu-install-pkg
 
             - name: prepare build environment
               run: |
                 MACHINE=`gcc -dumpmachine`
                 echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
                 echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
-                sudo chown root /bin/tar && sudo chmod u+s /bin/tar
-
-            - name: X11 prereq cache
-              uses: actions/cache@v5
-              with:
-                path: |
-                    ${{ env.X11_PREFIX }}
-                    ${{ env.X11_BUILD_DIR }}/xts
-                    ${{ env.X11_BUILD_DIR }}/piglit
-                    ${{ env.X11_BUILD_DIR }}/goxproto
-                key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/ubuntu/install-prereq.sh') }}
-                restore-keys: ${{ runner.name }}-x11-deps-
 
             - name: build and test
               run:  .github/scripts/ubuntu/run-xserver-build-and-test.sh
@@ -66,34 +72,35 @@ jobs:
                       __BUILD/test/piglit-results/*
 
     xserver-build-ubuntu:
+        needs: ubuntu-deps-image
+        if: >-
+            !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
+            needs.ubuntu-deps-image.outputs.available == 'true'
         env:
             MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
             LIBGL_ALWAYS_SOFTWARE: 1
             GALLIUM_DRIVER: llvmpipe
             PIGLIT_PLATFORM: x11_egl
+            X11_PREFIX: /opt/x11
+            X11_BUILD_DIR: /opt/x11-build
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: read
+        container:
+            image: ${{ needs.ubuntu-deps-image.outputs.image }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
         steps:
             - name: Check out repository code
               uses: actions/checkout@v6
-
-            - uses: ./.github/actions/ubuntu-install-pkg
 
             - name: prepare build environment
               run: |
                 MACHINE=`gcc -dumpmachine`
                 echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
                 echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
-
-            - name: X11 prereq cache
-              uses: actions/cache@v5
-              with:
-                path: |
-                    ${{ env.X11_PREFIX }}
-                    ${{ env.X11_BUILD_DIR }}/xts
-                    ${{ env.X11_BUILD_DIR }}/piglit
-                    ${{ env.X11_BUILD_DIR }}/goxproto
-                key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/ubuntu/install-prereq.sh') }}
-                restore-keys: ${{ runner.name }}-x11-deps-
 
             - name: build and test
               run:  .github/scripts/ubuntu/run-xserver-build-and-test.sh
@@ -123,9 +130,11 @@ jobs:
 
             - name: X-NAMESPACE conformance test (Xvfb)
               env:
-                  XNS_XSERVER: ${{ github.workspace }}/__BUILD/hw/vfb/Xvfb
                   XNS_TEST_FLAGS: -v
+              # github.workspace is the host path; inside the container the
+              # workspace is at $GITHUB_WORKSPACE.
               run: |
+                  export XNS_XSERVER="$GITHUB_WORKSPACE/__BUILD/hw/vfb/Xvfb"
                   export LD_LIBRARY_PATH="$X11_PREFIX/lib/$MACHINE:$X11_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
                   ./go-x11proto/contrib/xnamespace/run-xnamespace-test.sh
 
@@ -170,56 +179,150 @@ jobs:
                   echo "::endgroup::"
                   exit "$rc"
 
+    # Decides whether the driver jobs run: compares the staged SDK headers,
+    # Xorg and the library modules of the base and head commits (warnings,
+    # green) and turns red when that comparison itself breaks. Tags skip it;
+    # the driver jobs always run for tags.
     abi-changes-check:
         runs-on: ubuntu-latest
+        needs: ubuntu-deps-image
+        if: >-
+            !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
+            needs.ubuntu-deps-image.outputs.available == 'true' &&
+            !startsWith(github.ref, 'refs/tags/')
+        permissions:
+            contents: read
+            packages: read
+        container:
+            image: ${{ needs.ubuntu-deps-image.outputs.image }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
         outputs:
-            abi_changed: ${{ steps.filter.outputs.abi_changed }}
+            abi_changed: ${{ steps.detect.outputs.abi_changed }}
+            sdk_pipeline_changed: ${{ steps.sdk-pipeline.outputs.changed }}
+        env:
+            BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+            X11_PREFIX: /opt/x11
+            X11_BUILD_DIR: /opt/x11-build
         steps:
             - uses: actions/checkout@v6
               with:
                   fetch-depth: 0
-            - uses: dorny/paths-filter@v3
-              id: filter
+
+            # The stages are built in the deps image, so its tag is part of
+            # the key.
+            - name: stage cache keys
+              id: keys
+              run: |
+                  prefix="abi-stage-${{ needs.ubuntu-deps-image.outputs.tag }}-$(sha256sum abi/build-server.sh | cut -c1-16)"
+                  echo "base=$prefix-$BASE_SHA" >> "$GITHUB_OUTPUT"
+                  echo "head=$prefix-$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+
+            - name: prepare build environment
+              run: |
+                MACHINE=`gcc -dumpmachine`
+                echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
+
+            - name: install libabigail
+              run: apt-get update && apt-get install -y abigail-tools
+
+            # A stage is cached as one tar file at a fixed path (the cache
+            # version includes the path), packed and unpacked here so that
+            # no stored permissions are applied.
+            - name: restore the base stage
+              id: base-cache
+              uses: actions/cache/restore@v5
               with:
-                  filters: |
-                      abi_changed:
-                          - 'include/**'
-                          - 'meson.build'
-                          - 'meson_options.txt'
-                          - 'xorg-server.pc.in'
-                          - 'xlibre-server.pc.in'
-                          - 'xorg-server.m4'
-                          - 'hw/xfree86/xlibre-server.h.meson.in'
-                          - 'hw/xfree86/drivers/input/inputtest/xf86-input-inputtest-protocol.h'
+                  path: abi-cache/stage.tar
+                  key: ${{ steps.keys.outputs.base }}
+
+            - name: unpack the base stage
+              if: steps.base-cache.outputs.cache-hit == 'true'
+              run: |
+                  mkdir -p abi-work/base
+                  tar -xf abi-cache/stage.tar -C abi-work/base \
+                      --no-same-permissions --no-same-owner
+
+            - name: compare base and head
+              id: detect
+              run: .github/scripts/abi-detect.sh abi-work "$BASE_SHA" "$GITHUB_SHA"
+
+            - name: detect SDK pipeline changes
+              id: sdk-pipeline
+              run: |
+                  if git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- .github/workflows/build-xserver.yml; then
+                      echo "changed=false" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "changed=true" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - name: pack the base stage
+              id: pack-base
+              if: always() && steps.detect.outputs.base_staged == 'true' && steps.base-cache.outputs.cache-hit != 'true'
+              run: |
+                  mkdir -p abi-cache
+                  tar -cf abi-cache/stage.tar -C abi-work/base --mode=u+rwX root
+
+            - name: save the base stage
+              if: always() && steps.pack-base.outcome == 'success'
+              uses: actions/cache/save@v5
+              with:
+                  path: abi-cache/stage.tar
+                  key: ${{ steps.keys.outputs.base }}
+
+            - name: pack the head stage
+              id: pack-head
+              if: always() && steps.detect.outputs.head_staged == 'true'
+              run: |
+                  mkdir -p abi-cache
+                  tar -cf abi-cache/stage.tar -C abi-work/head --mode=u+rwX root
+
+            - name: save the head stage
+              if: always() && steps.pack-head.outcome == 'success'
+              uses: actions/cache/save@v5
+              with:
+                  path: abi-cache/stage.tar
+                  key: ${{ steps.keys.outputs.head }}
+
+            - name: keep the reports
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: abi-detect
+                  path: abi-work/reports
+                  if-no-files-found: ignore
 
     xserver-build-ubuntu-debug:
+        needs: ubuntu-deps-image
+        if: >-
+            !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
+            needs.ubuntu-deps-image.outputs.available == 'true'
         env:
             MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxephyr=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
             LIBGL_ALWAYS_SOFTWARE: 1
             GALLIUM_DRIVER: llvmpipe
             PIGLIT_PLATFORM: x11_egl
+            X11_PREFIX: /opt/x11
+            X11_BUILD_DIR: /opt/x11-build
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: read
+        container:
+            image: ${{ needs.ubuntu-deps-image.outputs.image }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
         steps:
             - name: Check out repository code
               uses: actions/checkout@v6
-
-            - uses: ./.github/actions/ubuntu-install-pkg
 
             - name: prepare build environment
               run: |
                 MACHINE=`gcc -dumpmachine`
                 echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
                 echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
-
-            - name: X11 prereq cache
-              uses: actions/cache@v5
-              with:
-                path: |
-                    ${{ env.X11_PREFIX }}
-                    ${{ env.X11_BUILD_DIR }}/xts
-                    ${{ env.X11_BUILD_DIR }}/piglit
-                key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/ubuntu/install-prereq.sh') }}
-                restore-keys: ${{ runner.name }}-x11-deps-
 
             - name: build and test
               run:  .github/scripts/ubuntu/run-xserver-build-and-test.sh
@@ -232,24 +335,33 @@ jobs:
                       __BUILD/meson-logs/*
                       __BUILD/test/piglit-results/*
 
-    xserver-build-ubuntu-valgrind:
-        # Dedicated lane for the pyxtest suite under valgrind memcheck
-        # (out-of-bounds reads/writes, use-after-free, uninitialised-value
-        # use). Kept separate from xserver-build-ubuntu* because valgrind is
-        # slow and this only needs Xvfb, not the full DDX/XTS/piglit matrix.
+    xserver-unit-asan:
+        # Run the real XTEST request-path regression under ASan. The ordinary
+        # unit suite only observes BadValue; ASan catches the historical
+        # one-element stack write past valuators[MAX_VALUATORS].
+        needs: ubuntu-deps-image
+        if: >-
+            !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
+            needs.ubuntu-deps-image.outputs.available == 'true'
         env:
-            MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxorg=false -Dxvfb=true -Dxnest=false -Dxephyr=false -Dwerror=true
+            MESON_BUILDDIR: "__BUILD-asan"
+            MESON_ARGS: --buildtype=debug -Db_sanitize=address -Dprefix=/usr -Dwerror=true -Dxcsecurity=true -Dgbm=false -Dxorg=true -Dxvfb=false -Dxnest=false -Dxephyr=false -Dxfbdev=false -Dtest_xephyr_gles=false
+            ASAN_OPTIONS: detect_leaks=0:halt_on_error=1
+            XLIBRE_TEST: xtest_test
+            X11_PREFIX: /opt/x11
+            X11_BUILD_DIR: /opt/x11-build
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: read
+        container:
+            image: ${{ needs.ubuntu-deps-image.outputs.image }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
         steps:
             - name: Check out repository code
               uses: actions/checkout@v6
-
-            - uses: ./.github/actions/ubuntu-install-pkg
-
-            - name: Install valgrind (separate from install-pkg to work around Ubuntu mirror races on libc6-dbg)
-              run: |
-                  sudo apt-get update
-                  sudo apt-get install -y valgrind
 
             - name: prepare build environment
               run: |
@@ -257,13 +369,55 @@ jobs:
                 echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
                 echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
 
-            - name: X11 prereq cache
-              uses: actions/cache@v5
+            - name: build unit-test binary with AddressSanitizer
+              run: .github/scripts/meson-build.sh --skip-test
+
+            - name: run XTEST request-path test under AddressSanitizer
+              run: meson test -C "$MESON_BUILDDIR" unit --no-rebuild --print-errorlogs
+
+            - name: archive ASan build logs
+              if: always()
+              uses: actions/upload-artifact@v4
               with:
-                path: |
-                    ${{ env.X11_PREFIX }}
-                key: ${{ runner.name }}-x11-deps-xorgproto-${{ hashFiles('.github/scripts/ubuntu/run-pyxtest-valgrind.sh') }}
-                restore-keys: ${{ runner.name }}-x11-deps-xorgproto-
+                  name: unit-asan-logs
+                  path: ${{ env.MESON_BUILDDIR }}/meson-logs/*
+
+    xserver-build-ubuntu-valgrind:
+        # Dedicated lane for the pyxtest suite under valgrind memcheck
+        # (out-of-bounds reads/writes, use-after-free, uninitialised-value
+        # use). Kept separate from xserver-build-ubuntu* because valgrind is
+        # slow and this only needs Xvfb, not the full DDX/XTS/piglit matrix.
+        needs: ubuntu-deps-image
+        if: >-
+            !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
+            needs.ubuntu-deps-image.outputs.available == 'true'
+        env:
+            MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxorg=false -Dxvfb=true -Dxnest=false -Dxephyr=false -Dwerror=true
+            X11_PREFIX: /opt/x11
+            X11_BUILD_DIR: /opt/x11-build
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: read
+        container:
+            image: ${{ needs.ubuntu-deps-image.outputs.image }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v6
+
+            - name: Install valgrind (separate from install-pkg to work around Ubuntu mirror races on libc6-dbg)
+              run: |
+                  apt-get update
+                  apt-get install -y valgrind
+
+            - name: prepare build environment
+              run: |
+                MACHINE=`gcc -dumpmachine`
+                echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
+                echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
 
             - name: build and run pyxtest under valgrind
               run:  .github/scripts/ubuntu/run-pyxtest-valgrind.sh
@@ -288,42 +442,60 @@ jobs:
                   if-no-files-found: ignore
 
     ubuntu-deps-image:
+        # Each event run ensures the content-addressed base image exists.
+        # Push and PR workflows have separate concurrency groups so neither
+        # event cancels the other when both are required by the CI gate.
         # Content-addressed base image (apt deps + from-source prereqs baked in),
-        # consumed by build-sdk-image below. The tag is a hash of the image's
-        # build inputs (Dockerfile + the install scripts + conf.sh/util.sh), and
-        # we build only if that tag is missing — an unchanged image is reused on
-        # ANY branch (a few-second existence check, no ~15min rebuild); a branch
-        # that changes the deps automatically gets its own image, so the SDK it
-        # builds is never stale. :latest is only moved by master. Replaces the
-        # standalone ubuntu-deps-image.yml. Gated like build-sdk-image since the
-        # SDK is its only consumer.
+        # consumed by the Ubuntu xserver jobs, abi-changes-check and
+        # build-sdk-image. The tag is a hash of the image's build inputs
+        # (Dockerfile, package/prereq scripts, conf.sh, util.sh and the
+        # checkout helper), including tracked file modes and paths. Build only
+        # if that tag is missing — an unchanged image is reused on ANY
+        # branch (a few-second existence check, no ~15min rebuild); a branch
+        # that changes the deps automatically gets its own image, so nothing
+        # built on it is stale. :latest is only moved by master. Running the
+        # Ubuntu jobs in this image keeps them off the runner's apt sources.
         runs-on: ubuntu-latest
-        needs: abi-changes-check
-        if: needs.abi-changes-check.outputs.abi_changed == 'true' || startsWith(github.ref, 'refs/tags/')
         permissions:
             contents: read
             packages: write
         outputs:
             tag: ${{ steps.tag.outputs.tag }}
+            image: ${{ steps.image.outputs.image }}
+            available: ${{ steps.image.outputs.available }}
         steps:
             - uses: actions/checkout@v6
             - id: tag
               run: |
-                  echo "tag=$(cat .github/docker/ubuntu/Dockerfile \
-                                   .github/scripts/ubuntu/install-pkg.sh \
-                                   .github/scripts/ubuntu/install-prereq.sh \
-                                   .github/scripts/conf.sh \
-                                   .github/scripts/util.sh \
-                               | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+                  tag=$(git ls-files -s -- \
+                            .github/docker/ubuntu/Dockerfile \
+                            .github/scripts/ubuntu/install-pkg.sh \
+                            .github/scripts/ubuntu/install-prereq.sh \
+                            .github/scripts/conf.sh \
+                            .github/scripts/util.sh \
+                            .github/scripts/git-smart-checkout.sh \
+                        | sha256sum | cut -c1-16)
+                  echo "tag=$tag" >> "$GITHUB_OUTPUT"
             - name: Log in to GHCR
               run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            - name: Build ubuntu deps image if missing
+            - name: Build or reuse Ubuntu deps image
+              id: image
+              env:
+                  FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
               run: |
                   set -eux
                   img="ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/xserver-ubuntu-build"
                   tag="${{ steps.tag.outputs.tag }}"
                   if docker manifest inspect "$img:$tag" >/dev/null 2>&1; then
                       echo "image $img:$tag already exists — reusing"
+                      available=true
+                  elif [ "$FORK_PR" = true ]; then
+                      # Fork PR tokens cannot push packages. If this exact
+                      # dependency image is not already published by a trusted
+                      # run, leave the consumers skipped rather than using a
+                      # stale image or attempting a denied push.
+                      echo "::notice::Ubuntu deps inputs changed in this fork PR; no matching trusted image exists. Ubuntu image consumers will be skipped."
+                      available=false
                   else
                       docker build -t "$img:$tag" -f .github/docker/ubuntu/Dockerfile .
                       docker push "$img:$tag"
@@ -331,6 +503,13 @@ jobs:
                           docker tag "$img:$tag" "$img:latest"
                           docker push "$img:latest"
                       fi
+                      available=true
+                  fi
+                  echo "available=$available" >> "$GITHUB_OUTPUT"
+                  if [ "$available" = true ]; then
+                      echo "image=$img:$tag" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "image=" >> "$GITHUB_OUTPUT"
                   fi
 
     build-sdk-image:
@@ -344,10 +523,21 @@ jobs:
         needs:
             - abi-changes-check
             - ubuntu-deps-image
-        if: needs.abi-changes-check.outputs.abi_changed == 'true' || startsWith(github.ref, 'refs/tags/')
+        if: >-
+            !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
+            needs.ubuntu-deps-image.outputs.available == 'true' &&
+            (needs.abi-changes-check.outputs.abi_changed == 'true' ||
+             needs.abi-changes-check.result == 'failure' ||
+             needs.abi-changes-check.outputs.sdk_pipeline_changed == 'true' ||
+             startsWith(github.ref, 'refs/tags/'))
         permissions:
             contents: read
             packages: write
+        env:
+            FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+        outputs:
+            image: ${{ steps.sdk.outputs.image }}
+            artifact: ${{ steps.sdk.outputs.artifact }}
         steps:
             - name: Check out repository code
               uses: actions/checkout@v6
@@ -356,20 +546,47 @@ jobs:
               run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
             - name: Build and push SDK image (xserver-sdk:<sha>)
+              id: sdk
               run: |
                   set -eux
                   owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
                   base="ghcr.io/$owner/xserver-ubuntu-build:${{ needs.ubuntu-deps-image.outputs.tag }}"
                   img="ghcr.io/$owner/xserver-sdk"
                   docker build --build-arg BASE="$base" -t "$img:${GITHUB_SHA}" -f .github/docker/sdk/Dockerfile .
-                  docker push "$img:${GITHUB_SHA}"
+                  if [ "$FORK_PR" = true ]; then
+                      cid=$(docker create "$img:${GITHUB_SHA}")
+                      docker cp "$cid:/opt/x11" - > "$RUNNER_TEMP/xserver-sdk.tar"
+                      docker rm "$cid"
+                      echo "image=$base" >> "$GITHUB_OUTPUT"
+                      echo "artifact=true" >> "$GITHUB_OUTPUT"
+                  else
+                      docker push "$img:${GITHUB_SHA}"
+                      echo "image=$img:${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+                      echo "artifact=false" >> "$GITHUB_OUTPUT"
+                  fi
+
+            - name: Keep the SDK for the driver jobs (fork PRs)
+              if: steps.sdk.outputs.artifact == 'true'
+              uses: actions/upload-artifact@v4
+              with:
+                  name: xserver-sdk
+                  path: ${{ runner.temp }}/xserver-sdk.tar
+                  retention-days: 1
 
     drivers-build-ubuntu:
         needs:
             - build-sdk-image
             - abi-changes-check
-        if: needs.abi-changes-check.outputs.abi_changed == 'true' || startsWith(github.ref, 'refs/tags/')
+        if: >-
+            !cancelled() && needs.build-sdk-image.result == 'success' &&
+            (needs.abi-changes-check.outputs.abi_changed == 'true' ||
+             needs.abi-changes-check.result == 'failure' ||
+             needs.abi-changes-check.outputs.sdk_pipeline_changed == 'true' ||
+             startsWith(github.ref, 'refs/tags/'))
         runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: read
         # The SDK + prereqs live at /opt/x11 in the image; override the
         # workflow-level X11_PREFIX (which points at the host /home/runner path)
         # so conf.sh derives PKG_CONFIG_PATH from the in-image prefix.
@@ -378,11 +595,14 @@ jobs:
             X11_BUILD_DIR: /opt/x11-build
         # Run in the per-commit SDK image: the xserver SDK + all build deps are
         # baked in under /opt/x11, so each driver job only compiles the driver
-        # (no apt, no prereq build, no cache restore). The image is public, so it
-        # pulls anonymously — no credentials / packages permission needed.
+        # (no apt, no prereq build, no cache restore).
         container:
-            image: ghcr.io/x11libre/xserver-sdk:${{ github.sha }}
+            image: ${{ needs.build-sdk-image.outputs.image }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
         strategy:
+            fail-fast: false
             matrix:
                 driver:
                     - input-elographics:25.0.0
@@ -396,9 +616,9 @@ jobs:
                     - input-void:25.0.0
                     - input-wacom:25.0.0
                     - video-amdgpu:25.0.0
-                    - video-apm:25.0.0
+                    - video-apm:25.0.1
                     - video-ark:25.0.0
-                    - video-ast:25.0.0
+                    - video-ast:25.0.1
                     - video-ati:25.0.0
                     - video-chips:25.0.0
                     - video-cirrus:25.0.0
@@ -408,14 +628,14 @@ jobs:
                     - video-geode:25.0.0
                     - video-i128:25.0.0
                     - video-i740:25.0.0
-                    - video-intel:25.0.1
+                    - video-intel:25.0.3
                     - video-mach64:25.0.0
                     - video-mga:25.0.0
                     - video-neomagic:25.0.0
                     - video-nested:25.0.0
                     - video-nouveau:25.0.0
                     - video-nv:25.0.0
-                    - video-omap:25.0.0
+                    - video-omap:25.0.1
                     - video-qxl:25.0.0
                     - video-r128:25.0.0
                     - video-rendition:25.0.0
@@ -437,23 +657,89 @@ jobs:
                     - video-v4l:25.0.1
                     - video-vbox:25.0.0
                     - video-voodoo:25.0.0
-                    - video-xgi:25.0.0
+                    - video-xgi:25.0.2
         steps:
             - name: Check out repository code
               uses: actions/checkout@v4
 
+            - name: Fetch the SDK (fork PRs)
+              if: needs.build-sdk-image.outputs.artifact == 'true'
+              uses: actions/download-artifact@v4
+              with:
+                  name: xserver-sdk
+                  path: sdk-artifact
+
+            - name: Install the SDK (fork PRs)
+              if: needs.build-sdk-image.outputs.artifact == 'true'
+              run: tar -xf sdk-artifact/xserver-sdk.tar -C /opt
+
+            - name: libdrm with omap
+              if: startsWith(matrix.driver, 'video-omap:')
+              run: .github/scripts/ubuntu/install-prereq-drivers.sh
+
             - name: compile driver ${{ matrix.driver }}
               run: .github/scripts/ubuntu/compile-driver-single.sh ${{ matrix.driver }}
 
-    xserver-build-mingw32-ubuntu:
+    mingw32-deps-image:
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
         runs-on: ubuntu-latest
+        concurrency:
+            group: mingw32-deps-image-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+            cancel-in-progress: false
+        permissions:
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: |
+                  {
+                      git ls-files -z .github/scripts | sort -z | xargs -0 sha256sum
+                      sha256sum .github/docker/mingw32/Dockerfile \
+                          .github/actions/build-container-image/action.yml \
+                          .github/actions/build-mingw32-image/action.yml
+                  } | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/tag"
+                  echo "tag=$(cat "$RUNNER_TEMP/tag")" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Build, publish and verify MinGW32 image
+              uses: ./.github/actions/build-mingw32-image
+              with:
+                  image: ghcr.io/x11libre/xserver-mingw32-build
+                  tag: ${{ steps.tag.outputs.tag }}
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v flex && command -v bison && command -v i686-w64-mingw32-gcc && test -d /usr/i686-w64-mingw32/lib
+
+    xserver-build-mingw32-ubuntu:
+        needs: mingw32-deps-image
+        if: >-
+            !cancelled() && needs.mingw32-deps-image.result == 'success'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: read
+        container:
+            image: ghcr.io/x11libre/xserver-mingw32-build:${{ needs.mingw32-deps-image.outputs.tag }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
         env:
             MESON_ARGS: -Dprefix=/home/runner/x11 --cross-file=.github/scripts/mingw32/cross-i686-w64-mingw32.txt -Dwerror=true -Dglx=false -Dlisten_tcp=true -Dxvmc=true -Dxv=true -Dxvfb=true -Dxnest=true -Dxephyr=true -Dxfbdev=false
         steps:
             - name: Check out repository code
               uses: actions/checkout@v6
-
-            - uses: ./.github/actions/ubuntu-install-pkg
 
             - name: prepare build environment
               run: |
@@ -461,30 +747,10 @@ jobs:
                 echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
                 echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
 
-            - name: X11 prereq cache
-              uses: actions/cache@v5
-              with:
-                path: |
-                    ${{ env.X11_PREFIX }}
-                    ${{ env.X11_BUILD_DIR }}/xts
-                    ${{ env.X11_BUILD_DIR }}/piglit
-                key: ${{ runner.name }}-x11-deps-${{ hashFiles('.github/scripts/mingw32/cross-prereqs-build.sh') }}
-                restore-keys: ${{ runner.name }}-x11-deps-
-
-            - name: install crosscompiler
-              run: sudo apt-get install -y mingw-w64-tools gcc-mingw-w64 gcc-mingw-w64-i686 libz-mingw-w64-dev
-
-            - name: cross prereq
-              run: sudo .github/scripts/mingw32/cross-prereqs-build.sh i686-w64-mingw32
-
             - name: build
               run: .github/scripts/meson-build.sh --run-install
 
     xserver-build-macos:
-        # skip the redundant same-repo PR rebuild (see ubuntu-install-pkg + ubuntu-apt-cache.yml)
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         env:
             MESON_ARGS: -Dprefix=/tmp -Dglx=false -Dxnest=false -Dxfbdev=false
             X11_PREFIX: /Users/runner/x11
@@ -513,8 +779,7 @@ jobs:
               with:
                 path: |
                     ${{ env.X11_PREFIX }}
-                key: ${{ runner.os }}-x11-deps-${{ hashFiles('.github/scripts/macos/install-prereq.sh') }}
-                restore-keys: ${{ runner.os }}-x11-deps-
+                key: ${{ runner.os }}-x11-deps-${{ hashFiles('.github/scripts/macos/install-prereq.sh', '.github/scripts/conf.sh') }}
 
             - name: generic prereq
               run:  .github/scripts/macos/install-prereq.sh
@@ -788,49 +1053,24 @@ jobs:
                   usesh: true
                   run:     ./.github/scripts/openbsd/run-xserver-build.sh
 
-    xserver-build-hurd:
+    alpine-deps-image:
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
         runs-on: ubuntu-latest
-        timeout-minutes: 120
-        env:
-            REPO: ${{ github.repository }}
-            SHA: ${{ github.sha }}
-        steps:
-            - uses: actions/checkout@v6
-            - name: Install QEMU
-              run: |
-                  sudo apt-get update
-                  sudo apt-get install -y qemu-system-x86 qemu-utils openssh-client
-            - name: Boot GNU/Hurd VM and build (Xvfb + Xnest)
-              run: ./.github/scripts/hurd/run-vm-build.sh
-
-    xserver-build-alpine:
-        runs-on: ubuntu-latest
-        container:
-            image: alpine:latest
-        env:
-            # werror stays off here: on musl, libbsd's <bsd/sys/cdefs.h> pulls the
-            # system <sys/cdefs.h>, which emits a #warning ("non-standard ...
-            # deprecated") that -Werror (-Werror=cpp) turns fatal in every TU using
-            # libbsd. That's a musl/libbsd toolchain quirk, not an xserver warning, so
-            # it can't be fixed in-tree (unlike solaris/gentoo/openbsd, now tightened).
-            MESON_ARGS: -Dprefix=/usr -Dxcsecurity=true -Dxorg=true -Dxephyr=true -Dxvfb=true -Dxnest=true -Dxfbdev=false -Dsystemd_logind=false -Dwerror=false
-        steps:
-            # actions/checkout is a JS action; GitHub's bundled Node is
-            # glibc-linked, so musl-based Alpine needs gcompat to run it.
-            - name: prepare JS-action runtime
-              run: apk add --no-cache git gcompat libstdc++ nodejs
-            - name: Check out repository code
-              uses: actions/checkout@v6
-            - name: build
-              run: ./.github/scripts/alpine/run-xserver-build.sh
-
-    gentoo-deps-image:
-        # Content-addressed deps image: tag = hash of the gentoo Dockerfile, and
-        # build only if that tag is missing. An unchanged image is reused on ANY
-        # branch (a few-second existence check, no 22min rebuild); a branch that
-        # edits the Dockerfile automatically gets a fresh image — no waste and no
-        # staleness. :latest is only moved by master.
-        runs-on: ubuntu-latest
+        concurrency:
+            # Keep builds independent per PR. A single global concurrency group
+            # permits only one pending run, cancelling older pending PR jobs.
+            group: alpine-deps-image-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+            cancel-in-progress: false
         permissions:
             contents: read
             packages: write
@@ -839,33 +1079,110 @@ jobs:
         steps:
             - uses: actions/checkout@v6
             - id: tag
-              run: echo "tag=$(sha256sum .github/docker/gentoo/Dockerfile | cut -c1-16)" >> "$GITHUB_OUTPUT"
+              run: |
+                  {
+                      sha256sum .github/docker/alpine/Dockerfile \
+                          .github/scripts/alpine/install-pkg.sh \
+                          .github/actions/build-container-image/action.yml \
+                          .github/actions/build-alpine-image/action.yml
+                  } | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/tag"
+                  echo "tag=$(cat "$RUNNER_TEMP/tag")" >> "$GITHUB_OUTPUT"
             - name: Log in to GHCR
               run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-            - name: Build gentoo deps image if missing
+            - name: Build, publish and verify Alpine image
+              uses: ./.github/actions/build-alpine-image
+              with:
+                  image: ghcr.io/x11libre/xserver-alpine-build
+                  tag: ${{ steps.tag.outputs.tag }}
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v node && command -v git && test -x /usr/local/src/install-pkg.sh
+
+    xserver-build-alpine:
+        needs: alpine-deps-image
+        if: >-
+            !cancelled() && needs.alpine-deps-image.result == 'success'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: read
+        container:
+            image: ghcr.io/x11libre/xserver-alpine-build:${{ needs.alpine-deps-image.outputs.tag }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
+        env:
+            # werror stays off here: on musl, libbsd's <bsd/sys/cdefs.h> pulls the
+            # system <sys/cdefs.h>, which emits a #warning ("non-standard ...
+            # deprecated") that -Werror (-Werror=cpp) turns fatal in every TU using
+            # libbsd. That's a musl/libbsd toolchain quirk, not an xserver warning, so
+            # it can't be fixed in-tree (unlike solaris/gentoo/openbsd, now tightened).
+            MESON_ARGS: -Dprefix=/usr -Dxcsecurity=true -Dxorg=true -Dxephyr=true -Dxvfb=true -Dxnest=true -Dxfbdev=false -Dsystemd_logind=false -Dwerror=false
+        steps:
+            - name: Check out repository code
+              uses: actions/checkout@v6
+            - name: build
+              run: ./.github/scripts/alpine/run-xserver-build.sh
+
+    gentoo-deps-image:
+        # Content-addressed deps image: tag includes the Dockerfile and the
+        # complete shared/distro-specific build action implementation.
+        # Feature-branch PR runs build/publish it; protected head branches use
+        # the corresponding push run and skip this duplicate PR-event lane.
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
+        runs-on: ubuntu-latest
+        concurrency:
+            group: gentoo-deps-image-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+            cancel-in-progress: false
+        permissions:
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: echo "tag=$(sha256sum .github/docker/gentoo/Dockerfile .github/actions/build-container-image/action.yml .github/actions/build-gentoo-image/action.yml | sha256sum | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Build, publish and verify Gentoo image
+              uses: ./.github/actions/build-gentoo-image
+              with:
+                  image: ghcr.io/x11libre/xserver-gentoo-deps
+                  tag: ${{ steps.tag.outputs.tag }}
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v git
+            - name: Update Gentoo latest tag on master
+              if: github.ref == 'refs/heads/master'
               run: |
-                  set -eux
-                  img="ghcr.io/$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')/xserver-gentoo-deps"
-                  tag="${{ steps.tag.outputs.tag }}"
-                  if docker manifest inspect "$img:$tag" >/dev/null 2>&1; then
-                      echo "image $img:$tag already exists — reusing"
-                  else
-                      docker build -t "$img:$tag" -f .github/docker/gentoo/Dockerfile .github/docker/gentoo
-                      docker push "$img:$tag"
-                      if [ "${{ github.ref }}" = "refs/heads/master" ]; then
-                          docker tag "$img:$tag" "$img:latest"
-                          docker push "$img:latest"
-                      fi
-                  fi
+                  img=ghcr.io/x11libre/xserver-gentoo-deps
+                  docker pull "$img:${{ steps.tag.outputs.tag }}"
+                  docker tag "$img:${{ steps.tag.outputs.tag }}" "$img:latest"
+                  docker push "$img:latest"
 
     xserver-build-gentoo:
         runs-on: ubuntu-latest
         needs: gentoo-deps-image
+        permissions:
+            contents: read
+            packages: read
         # Deps image built/reused by gentoo-deps-image above, addressed by
         # content hash so this always runs against matching deps. Only runs
         # meson (~5 min) instead of emerging 115 packages (~20 min).
         container:
             image: ghcr.io/x11libre/xserver-gentoo-deps:${{ needs.gentoo-deps-image.outputs.tag }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
         env:
             MESON_ARGS: -Dprefix=/usr -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxephyr=true -Dxvfb=true -Dxnest=true -Dxfbdev=false -Dsystemd_logind=false
         steps:
@@ -879,7 +1196,7 @@ jobs:
         strategy:
             fail-fast: false
             matrix:
-                rhelver: ['9', '10']
+                rhelver: ['10']
         container:
             # AlmaLinux is an ABI-identical RHEL rebuild; it stands in for
             # RHEL here since the real UBI images can't enable CRB without
@@ -894,10 +1211,6 @@ jobs:
               run: ./.github/scripts/rhel/run-xserver-build.sh
 
     xserver-build-cygwin:
-        # skip the redundant same-repo PR rebuild (see ubuntu-install-pkg + ubuntu-apt-cache.yml)
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: windows-latest
         steps:
             - name: Cygwin packages cache
@@ -923,7 +1236,7 @@ jobs:
 
                   packages: >-
                    binutils, bison, ccache, flex, gcc-core, meson, ninja,
-                   pkg-config, python39, windowsdriproto, xorgproto,
+                   pkg-config, python39, python39-lxml, windowsdriproto, xorgproto,
                    libepoxy-devel, libfontenc-devel, libfreetype-devel,
                    libGL-devel, libnettle-devel, libpixman1-devel,
                    libtirpc-devel, libXRes-devel, libXaw-devel, libXdmcp-devel,
@@ -956,10 +1269,6 @@ jobs:
               run: bash -c 'ninja -C build test'
 
     xserver-build-arch:
-        # skip the redundant same-repo PR rebuild (see ubuntu-install-pkg + ubuntu-apt-cache.yml)
-        if: >-
-            github.event_name != 'pull_request' ||
-            github.event.pull_request.head.repo.full_name != github.repository
         runs-on: ubuntu-latest
         steps:
           - uses: actions/checkout@v6
@@ -982,6 +1291,8 @@ jobs:
 
     check-sign-off:
         name: Check Signed-Off-By
+        permissions:
+            pull-requests: write
         if: github.event_name == 'pull_request'
         runs-on: ubuntu-latest
         env:
@@ -991,6 +1302,15 @@ jobs:
           - uses: live627/check-pr-signoff-action@v1
             with:
                 token: ${{ secrets.GITHUB_TOKEN }}
+
+    ci-gated-automerge-tests:
+        name: Test CI-gated auto-merge
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+            - name: Run auto-merge gate unit tests
+              run: python3 -m unittest discover -s .github/scripts -p 'test_ci_gated_automerge.py' -v
 
     release:
         name: Release pushed tag

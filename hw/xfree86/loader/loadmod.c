@@ -48,6 +48,8 @@
 #include <xorg-config.h>
 
 #include <assert.h>
+#include <stdbool.h>
+
 #include <dirent.h>
 #include <limits.h>
 #include <regex.h>
@@ -60,6 +62,8 @@
 #include "xf86Module.h"
 #include "loader.h"
 #include "xf86Module_priv.h"
+#include "xf86ProcVectorDebug.h"
+
 
 
 typedef struct _pattern {
@@ -70,7 +74,7 @@ typedef struct _pattern {
 /* Prototypes for static functions */
 static char *FindModule(const char *, const char *, PatternPtr);
 static Bool CheckVersion(const char *, XF86ModuleVersionInfo *,
-                         const XF86ModReqInfo *);
+                         const char *, const XF86ModReqInfo *);
 static char *LoaderGetCanonicalName(const char *, PatternPtr);
 static void RemoveChild(ModuleDescPtr);
 
@@ -516,18 +520,20 @@ _LoaderListDir(const char *subdir, const char **patternlist, int *saved_len)
 const char **
 LoaderListDir(const char *subdir, const char **patternlist)
 {
-    int len = 0;
+    size_t len = 0;
     const char **ret = NULL;
-    int subdirlen = strlen(subdir);
-    for (int i = 0; i < sizeof(stdSubdirs) / sizeof(*stdSubdirs); i++) {
-        int prefixsize = sizeof(stdSubdirs[i]);
-        char* dir = malloc(prefixsize + subdirlen);
+    size_t subdirlen = strlen(subdir);
+
+    for (const char **s = stdSubdirs; *s; s++) {
+        size_t prefixsize = strlen(*s);
+        char* dir = malloc(prefixsize + subdirlen + 1);
         if (!dir) {
             free(ret);
             return NULL;
         }
-        memcpy(dir, stdSubdirs[i], prefixsize - 1);
-        memcpy(dir + prefixsize - 1, subdir, subdirlen + 1);
+
+        memcpy(dir, *s, prefixsize);
+        memcpy(dir + prefixsize, subdir, subdirlen + 1);
 
         int sublen = 0;
         const char **subret = _LoaderListDir(dir, patternlist, &sublen);
@@ -536,7 +542,7 @@ LoaderListDir(const char *subdir, const char **patternlist)
             continue;
         }
 
-        int oldlen = len;
+        size_t oldlen = len;
         len += sublen;
         void *tmp = reallocarray(ret, len + 1, sizeof(*ret));
         if (!tmp) {
@@ -545,7 +551,9 @@ LoaderListDir(const char *subdir, const char **patternlist)
         }
 
         ret = tmp;
-        memcpy(ret + oldlen, subret, sublen);
+        for (size_t i = 0; i < sublen; i++) {
+            ret[oldlen + i] = subret[i];
+	}
     }
     if (ret) {
         ret[len] = NULL;
@@ -555,7 +563,7 @@ LoaderListDir(const char *subdir, const char **patternlist)
 
 static Bool
 CheckVersion(const char *module, XF86ModuleVersionInfo * data,
-             const XF86ModReqInfo * req)
+             const char *suffix, const XF86ModReqInfo * req)
 {
     int vercode[4];
     long ver = data->xf86version;
@@ -571,8 +579,8 @@ CheckVersion(const char *module, XF86ModuleVersionInfo * data,
     LogMessageVerb(X_NONE, 1, "\tcompiled for %d.%d.%d", vercode[0], vercode[1], vercode[2]);
     if (vercode[3] != 0)
         LogMessageVerb(X_NONE, 1, ".%d", vercode[3]);
-    LogMessageVerb(X_NONE, 1, ", module version = %d.%d.%d\n", data->majorversion,
-                   data->minorversion, data->patchlevel);
+    LogMessageVerb(X_NONE, 1, ", module version = %d.%d.%d%s\n", data->majorversion,
+                   data->minorversion, data->patchlevel, suffix ? suffix : "");
 
     if (data->moduleclass)
         LogMessageVerb(X_NONE, 2, "\tModule class: %s\n", data->moduleclass);
@@ -762,6 +770,19 @@ static const char *compiled_in_modules[] = {
     NULL
 };
 
+typedef struct {
+    const char *name;
+    XF86ModuleData *data;
+} BuiltinModule;
+
+/*
+ * Modules linked into the server can register their module data here.
+ * Keep the list empty unless a module is explicitly built into Xorg.
+ */
+static const BuiltinModule builtin_modules[] = {
+    { NULL, NULL }
+};
+
 /*
  * LoadModule: load a module
  *
@@ -803,6 +824,9 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
     int noncanonical = 0;
     char *m = NULL;
     const char **cim;
+    const BuiltinModule *builtin;
+    XF86ModuleData *builtin_data = NULL;
+    Bool use_builtin = FALSE;
 
     LogMessageVerb(X_INFO, 3, "LoadModule: \"%s\"", module);
 
@@ -858,6 +882,13 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
             goto LoadModule_exit;
         }
 
+    for (builtin = builtin_modules; builtin->name; builtin++) {
+        if (!noncanonical && !strcmp(m, builtin->name)) {
+            builtin_data = builtin->data;
+            break;
+        }
+    }
+
     if (!name) {
         if (errmaj)
             *errmaj = LDR_BADUSAGE;
@@ -879,11 +910,17 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
     }
 
     /*
-     * if the module name is not a full pathname, we need to
-     * check the elements in the path
+     * Search the configured module path first so an external module can
+     * replace a built-in module with the same canonical name.
      */
-    if (PathIsAbsolute(module))
+    if (PathIsAbsolute(module)) {
         found = Xstrdup(module);
+        if (!found) {
+            if (errmaj)
+                *errmaj = LDR_NOMEM;
+            goto LoadModule_fail;
+        }
+    }
     path_elem = pathlist;
     while (!found && *path_elem != NULL) {
         found = FindModule(m, *path_elem, patterns);
@@ -898,18 +935,21 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
         }
     }
 
-    /*
-     * did we find the module?
-     */
-    if (!found) {
+    if (found) {
+        ret->handle = LoaderOpen(found, errmaj);
+        if (ret->handle == NULL)
+            goto LoadModule_fail;
+    }
+    else if (builtin_data) {
+        use_builtin = TRUE;
+        LogMessageVerb(X_INFO, 3, "Module \"%s\" is built into the server\n", m);
+    }
+    else {
         LogMessage(X_WARNING, "Warning, couldn't open module %s\n", module);
         if (errmaj)
             *errmaj = LDR_NOENT;
         goto LoadModule_fail;
     }
-    ret->handle = LoaderOpen(found, errmaj);
-    if (ret->handle == NULL)
-        goto LoadModule_fail;
 
     /* drop any explicit suffix from the module name */
     p = strchr(name, '.');
@@ -926,18 +966,26 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
             *errmaj = LDR_NOMEM;
         goto LoadModule_fail;
     }
-    initdata = LoaderSymbolFromModule(ret, p);
+    initdata = use_builtin ? builtin_data : LoaderSymbolFromModule(ret, p);
     if (initdata) {
         ModuleSetupProc setup;
         ModuleTearDownProc teardown;
         XF86ModuleVersionInfo *vers;
+        const char *suffix = NULL;
+        char *s;
 
         vers = initdata->vers;
         setup = initdata->setup;
         teardown = initdata->teardown;
 
+        /* optional, see XF86_MODULE_VERSION_SUFFIX */
+        if (asprintf(&s, "%sModuleVersionSuffix", name) != -1) {
+            suffix = LoaderSymbolFromModule(ret, s);
+            free(s);
+        }
+
         if (vers) {
-            if (!CheckVersion(module, vers, modreq)) {
+            if (!CheckVersion(module, vers, suffix, modreq)) {
                 if (errmaj)
                     *errmaj = LDR_MISMATCH;
                 goto LoadModule_fail;
@@ -950,10 +998,9 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
                 *errmaj = LDR_INVALID;
             goto LoadModule_fail;
         }
-        if (setup)
-            ret->SetupProc = setup;
-        if (teardown)
-            ret->TearDownProc = teardown;
+        /* Setup and teardown callbacks are optional for a module. */
+        ret->SetupProc = setup;
+        ret->TearDownProc = teardown;
         ret->VersionInfo = vers;
     }
     else {
@@ -965,7 +1012,20 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq,
         goto LoadModule_fail;
     }
     if (ret->SetupProc) {
+#ifdef XF86_PROC_VECTOR_DEBUG
+        bool monitor_proc_vectors =
+            ret->VersionInfo && ret->VersionInfo->moduleclass &&
+            (strstr(ret->VersionInfo->moduleclass, "Video Driver") ||
+             strstr(ret->VersionInfo->moduleclass, "XInput Driver"));
+        xf86ProcVectorDebugSnapshot proc_vector_snapshot;
+        if (monitor_proc_vectors)
+            xf86ProcVectorDebugBegin(&proc_vector_snapshot);
+#endif
         ret->TearDownData = ret->SetupProc(ret, options, errmaj, NULL);
+#ifdef XF86_PROC_VECTOR_DEBUG
+        if (monitor_proc_vectors)
+            xf86ProcVectorDebugEnd(&proc_vector_snapshot, module, "SetupProc");
+#endif
         if (!ret->TearDownData) {
             goto LoadModule_fail;
         }

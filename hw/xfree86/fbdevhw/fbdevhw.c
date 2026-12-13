@@ -52,6 +52,8 @@ _X_EXPORT XF86ModuleData fbdevhwModuleData = {
     .vers = &fbdevHWVersRec
 };
 
+XF86_MODULE_VERSION_SUFFIX(fbdevhw, PACKAGE_VERSION_SUFFIX);
+
 /* -------------------------------------------------------------------- */
 /* our private data, and two functions to allocate/free this            */
 
@@ -98,8 +100,8 @@ fbdevHWGetRec(ScrnInfoPtr pScrn)
     if (FBDEVHWPTR(pScrn) != NULL)
         return TRUE;
 
-    FBDEVHWPTRLVAL(pScrn) = XNFcallocarray(1, sizeof(fbdevHWRec));
-    return TRUE;
+    FBDEVHWPTRLVAL(pScrn) = calloc(1, sizeof(fbdevHWRec));
+    return FBDEVHWPTR(pScrn) != NULL;
 }
 
 /* -------------------------------------------------------------------- */
@@ -265,7 +267,7 @@ fbdev_open_device(int scrnIndex, const char *dev, char **namep)
         close(fd);
         return -1;
     }
-    *namep = malloc(16);
+    *namep = calloc(1, sizeof(fix.id) + 1);
     if (*namep) {
         strncpy(*namep, fix.id, 16);
     }
@@ -458,7 +460,8 @@ fbdevHWInit(ScrnInfoPtr pScrn, struct pci_device *pPci, const char *device)
 {
     fbdevHWPtr fPtr;
 
-    fbdevHWGetRec(pScrn);
+    if (!fbdevHWGetRec(pScrn))
+        return FALSE;
     fPtr = FBDEVHWPTR(pScrn);
 
     /* open device */

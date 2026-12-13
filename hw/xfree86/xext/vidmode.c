@@ -1570,8 +1570,8 @@ ProcVidModeGetGammaRamp(ClientPtr client)
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
     if (stuff->size) {
-        size_t ramplen = length * 3 * sizeof(CARD16);
-        CARD16 *ramp = x_rpcbuf_reserve0(&rpcbuf, ramplen);
+        CARD16 *ramp = x_rpcbuf_reserve_CARD16s(
+            &rpcbuf, (size_t) length * 3);
         if (!ramp)
             return BadAlloc;
 
@@ -1581,8 +1581,6 @@ ProcVidModeGetGammaRamp(ClientPtr client)
             return BadValue;
         }
 
-        if (rpcbuf.swapped)
-            SwapShorts((short *) rpcbuf.buffer, rpcbuf.wpos / sizeof(CARD16));
     }
 
     xXF86VidModeGetGammaRampReply reply = {

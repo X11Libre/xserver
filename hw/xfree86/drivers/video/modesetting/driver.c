@@ -189,6 +189,8 @@ _X_EXPORT XF86ModuleData modesettingModuleData = {
     .setup = Setup
 };
 
+XF86_MODULE_VERSION_SUFFIX(modesetting, PACKAGE_VERSION_SUFFIX);
+
 static void *
 Setup(void *module, void *opts, int *errmaj, int *errmin)
 {
@@ -337,7 +339,7 @@ check_outputs(int fd, int *count)
 }
 
 static Bool
-probe_hw(const char *dev, struct xf86_platform_device *platform_dev)
+probe_hw(const char *dev, struct xf86_platform_device *platform_dev, char **node)
 {
     int fd;
 
@@ -354,6 +356,8 @@ probe_hw(const char *dev, struct xf86_platform_device *platform_dev)
     if (fd != -1) {
         int ret = check_outputs(fd, NULL);
 
+        if (ret && node)
+            *node = drmGetDeviceNameFromFd2(fd);
         ms_close_hw(fd);
         return ret;
     }
@@ -461,8 +465,12 @@ ms_setup_entity(ScrnInfoPtr scrn, int entity_num)
 
     xf86SetEntityInstanceForScreen(scrn, entity_num, xf86GetNumEntityInstances(entity_num) - 1);
 
-    if (!pPriv->ptr)
-        pPriv->ptr = XNFcallocarray(1, sizeof(modesettingEntRec));
+    if (!pPriv->ptr) {
+        modesettingEntPtr ms_ent = XNFcallocarray(1, sizeof(modesettingEntRec));
+
+        ms_ent->fd = -1;
+        pPriv->ptr = ms_ent;
+    }
 }
 
 #ifdef XSERVER_LIBPCIACCESS
@@ -511,7 +519,7 @@ ms_platform_probe(DriverPtr driver,
     if (flags & PLATFORM_PROBE_GPU_SCREEN)
         scr_flags = XF86_ALLOCATE_GPU_SCREEN;
 
-    if (probe_hw(path, dev)) {
+    if (probe_hw(path, dev, NULL)) {
         scrn = xf86AllocateScreen(driver, scr_flags);
         if (xf86IsEntitySharable(entity_num))
             xf86SetEntityShared(entity_num);
@@ -551,11 +559,19 @@ Probe(DriverPtr drv, int flags)
     for (i = 0; i < numDevSections; i++) {
         int entity_num = -1;
         ScrnInfoPtr scrn = NULL;
+        char *node = NULL;
         const char *dev = xf86FindOptionValue(devSections[i]->options, "kmsdev");
 
-        if (probe_hw(dev, NULL)) {
+        if (probe_hw(dev, NULL, dev ? NULL : &node)) {
+            /* the slot check assumes card0 unless kmsdev names the probed node */
+            if (node) {
+                devSections[i]->options =
+                    xf86ReplaceStrOption(devSections[i]->options, "kmsdev", node);
+                dev = xf86FindOptionValue(devSections[i]->options, "kmsdev");
+            }
             entity_num = xf86ClaimFbSlot(drv, 0, devSections[i], TRUE);
         }
+        free(node);
 
         if (entity_num != -1) {
             scrn = xf86ConfigFbEntity(scrn, 0, entity_num, NULL, NULL, NULL, NULL);
@@ -1111,23 +1127,29 @@ FreeScreen(ScrnInfoPtr pScrn)
     if (!ms)
         return;
 
-    if (ms->fd > 0) {
-        modesettingEntPtr ms_ent;
-        int ret;
+    modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
 
-        ms_ent = ms_ent_priv(pScrn);
-        ms_ent->fd_ref--;
+    if (ms_ent->fd_owner != MS_DRM_FD_NONE) {
+        if (ms_ent->fd_ref > 0) {
+            ms_ent->fd_ref--;
+        }
         if (!ms_ent->fd_ref) {
-            if (ms->pEnt->location.type == BUS_PCI)
-                ret = drmClose(ms->fd);
-            else
-#ifdef XF86_PDEV_SERVER_FD
-                if (!(ms->pEnt->location.type == BUS_PLATFORM &&
-                      (ms->pEnt->location.id.plat->flags & XF86_PDEV_SERVER_FD)))
-#endif
-                    ret = ms_close_hw(ms->fd);
-            (void) ret;
-            ms_ent->fd = 0;
+            switch (ms_ent->fd_owner) {
+            case MS_DRM_FD_CLOSE_HW:
+                ms_close_hw(ms_ent->fd);
+                break;
+            case MS_DRM_FD_DRM_CLOSE:
+                drmClose(ms_ent->fd);
+                break;
+            case MS_DRM_FD_PASSED:
+                close(ms_ent->fd);
+                break;
+            case MS_DRM_FD_BORROWED:
+            case MS_DRM_FD_NONE:
+                break;
+            }
+            ms_ent->fd = -1;
+            ms_ent->fd_owner = MS_DRM_FD_NONE;
         }
     }
     pScrn->driverPrivate = NULL;
@@ -1164,6 +1186,8 @@ load_glamor(ScrnInfoPtr pScrn)
     ms->glamor.supports_pixmap_import_export = LoaderSymbolFromModule(mod, "glamor_supports_pixmap_import_export");
     ms->glamor.xv_init = LoaderSymbolFromModule(mod, "glamor_xv_init");
     ms->glamor.egl_get_driver_name = LoaderSymbolFromModule(mod, "glamor_egl_get_driver_name");
+    ms->glamor.egl_flush_fence_fd = LoaderSymbolFromModule(mod, "glamor_egl_flush_fence_fd");
+    ms->glamor.egl_syncobj_supported = LoaderSymbolFromModule(mod, "glamor_egl_syncobj_supported");
 
     return TRUE;
 }
@@ -1264,7 +1288,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
     EntityInfoPtr pEnt = ms->pEnt;
 #endif
 
-    if (ms_ent->fd) {
+    if (ms_ent->fd_owner != MS_DRM_FD_NONE) {
         xf86DrvMsg(pScrn->scrnIndex, X_INFO,
                    " reusing fd for second head\n");
         ms->fd = ms_ent->fd;
@@ -1272,19 +1296,25 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
         return TRUE;
     }
 
-    ms->fd_passed = FALSE;
-    if ((ms->fd = get_passed_fd()) >= 0) {
-        ms->fd_passed = TRUE;
+    ms->fd = get_passed_fd();
+    if (ms->fd >= 0) {
+        ms_ent->fd = ms->fd;
+        ms_ent->fd_ref = 1;
+        ms_ent->fd_owner = MS_DRM_FD_PASSED;
         return TRUE;
     }
+
+    ms_drm_fd_owner fd_owner = MS_DRM_FD_CLOSE_HW;
 
 #ifdef XSERVER_PLATFORM_BUS
     if (pEnt->location.type == BUS_PLATFORM) {
 #ifdef XF86_PDEV_SERVER_FD
-        if (pEnt->location.id.plat->flags & XF86_PDEV_SERVER_FD)
+        if (pEnt->location.id.plat->flags & XF86_PDEV_SERVER_FD) {
             ms->fd =
                 xf86_platform_device_odev_attributes(pEnt->location.id.plat)->
                 fd;
+            fd_owner = MS_DRM_FD_BORROWED;
+        }
         else
 #endif
         {
@@ -1301,6 +1331,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
         char *BusID = NULL;
         struct pci_device *PciInfo;
 
+        fd_owner = MS_DRM_FD_DRM_CLOSE;
         PciInfo = xf86GetPciInfoForEntity(ms->pEnt->index);
         if (PciInfo) {
             if ((BusID = ms_DRICreatePCIBusID(PciInfo)) != NULL) {
@@ -1321,6 +1352,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
 
     ms_ent->fd = ms->fd;
     ms_ent->fd_ref = 1;
+    ms_ent->fd_owner = fd_owner;
     return TRUE;
 }
 
@@ -1619,7 +1651,7 @@ msShadowWindow(ScreenPtr screen, CARD32 row, CARD32 offset, int mode,
     stride = (pScrn->displayWidth * ms->drmmode.kbpp) / 8;
     *size = stride;
 
-    return ((uint8_t *) gbm_bo_get_map(ms->drmmode.front_bo) + row * stride + offset);
+    return ((uint8_t *) drmmode_bo_get_map(ms->drmmode.front_bo) + row * stride + offset);
 }
 
 /* somewhat arbitrary tile size, in pixels */
@@ -1867,7 +1899,7 @@ modesetCreateScreenResources(ScreenPtr pScreen)
     drmmode_uevent_init(pScrn, &ms->drmmode);
 
     if (!ms->drmmode.glamor_gbm) {
-        pixels = gbm_bo_get_map(ms->drmmode.front_bo);
+        pixels = drmmode_bo_get_map(ms->drmmode.front_bo);
     }
 
     rootPixmap = pScreen->GetScreenPixmap(pScreen);
@@ -1917,16 +1949,20 @@ modesetCreateScreenResources(ScreenPtr pScreen)
         pScrPriv->rrStartFlippingPixmapTracking = msStartFlippingPixmapTracking;
     }
 
-    if (ms->vrr_support &&
-        !dixRegisterPrivateKey(&ms->drmmode.vrrPrivateKeyRec,
-                               PRIVATE_WINDOW,
-                               sizeof(struct ms_vrr_priv)))
-            return FALSE;
+    /* window keys: a GPU screen has no windows, and when it is hot-added
+     * windows already exist, so registering them would fail */
+    if (!pScrn->is_gpu) {
+        if (ms->vrr_support &&
+            !dixRegisterPrivateKey(&ms->drmmode.vrrPrivateKeyRec,
+                                   PRIVATE_WINDOW,
+                                   sizeof(struct ms_vrr_priv)))
+                return FALSE;
 
-    if (!dixRegisterPrivateKey(&asyncFlipPrivateKeyRec,
-                               PRIVATE_WINDOW,
-                               sizeof(struct ms_async_flip_priv)))
-            return FALSE;
+        if (!dixRegisterPrivateKey(&asyncFlipPrivateKeyRec,
+                                   PRIVATE_WINDOW,
+                                   sizeof(struct ms_async_flip_priv)))
+                return FALSE;
+    }
 
     return ret;
 }
@@ -2037,6 +2073,7 @@ static Bool
 SetMaster(ScrnInfoPtr pScrn)
 {
     modesettingPtr ms = modesettingPTR(pScrn);
+    modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
     int ret;
 
 #ifdef XF86_PDEV_SERVER_FD
@@ -2045,8 +2082,9 @@ SetMaster(ScrnInfoPtr pScrn)
         return TRUE;
 #endif
 
-    if (ms->fd_passed)
+    if (ms_ent->fd_owner == MS_DRM_FD_PASSED) {
         return TRUE;
+    }
 
     ret = drmSetMaster(ms->fd);
     if (ret)
@@ -2106,20 +2144,6 @@ modesetting_get_cursor_interleave(int fd)
     return ret;
 }
 
-static struct gbm_device*
-gbm_create_device_by_name(int fd, const char* name)
-{
-    struct gbm_device* ret = NULL;
-    const char* old_backend = getenv("GBM_BACKEND");
-    setenv("GBM_BACKEND", name, 1);
-    ret = gbm_create_device(fd);
-    unsetenv("GBM_BACKEND");
-    if (old_backend) {
-        setenv("GBM_BACKEND", old_backend, 1);
-    }
-    return ret;
-}
-
 static Bool
 ScreenInit(ScreenPtr pScreen, int argc, char **argv)
 {
@@ -2132,23 +2156,14 @@ ScreenInit(ScreenPtr pScreen, int argc, char **argv)
     if (!SetMaster(pScrn))
         return FALSE;
 
+    /* Without a GBM device from glamor, all buffers are dumb buffers */
+    ms->drmmode.gbm = NULL;
 #ifdef GLAMOR
-    if (ms->drmmode.glamor) {
-        ms->drmmode.glamor_gbm_device = TRUE;
+    if (ms->drmmode.glamor)
         ms->drmmode.gbm = ms->glamor.egl_get_gbm_device(pScreen);
-    }
 #endif
-    if (!ms->drmmode.gbm) {
-        ms->drmmode.glamor_gbm_device = FALSE;
-        ms->drmmode.gbm = gbm_create_device(ms->drmmode.fd);
-        if (!ms->drmmode.gbm) {
-            ms->drmmode.gbm = gbm_create_device_by_name(ms->drmmode.fd, "dumb");
-        }
-    }
-
-    if (!ms->drmmode.gbm) {
+    if (ms->drmmode.glamor_gbm && !ms->drmmode.gbm)
         return FALSE;
-    }
 
     /* HW dependent - FIXME */
     pScrn->displayWidth = pScrn->virtualX;
@@ -2363,7 +2378,7 @@ ScreenInit(ScreenPtr pScreen, int argc, char **argv)
 
     pScrn->vtSema = TRUE;
 
-    if (ms->vrr_support)
+    if (ms->vrr_support && !pScrn->is_gpu)
         pScreen->SetWindowVRRMode = msSetWindowVRRMode;
 
     return TRUE;
@@ -2381,6 +2396,7 @@ static void
 LeaveVT(ScrnInfoPtr pScrn)
 {
     modesettingPtr ms = modesettingPTR(pScrn);
+    modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
 
     xf86_hide_cursors(pScrn);
 
@@ -2392,8 +2408,9 @@ LeaveVT(ScrnInfoPtr pScrn)
         return;
 #endif
 
-    if (!ms->fd_passed)
+    if (ms_ent->fd_owner != MS_DRM_FD_PASSED) {
         drmDropMaster(ms->fd);
+    }
 }
 
 /*
@@ -2476,14 +2493,8 @@ CloseScreen(ScreenPtr pScreen)
 
     drmmode_free_bos(pScrn, &ms->drmmode);
 
-#ifdef GLAMOR
-    /* If we didn't get the gbm device from glamor, we have to free it ourserves */
-    if (!ms->drmmode.glamor_gbm_device)
-#endif
-    {
-        gbm_device_destroy(ms->drmmode.gbm);
-        ms->drmmode.gbm = NULL;
-    }
+    /* The GBM device belongs to glamor */
+    ms->drmmode.gbm = NULL;
 
     if (ms->drmmode.pageflip) {
         miPointerScreenPtr PointPriv =

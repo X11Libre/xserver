@@ -18,10 +18,10 @@ struct gbm_bo*
 modesetting_open(KdScreenInfo *screen, Bool need_map, Bool keep_depth, Bool probe)
 {
     struct gbm_bo *ret = NULL;
+    MsScreenConf *config = screen->closure;
 
 #ifdef GLAMOR
     msScrPriv *scrpriv = screen->driver;
-    MsScreenConf *config = screen->closure;
     Rotation randr = (scrpriv && scrpriv->randr) ? scrpriv->randr : screen->randr;
 
     if (screen->dumb) {

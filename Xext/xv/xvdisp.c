@@ -616,7 +616,7 @@ SingleXvPutImage(ClientPtr client)
     XvPortPtr pPort;
     XvImagePtr pImage = NULL;
     GCPtr pGC;
-    int status, i, size;
+    int status, i;
     CARD16 width, height;
 
     VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
@@ -645,8 +645,11 @@ SingleXvPutImage(ClientPtr client)
 
     width = stuff->width;
     height = stuff->height;
-    size = (*pPort->pAdaptor->ddQueryImageAttributes) (pPort, pImage, &width,
-                                                       &height, NULL, NULL);
+    int size = (*pPort->pAdaptor->ddQueryImageAttributes) (pPort, pImage, &width,
+                                                           &height, NULL, NULL);
+    if (size < 0)
+        return BadValue;
+
     size += sizeof(xvPutImageReq);
     size = bytes_to_int32(size);
 
@@ -743,7 +746,8 @@ SingleXvShmPutImage(ClientPtr client)
     size_needed = (*pPort->pAdaptor->ddQueryImageAttributes) (pPort, pImage,
                                                               &width, &height,
                                                               NULL, NULL);
-    if ((size_needed + stuff->offset) > shmdesc->size)
+    if (size_needed < 0 || stuff->offset > shmdesc->size ||
+        (unsigned long) size_needed > shmdesc->size - stuff->offset)
         return BadAccess;
 
     if ((width < stuff->width) || (height < stuff->height))
@@ -819,7 +823,7 @@ ProcXvQueryImageAttributes(ClientPtr client)
     X_REQUEST_FIELD_CARD16(width);
     X_REQUEST_FIELD_CARD16(height);
 
-    int size, num_planes, i;
+    int num_planes, i;
     CARD16 width, height;
     XvImagePtr pImage = NULL;
     XvPortPtr pPort;
@@ -845,9 +849,8 @@ ProcXvQueryImageAttributes(ClientPtr client)
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-    /* allocating for `offsets` as well as `pitches` in one block */
-    /* both having CARD32 * num_planes (actually int32_t put into CARD32) */
-    int *offsets = x_rpcbuf_reserve(&rpcbuf, 2 * num_planes * sizeof(int));
+    size_t n_values = (size_t) num_planes * 2;
+    int *offsets = (int *) x_rpcbuf_reserve_CARD32s(&rpcbuf, n_values);
     if (!offsets)
         return BadAlloc;
     int *pitches = offsets + num_planes;
@@ -855,9 +858,13 @@ ProcXvQueryImageAttributes(ClientPtr client)
     width = stuff->width;
     height = stuff->height;
 
-    size = (*pPort->pAdaptor->ddQueryImageAttributes) (pPort, pImage,
-                                                       &width, &height, offsets,
-                                                       pitches);
+    int size = (*pPort->pAdaptor->ddQueryImageAttributes) (pPort, pImage,
+                                                           &width, &height, offsets,
+                                                           pitches);
+    if (size < 0) {
+        x_rpcbuf_clear(&rpcbuf);
+        return BadValue;
+    }
 
     xvQueryImageAttributesReply reply = {
         .num_planes = num_planes,
@@ -865,12 +872,6 @@ ProcXvQueryImageAttributes(ClientPtr client)
         .height = height,
         .data_size = size
     };
-
-    if (client->swapped) {
-        /* needed here, because ddQueryImageAttributes() directly wrote into
-           our rpcbuf area */
-        SwapLongs((CARD32 *) offsets, x_rpcbuf_wsize_units(&rpcbuf));
-    }
 
     X_REPLY_FIELD_CARD32(num_planes);
     X_REPLY_FIELD_CARD32(data_size);

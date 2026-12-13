@@ -3634,8 +3634,15 @@ ProcWarpPointer(ClientPtr client)
     DeviceIntPtr dev;
     SpritePtr pSprite;
 
-    REQUEST(xWarpPointerReq);
-    REQUEST_SIZE_MATCH(xWarpPointerReq);
+    X_REQUEST_HEAD_STRUCT(xWarpPointerReq);
+    X_REQUEST_FIELD_CARD32(srcWid);
+    X_REQUEST_FIELD_CARD32(dstWid);
+    X_REQUEST_FIELD_CARD16(srcX);
+    X_REQUEST_FIELD_CARD16(srcY);
+    X_REQUEST_FIELD_CARD16(srcWidth);
+    X_REQUEST_FIELD_CARD16(srcHeight);
+    X_REQUEST_FIELD_CARD16(dstX);
+    X_REQUEST_FIELD_CARD16(dstY);
 
     dev = PickPointer(client);
 
@@ -5271,14 +5278,15 @@ GrabDevice(ClientPtr client, DeviceIntPtr dev,
 int
 ProcGrabKeyboard(ClientPtr client)
 {
-    BYTE status;
+    X_REQUEST_HEAD_STRUCT(xGrabKeyboardReq);
+    X_REQUEST_FIELD_CARD32(grabWindow);
+    X_REQUEST_FIELD_CARD32(time);
 
-    REQUEST(xGrabKeyboardReq);
+    BYTE status;
     int result;
     DeviceIntPtr keyboard = PickKeyboard(client);
     GrabMask mask;
 
-    REQUEST_SIZE_MATCH(xGrabKeyboardReq);
     UpdateCurrentTime();
 
     mask.core = KeyPressMask | KeyReleaseMask;
@@ -5483,15 +5491,33 @@ CloseDownEvents(void)
 int
 ProcSendEvent(ClientPtr client)
 {
+    X_REQUEST_HEAD_STRUCT(xSendEventReq);
+    X_REQUEST_FIELD_CARD32(destination);
+    X_REQUEST_FIELD_CARD32(eventMask);
+
+    if (client->swapped) {
+        xEvent eventT = { .u.u.type = 0 };
+        EventSwapPtr proc;
+
+        /* Generic events can have variable size, but SendEvent request holds
+           exactly 32B of event data. */
+        if (stuff->event.u.u.type == GenericEvent) {
+            client->errorValue = stuff->event.u.u.type;
+            return BadValue;
+        }
+
+        proc = EventSwapVector[stuff->event.u.u.type & 0177];
+        if (!proc || proc == NotImplemented)
+            return BadValue;
+        (*proc) (&stuff->event, &eventT);
+        stuff->event = eventT;
+    }
+
     WindowPtr pWin;
     WindowPtr effectiveFocus = NullWindow;      /* only set if dest==InputFocus */
     DeviceIntPtr dev = PickPointer(client);
     DeviceIntPtr keybd = GetMaster(dev, MASTER_KEYBOARD);
     SpritePtr pSprite = dev->spriteInfo->sprite;
-
-    REQUEST(xSendEventReq);
-
-    REQUEST_SIZE_MATCH(xSendEventReq);
 
     /* libXext and other extension libraries may set the bit indicating
      * that this event came from a SendEvent request so remove it
@@ -5644,16 +5670,16 @@ ProcUngrabKey(ClientPtr client)
 int
 ProcGrabKey(ClientPtr client)
 {
-    WindowPtr pWin;
+    X_REQUEST_HEAD_STRUCT(xGrabKeyReq);
+    X_REQUEST_FIELD_CARD32(grabWindow);
+    X_REQUEST_FIELD_CARD16(modifiers);
 
-    REQUEST(xGrabKeyReq);
+    WindowPtr pWin;
     GrabPtr grab;
     DeviceIntPtr keybd = PickKeyboard(client);
     int rc;
     GrabParameters param;
     GrabMask mask;
-
-    REQUEST_SIZE_MATCH(xGrabKeyReq);
 
     param = (GrabParameters) {
         .grabtype = CORE,
@@ -5996,14 +6022,19 @@ EventMaskForClient(WindowPtr pWin, ClientPtr client)
 int
 ProcRecolorCursor(ClientPtr client)
 {
+    X_REQUEST_HEAD_STRUCT(xRecolorCursorReq);
+    X_REQUEST_FIELD_CARD32(cursor);
+    X_REQUEST_FIELD_CARD16(foreRed);
+    X_REQUEST_FIELD_CARD16(foreGreen);
+    X_REQUEST_FIELD_CARD16(foreBlue);
+    X_REQUEST_FIELD_CARD16(backRed);
+    X_REQUEST_FIELD_CARD16(backGreen);
+    X_REQUEST_FIELD_CARD16(backBlue);
+
     CursorPtr pCursor;
     int rc;
     bool displayed;
     SpritePtr pSprite = PickPointer(client)->spriteInfo->sprite;
-
-    REQUEST(xRecolorCursorReq);
-
-    REQUEST_SIZE_MATCH(xRecolorCursorReq);
     rc = dixLookupResourceByType((void **) &pCursor, stuff->cursor, X11_RESTYPE_CURSOR,
                                  client, DixWriteAccess);
     if (rc != Success) {
