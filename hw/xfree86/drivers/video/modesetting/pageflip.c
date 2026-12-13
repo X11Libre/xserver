@@ -184,12 +184,14 @@ do_queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc, uint32_t flags,
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmmode_tearfree_ptr trf = &drmmode_crtc->tearfree;
+    int ret;
 
-    while (drmmode_crtc_flip(crtc, fb_id, x, y, flags, (void *)(long)seq)) {
+    while ((ret = drmmode_crtc_flip(crtc, fb_id, x, y, flags,
+                                    (void *)(long)seq))) {
         /* Only a full DRM event queue (ENOMEM) or a pending flip (EBUSY) can
          * be cleared by handling events.  Any other error is final.
          */
-        if (errno != EBUSY && errno != ENOMEM) {
+        if (ret != -EBUSY && ret != -ENOMEM) {
             ms_drm_abort_seq(crtc->scrn, seq);
             return TRUE;
         }
