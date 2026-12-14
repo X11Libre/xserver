@@ -778,9 +778,8 @@ doListFontsAndAliases(ClientPtr client, struct list_fonts_closure *c)
         if (names->length[i] > 255)
             reply.nFonts--;
         else {
-            /* write a pascal string */
-            x_rpcbuf_write_CARD8(&rpcbuf, names->length[i]);
-            x_rpcbuf_write_CARD8s(&rpcbuf, (CARD8*)names->names[i], names->length[i]);
+            x_rpcbuf_write_pascal_string8(&rpcbuf, names->names[i],
+                                          names->length[i]);
         }
     }
 
@@ -1825,9 +1824,7 @@ int FillFontPath(x_rpcbuf_t *rpcbuf)
 {
     for (int i = 0; i < num_fpes; i++) {
         FontPathElementPtr fpe = font_path_elements[i];
-        /* write a pascal-string */
-        x_rpcbuf_write_CARD8(rpcbuf, fpe->name_length);
-        x_rpcbuf_write_CARD8s(rpcbuf, (CARD8*)fpe->name, fpe->name_length);
+        x_rpcbuf_write_pascal_string8(rpcbuf, fpe->name, fpe->name_length);
     }
     return num_fpes;
 }

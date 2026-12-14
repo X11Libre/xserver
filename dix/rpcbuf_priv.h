@@ -184,6 +184,30 @@ bool x_rpcbuf_write_binary_pad(x_rpcbuf_t *rpcbuf, const void *data,
 bool x_rpcbuf_write_CARD8(x_rpcbuf_t *rpcbuf, CARD8 value)
     _X_ATTRIBUTE_NONNULL_ARG(1);
 
+/**
+ * @brief write a Pascal string with an 8-bit length
+ *        as a length byte followed by raw bytes
+ *
+ * Writes one CARD8 containing @p count, immediately followed by exactly
+ * @p count bytes from @p data. The length byte is always written, including
+ * when @p count is zero. The data is not NUL-terminated and no padding or
+ * alignment is added; callers must add any protocol-required padding
+ * separately.
+ *
+ * The maximum supported length is 255 bytes. A larger count, a NULL data
+ * pointer with a nonzero count, or an allocation failure marks the rpcbuf
+ * as failed and returns false.
+ *
+ * @param rpcbuf destination rpcbuf
+ * @param data string to write; may be NULL only when count is zero
+ * @param count number of bytes to write, from 0 through 255
+ * @return true on success, false on invalid input or allocation failure
+ */
+_X_EXPORT bool x_rpcbuf_write_pascal_string8(x_rpcbuf_t *rpcbuf,
+                                               const char *data,
+                                               size_t count)
+    _X_ATTRIBUTE_NONNULL_ARG(1);
+
 /*
  * write a CARD16 and do byte-swapping (when needed).
  *

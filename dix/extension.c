@@ -331,9 +331,7 @@ ProcListExtensions(ClientPtr client)
 
             reply.nExtensions++;
 
-            /* write a pascal string */
-            x_rpcbuf_write_CARD8(&rpcbuf, len);
-            x_rpcbuf_write_CARD8s(&rpcbuf, (CARD8*)extensions[i]->name, len);
+            x_rpcbuf_write_pascal_string8(&rpcbuf, extensions[i]->name, len);
         }
     }
 

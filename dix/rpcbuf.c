@@ -319,6 +319,21 @@ bool x_rpcbuf_write_CARD8(x_rpcbuf_t *rpcbuf, CARD8 value)
     return true;
 }
 
+_X_EXPORT /* only for internal server modules, not part of public ABI */
+bool x_rpcbuf_write_pascal_string8(x_rpcbuf_t *rpcbuf, const char *data,
+                                    size_t count)
+{
+    if (count > 255 || (count && !data)) {
+        x_rpcbuf_set_error(rpcbuf);
+        return false;
+    }
+
+    if (!x_rpcbuf_write_CARD8(rpcbuf, (CARD8)count))
+        return false;
+
+    return x_rpcbuf_write_CARD8s(rpcbuf, (const CARD8 *)data, count);
+}
+
 bool x_rpcbuf_write_CARD16(x_rpcbuf_t *rpcbuf, CARD16 value)
 {
     CARD16 *reserved = x_rpcbuf_reserve(rpcbuf, sizeof(value));
