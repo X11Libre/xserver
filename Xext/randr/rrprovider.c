@@ -116,23 +116,12 @@ ProcRRGetProviderInfo (ClientPtr client)
         swapl(&stuff->configTimestamp);
     }
 
-    rrScrPrivPtr pScrPriv, pScrProvPriv;
     RRProviderPtr provider;
-    ScreenPtr pScreen;
-    CARD8 *extra;
-    unsigned int extraLen = 0;
-    RRCrtc *crtcs;
-    RROutput *outputs;
-    int i;
-    char *name;
-    ScreenPtr provscreen;
-    RRProvider *providers;
-    uint32_t *prov_cap;
 
     VERIFY_RR_PROVIDER(stuff->provider, provider, DixReadAccess);
 
-    pScreen = provider->pScreen;
-    pScrPriv = rrGetScrPriv(pScreen);
+    ScreenPtr pScreen = provider->pScreen;
+    rrScrPrivPtr pScrPriv = rrGetScrPriv(pScreen);
 
     xRRGetProviderInfoReply reply = {
         .status = RRSetConfigSuccess,
@@ -144,96 +133,74 @@ ProcRRGetProviderInfo (ClientPtr client)
     };
 
     /* count associated providers */
-    if (provider->offload_sink)
+    if (provider->offload_sink) {
         reply.nAssociatedProviders++;
+    }
     if (provider->output_source &&
-            provider->output_source != provider->offload_sink)
+            provider->output_source != provider->offload_sink) {
         reply.nAssociatedProviders++;
+    }
+    ScreenPtr provscreen;
     xorg_list_for_each_entry(provscreen, &pScreen->secondary_list, secondary_head) {
         if (provscreen->is_output_secondary || provscreen->is_offload_secondary)
             reply.nAssociatedProviders++;
     }
 
-    reply.length = (pScrPriv->numCrtcs + pScrPriv->numOutputs +
-                   (reply.nAssociatedProviders * 2) + bytes_to_int32(reply.nameLength));
-
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-    extraLen = reply.length << 2;
-    if (extraLen) {
-        /* Use the zeroing variant: the provider name is copied with its exact
-         * length, leaving the trailing alignment padding uninitialized, which
-         * would otherwise leak heap memory to the client. */
-        extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
-        if (!extra)
-            return BadAlloc;
-    }
-    else
-        extra = NULL;
-
-    crtcs = (RRCrtc *)extra;
-    outputs = (RROutput *)(crtcs + reply.nCrtcs);
-    providers = (RRProvider *)(outputs + reply.nOutputs);
-    prov_cap = (unsigned int *)(providers + reply.nAssociatedProviders);
-    name = (char *)(prov_cap + reply.nAssociatedProviders);
-
-    for (i = 0; i < pScrPriv->numCrtcs; i++) {
-        crtcs[i] = pScrPriv->crtcs[i]->id;
-        if (client->swapped)
-            swapl(&crtcs[i]);
+    for (int i = 0; i < pScrPriv->numCrtcs; i++) {
+        x_rpcbuf_write_CARD32(&rpcbuf, pScrPriv->crtcs[i]->id);
     }
 
-    for (i = 0; i < pScrPriv->numOutputs; i++) {
-        outputs[i] = pScrPriv->outputs[i]->id;
-        if (client->swapped)
-            swapl(&outputs[i]);
+    for (int i = 0; i < pScrPriv->numOutputs; i++) {
+        x_rpcbuf_write_CARD32(&rpcbuf, pScrPriv->outputs[i]->id);
     }
 
-    i = 0;
     if (provider->offload_sink) {
-        providers[i] = provider->offload_sink->id;
-        if (client->swapped)
-            swapl(&providers[i]);
-        prov_cap[i] = RR_Capability_SinkOffload;
-        if (client->swapped)
-            swapl(&prov_cap[i]);
-        i++;
+        x_rpcbuf_write_CARD32(&rpcbuf, provider->offload_sink->id);
     }
-    if (provider->output_source) {
-        providers[i] = provider->output_source->id;
-        prov_cap[i] = RR_Capability_SourceOutput;
-        if (client->swapped) {
-            swapl(&providers[i]);
-            swapl(&prov_cap[i]);
-        }
-        i++;
+    if (provider->output_source &&
+            provider->output_source != provider->offload_sink) {
+        x_rpcbuf_write_CARD32(&rpcbuf, provider->output_source->id);
     }
     xorg_list_for_each_entry(provscreen, &pScreen->secondary_list, secondary_head) {
-        if (!provscreen->is_output_secondary && !provscreen->is_offload_secondary)
+        if (!provscreen->is_output_secondary && !provscreen->is_offload_secondary) {
             continue;
-        pScrProvPriv = rrGetScrPriv(provscreen);
-        providers[i] = pScrProvPriv->provider->id;
-        if (client->swapped)
-            swapl(&providers[i]);
-        prov_cap[i] = 0;
-        if (provscreen->is_output_secondary)
-            prov_cap[i] |= RR_Capability_SinkOutput;
-        if (provscreen->is_offload_secondary)
-            prov_cap[i] |= RR_Capability_SourceOffload;
-        if (client->swapped)
-            swapl(&prov_cap[i]);
-        i++;
+        }
+        rrScrPrivPtr pScrProvPriv = rrGetScrPriv(provscreen);
+        x_rpcbuf_write_CARD32(&rpcbuf, pScrProvPriv->provider->id);
     }
 
-    memcpy(name, provider->name, reply.nameLength);
-    if (client->swapped) {
-        swapl(&reply.capabilities);
-        swaps(&reply.nCrtcs);
-        swaps(&reply.nOutputs);
-        swaps(&reply.nameLength);
-        swapl(&reply.timestamp);
-        swaps(&reply.nAssociatedProviders);
+    if (provider->offload_sink) {
+        x_rpcbuf_write_CARD32(&rpcbuf, RR_Capability_SinkOffload);
     }
+    if (provider->output_source &&
+            provider->output_source != provider->offload_sink) {
+        x_rpcbuf_write_CARD32(&rpcbuf, RR_Capability_SourceOutput);
+    }
+    xorg_list_for_each_entry(provscreen, &pScreen->secondary_list, secondary_head) {
+        if (!provscreen->is_output_secondary && !provscreen->is_offload_secondary) {
+            continue;
+        }
+        CARD32 capabilities = 0;
+        if (provscreen->is_output_secondary)
+            capabilities |= RR_Capability_SinkOutput;
+        if (provscreen->is_offload_secondary)
+            capabilities |= RR_Capability_SourceOffload;
+        x_rpcbuf_write_CARD32(&rpcbuf, capabilities);
+    }
+
+    x_rpcbuf_write_binary_pad(&rpcbuf, provider->name, reply.nameLength);
+    if (rpcbuf.error) {
+        return BadAlloc;
+    }
+
+    X_REPLY_FIELD_CARD32(capabilities);
+    X_REPLY_FIELD_CARD16(nCrtcs);
+    X_REPLY_FIELD_CARD16(nOutputs);
+    X_REPLY_FIELD_CARD16(nameLength);
+    X_REPLY_FIELD_CARD32(timestamp);
+    X_REPLY_FIELD_CARD16(nAssociatedProviders);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
