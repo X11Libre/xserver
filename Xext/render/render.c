@@ -1490,8 +1490,7 @@ ProcRenderQueryFilters(ClientPtr client)
     if (ps) {
         /* write alias values */
         for (i = 0; i < ps->nfilters; i++) {
-            if (!x_rpcbuf_write_INT16(&rpcbuf, FilterAliasNone))
-                return BadAlloc;
+            x_rpcbuf_write_INT16(&rpcbuf, FilterAliasNone);
         }
         for (i = 0; i < ps->nfilterAliases; i++) {
             for (j = 0; j < ps->nfilters; j++)
@@ -1508,30 +1507,25 @@ ProcRenderQueryFilters(ClientPtr client)
                 else
                     j = j + ps->nfilters;
             }
-            if (!x_rpcbuf_write_INT16(&rpcbuf, j))
-                return BadAlloc;
+            x_rpcbuf_write_INT16(&rpcbuf, j);
         }
 
         /* pad the alias array to a 32-bit boundary */
         if (nnames & 1) {
-            if (!x_rpcbuf_write_CARD16(&rpcbuf, 0))
-                return BadAlloc;
+            x_rpcbuf_write_CARD16(&rpcbuf, 0);
         }
 
         /* write filter names */
         for (i = 0; i < ps->nfilters; i++) {
-            if (!x_rpcbuf_write_pascal_string8(
-                    &rpcbuf, ps->filters[i].name,
-                    strlen(ps->filters[i].name)))
-                return BadAlloc;
+            x_rpcbuf_write_pascal_string8(&rpcbuf, ps->filters[i].name,
+                                          strlen(ps->filters[i].name));
         }
 
         /* write filter alias names */
         for (i = 0; i < ps->nfilterAliases; i++) {
-            if (!x_rpcbuf_write_pascal_string8(
-                    &rpcbuf, ps->filterAliases[i].alias,
-                    strlen(ps->filterAliases[i].alias)))
-                return BadAlloc;
+            x_rpcbuf_write_pascal_string8(&rpcbuf,
+                                          ps->filterAliases[i].alias,
+                                          strlen(ps->filterAliases[i].alias));
         }
     }
 
