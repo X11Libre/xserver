@@ -189,6 +189,43 @@ extern _X_EXPORT void *
 XNFrealloc(void * /*ptr */ , unsigned long /*amount */ );
 
 /*
+ * Result of a non-fatal realloc operation. On failure, ptr is unchanged;
+ * on success, ptr contains the resized allocation (or NULL for size zero).
+ */
+typedef struct {
+    void *ptr;
+    Bool success;
+} XReallocResult;
+
+/*
+ * Resize an allocation and zero any newly allocated bytes. old_size is the
+ * previous allocation size, not the number of elements currently in use.
+ * On failure, the original allocation is retained in the result.
+ */
+extern _X_EXPORT XReallocResult
+Xrealloczero(void *ptr, size_t old_size, size_t new_size);
+extern _X_EXPORT XReallocResult
+Xreallocarrayzero(void *ptr, size_t old_nmemb, size_t new_nmemb, size_t size);
+
+/*
+ * Like Xrealloczero/Xreallocarrayzero, but free the original allocation if
+ * resizing fails. A NULL return therefore always indicates failure or a
+ * successful resize to zero bytes.
+ */
+extern _X_EXPORT void *
+Xrealloczero_or_free(void *ptr, size_t old_size, size_t new_size);
+extern _X_EXPORT void *
+Xreallocarrayzero_or_free(void *ptr, size_t old_nmemb, size_t new_nmemb,
+                          size_t size);
+
+/* FatalError variants of the zero-initializing resize helpers. */
+extern _X_EXPORT void *
+XNFrealloczero(void *ptr, size_t old_size, size_t new_size);
+extern _X_EXPORT void *
+XNFreallocarrayzero(void *ptr, size_t old_nmemb, size_t new_nmemb,
+                    size_t size);
+
+/*
  * This function strdup(3)s passed string. The only difference from the library
  * function that it is safe to pass NULL, as NULL will be returned.
  */
