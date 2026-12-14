@@ -1344,14 +1344,22 @@ AllocValuatorClass(ValuatorClassPtr src, int numAxes)
         double d;
     };
 
-    size_t old_size = src ?
-        sizeof(union align_u) +
-        src->valc.numAxes * (sizeof(double) + sizeof(AxisInfo)) : 0;
-    size_t size =
-        sizeof(union align_u) + numAxes * (sizeof(double) + sizeof(AxisInfo));
-    XReallocResult result = Xrealloczero(src, old_size, size);
+    const size_t axis_size = sizeof(double) + sizeof(AxisInfo);
+    size_t old_size = 0, size;
+    XReallocResult result;
     union align_u *align;
 
+    if (numAxes < 0 || (size_t) numAxes >
+        (SIZE_MAX - sizeof(union align_u)) / axis_size)
+        return NULL;
+    if (src) {
+        if (src->valc.numAxes < 0 || (size_t) src->valc.numAxes >
+            (SIZE_MAX - sizeof(union align_u)) / axis_size)
+            return NULL;
+        old_size = sizeof(union align_u) + src->valc.numAxes * axis_size;
+    }
+    size = sizeof(union align_u) + (size_t) numAxes * axis_size;
+    result = Xrealloczero(src, old_size, size);
     if (!result.success)
         return NULL;
     align = result.ptr;
