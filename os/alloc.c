@@ -68,8 +68,8 @@ Xreallocarrayzero(void *ptr, size_t old_nmemb, size_t new_nmemb, size_t size)
     size_t old_size, new_size;
     void *new_ptr;
 
-    if (!size || old_nmemb > SIZE_MAX / size ||
-        new_nmemb > SIZE_MAX / size)
+    if (!size || new_nmemb > SIZE_MAX / size ||
+        (ptr && old_nmemb > SIZE_MAX / size))
         return result;
 
     old_size = ptr ? old_nmemb * size : 0;
