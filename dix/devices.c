@@ -2519,12 +2519,10 @@ RecalculateMasterButtons(DeviceIntPtr slave)
 
         master->button->numButtons = maxbuttons;
         if (last_num_buttons < maxbuttons) {
-            master->button->xkb_acts = XNFreallocarray(master->button->xkb_acts,
-                                                       maxbuttons,
-                                                       sizeof(XkbAction));
-            memset(&master->button->xkb_acts[last_num_buttons],
-                   0,
-                   (maxbuttons - last_num_buttons) * sizeof(XkbAction));
+            master->button->xkb_acts =
+                XNFreallocarrayzero(master->button->xkb_acts,
+                                    last_num_buttons, maxbuttons,
+                                    sizeof(XkbAction));
         }
 
         memcpy(&event.buttons.names, master->button->labels, maxbuttons *
