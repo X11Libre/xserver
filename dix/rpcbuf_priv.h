@@ -351,14 +351,22 @@ static inline void x_rpcbuf_pad(x_rpcbuf_t *rpcbuf) {
  *
  * @param rpcbuf    pointer to the x_rpcbuf_t to operate on
  * @param str       zero-terminated string to write into the buffer, or NULL
+ *
+ * Strings longer than 65535 bytes mark the rpcbuf as failed.
  */
 static inline void x_rpcbuf_write_counted_string_pad(
         x_rpcbuf_t *rpcbuf, const char *str)
 {
-    CARD16 len = str ? (CARD16)strlen(str) : 0; /* 64k should really be enough */
-    x_rpcbuf_write_CARD16(rpcbuf, len);
+    size_t len = str ? strlen(str) : 0;
+
+    if (len > 0xffff) {
+        rpcbuf->error = TRUE;
+        return;
+    }
+
+    x_rpcbuf_write_CARD16(rpcbuf, (CARD16)len);
     if (len)
-        x_rpcbuf_write_CARD8s(rpcbuf, (CARD8*)str, len);
+        x_rpcbuf_write_CARD8s(rpcbuf, (const CARD8 *)str, len);
     x_rpcbuf_pad(rpcbuf);
 }
 
