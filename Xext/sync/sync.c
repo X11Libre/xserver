@@ -1333,25 +1333,12 @@ ProcSyncListSystemCounters(ClientPtr client)
 
     CARD32 nCounters = 0;
     xorg_list_for_each_entry(psci, &SysCounterList, entry) {
-        CARD16 namelen = strlen(psci->name);
-
-        /* write xSyncSystemCounter:
-           the name chars (`namelen` amount of bytes) are directly written
-           after the header fields, then the whole thing is padded to
-           full protocol units.
-        */
         x_rpcbuf_write_CARD32(&rpcbuf, psci->pCounter->sync.id);
         x_rpcbuf_write_INT32(&rpcbuf, psci->resolution >> 32);
         x_rpcbuf_write_INT32(&rpcbuf, psci->resolution);
-        x_rpcbuf_write_CARD16(&rpcbuf, namelen);
-        x_rpcbuf_write_CARD8s(&rpcbuf, (CARD8*)psci->name, namelen);
-        x_rpcbuf_pad(&rpcbuf);
-
+        x_rpcbuf_write_counted_string_pad(&rpcbuf, psci->name);
         nCounters++;
     }
-
-    if (rpcbuf.error)
-        return BadAlloc;
 
     xSyncListSystemCountersReply reply = {
         .nCounters = nCounters
