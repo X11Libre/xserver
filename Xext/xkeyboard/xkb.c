@@ -6449,26 +6449,28 @@ static int ProcXkbGetDeviceInfo(ClientPtr client)
         swapl(&reply.devType);
     }
 
-    int sz = nameLen + reply.nBtnsRtrn * sizeof(xkbActionWireDesc) + led_len;
-    char *buf = x_rpcbuf_reserve(&rpcbuf, sz);
-    if (!buf)
+    char *namebuf = x_rpcbuf_reserve(&rpcbuf, nameLen);
+    if (!namebuf)
         return BadAlloc;
-    char *walk = buf;
 
-    XkbWriteCountedString(walk, dev->name, client->swapped);
-    walk += nameLen;
+    XkbWriteCountedString(namebuf, dev->name, client->swapped);
 
-    if (reply.nBtnsRtrn > 0) {
-        memcpy(walk,
-               &dev->button->xkb_acts[reply.firstBtnRtrn],
-               sizeof(xkbActionWireDesc)*reply.nBtnsRtrn);
-        walk += sizeof(xkbActionWireDesc)*reply.nBtnsRtrn;
-    }
+    if (reply.nBtnsRtrn > 0)
+        x_rpcbuf_write_CARD8s(&rpcbuf,
+                              (CARD8 *)&dev->button->xkb_acts[reply.firstBtnRtrn],
+                              (size_t)reply.nBtnsRtrn * sizeof(xkbActionWireDesc));
 
-    length -= walk - buf;
+    if (rpcbuf.error)
+        return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
+
+    length -= (int)rpcbuf.wpos;
 
     if (nDeviceLedFBs > 0) {
-        status = FillDeviceLedFBs(dev, ledClass, ledID, length, walk, client);
+        char *ledbuf = x_rpcbuf_reserve(&rpcbuf, length);
+        if (!ledbuf)
+            return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
+
+        status = FillDeviceLedFBs(dev, ledClass, ledID, length, ledbuf, client);
         if (status != Success) {
             x_rpcbuf_clear(&rpcbuf);
             return status;
