@@ -5,9 +5,7 @@
  */
 #include <dix-config.h>
 
-#include <stdint.h>
 #include <stdlib.h>
-#include <string.h>
 
 #include "include/os.h"
 #include "os/osdep.h"
