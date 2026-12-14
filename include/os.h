@@ -200,7 +200,8 @@ typedef struct {
 /*
  * Resize an allocation and zero any newly allocated bytes. old_size is the
  * previous allocation size, not the number of elements currently in use.
- * On failure, the original allocation is retained in the result.
+ * It is ignored when ptr is NULL. On failure, the original allocation is
+ * retained in the result.
  */
 extern _X_EXPORT XReallocResult
 Xrealloczero(void *ptr, size_t old_size, size_t new_size);
