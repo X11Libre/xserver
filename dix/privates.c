@@ -57,6 +57,7 @@ from The Open Group.
 #include "dix/screenint_priv.h"
 
 #include "windowstr.h"
+#include "os.h"
 #include "resource.h"
 #include "privates.h"
 #include "gcstruct.h"
