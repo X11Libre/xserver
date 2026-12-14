@@ -1469,13 +1469,10 @@ ProcRenderQueryFilters(ClientPtr client)
     X_REQUEST_FIELD_CARD32(drawable);
 
     DrawablePtr pDrawable;
-    int nbytesName;
     int nnames;
     ScreenPtr pScreen;
     PictureScreenPtr ps;
-    int i, j, len, total_bytes, rc;
-    INT16 *aliases;
-    char *names;
+    int i, j, rc;
 
     rc = dixLookupDrawable(&pDrawable, stuff->drawable, client, 0,
                            DixGetAttrAccess);
@@ -1483,31 +1480,19 @@ ProcRenderQueryFilters(ClientPtr client)
         return rc;
 
     pScreen = pDrawable->pScreen;
-    nbytesName = 0;
     nnames = 0;
     ps = GetPictureScreenIfSet(pScreen);
-    if (ps) {
-        for (i = 0; i < ps->nfilters; i++)
-            nbytesName += 1 + strlen(ps->filters[i].name);
-        for (i = 0; i < ps->nfilterAliases; i++)
-            nbytesName += 1 + strlen(ps->filterAliases[i].alias);
+    if (ps)
         nnames = ps->nfilters + ps->nfilterAliases;
-    }
-    len = ((nnames + 1) >> 1) + bytes_to_int32(nbytesName);
-    total_bytes = (len << 2);
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
-    aliases = (INT16 *) x_rpcbuf_reserve0(&rpcbuf, total_bytes);
-    if (!aliases)
-        return BadAlloc;
-
-    names = (char *) (aliases + ((nnames + 1) & ~1));
 
     if (ps) {
-
-        /* fill in alias values */
-        for (i = 0; i < ps->nfilters; i++)
-            aliases[i] = FilterAliasNone;
+        /* write alias values */
+        for (i = 0; i < ps->nfilters; i++) {
+            if (!x_rpcbuf_write_INT16(&rpcbuf, FilterAliasNone))
+                return BadAlloc;
+        }
         for (i = 0; i < ps->nfilterAliases; i++) {
             for (j = 0; j < ps->nfilters; j++)
                 if (ps->filterAliases[i].filter_id == ps->filters[j].id)
@@ -1523,36 +1508,39 @@ ProcRenderQueryFilters(ClientPtr client)
                 else
                     j = j + ps->nfilters;
             }
-            aliases[i + ps->nfilters] = j;
+            if (!x_rpcbuf_write_INT16(&rpcbuf, j))
+                return BadAlloc;
         }
 
-        /* fill in filter names */
+        /* pad the alias array to a 32-bit boundary */
+        if (nnames & 1) {
+            if (!x_rpcbuf_write_CARD16(&rpcbuf, 0))
+                return BadAlloc;
+        }
+
+        /* write filter names */
         for (i = 0; i < ps->nfilters; i++) {
-            j = strlen(ps->filters[i].name);
-            *names++ = j;
-            memcpy(names, ps->filters[i].name, j);
-            names += j;
+            if (!x_rpcbuf_write_pascal_string8(
+                    &rpcbuf, ps->filters[i].name,
+                    strlen(ps->filters[i].name)))
+                return BadAlloc;
         }
 
-        /* fill in filter alias names */
+        /* write filter alias names */
         for (i = 0; i < ps->nfilterAliases; i++) {
-            j = strlen(ps->filterAliases[i].alias);
-            *names++ = j;
-            memcpy(names, ps->filterAliases[i].alias, j);
-            names += j;
+            if (!x_rpcbuf_write_pascal_string8(
+                    &rpcbuf, ps->filterAliases[i].alias,
+                    strlen(ps->filterAliases[i].alias)))
+                return BadAlloc;
         }
     }
+
+    x_rpcbuf_pad(&rpcbuf);
 
     xRenderQueryFiltersReply reply = {
         .numAliases = nnames,
         .numFilters = nnames
     };
-
-    if (client->swapped) {
-        for (i = 0; i < nnames; i++) {
-            swaps(&aliases[i]);
-        }
-    }
 
     X_REPLY_FIELD_CARD32(numAliases);
     X_REPLY_FIELD_CARD32(numFilters);
