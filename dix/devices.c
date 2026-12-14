@@ -76,6 +76,7 @@ SOFTWARE.
 #include "resource.h"
 #include "windowstr.h"
 #include "inputstr.h"
+#include "os.h"
 #include "scrnintstr.h"
 #include "cursorstr.h"
 #include "dixstruct.h"
@@ -1343,15 +1344,17 @@ AllocValuatorClass(ValuatorClassPtr src, int numAxes)
         double d;
     };
 
-    int size =
+    size_t old_size = src ?
+        sizeof(union align_u) +
+        src->valc.numAxes * (sizeof(double) + sizeof(AxisInfo)) : 0;
+    size_t size =
         sizeof(union align_u) + numAxes * (sizeof(double) + sizeof(AxisInfo));
-    union align_u *align = (union align_u *) realloc(src, size);
+    XReallocResult result = Xrealloczero(src, old_size, size);
+    union align_u *align;
 
-    if (!align)
+    if (!result.success)
         return NULL;
-
-    if (!src)
-        memset(align, 0, size);
+    align = result.ptr;
 
     ValuatorClassPtr v = &align->valc;
     v->numAxes = numAxes;
