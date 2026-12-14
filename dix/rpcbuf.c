@@ -255,11 +255,13 @@ _X_EXPORT int __write_reply_hdr_and_rpcbuf(
     ClientPtr pClient, void *hdrData, size_t hdrLen, x_rpcbuf_t *rpcbuf)
 {
     if (rpcbuf->error) {
+        x_rpcbuf_clear(rpcbuf);
         return BadAlloc;
     }
 
     x_rpcbuf_swap_regions(rpcbuf);
     if (rpcbuf->error) {
+        x_rpcbuf_clear(rpcbuf);
         return BadAlloc;
     }
 
