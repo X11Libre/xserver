@@ -82,8 +82,9 @@ xf86AddDriver(DriverPtr driver, void *module, int flags)
         xf86NumDrivers = 0;
 
     xf86NumDrivers++;
-    xf86DriverList = XNFreallocarray(xf86DriverList,
-                                     xf86NumDrivers, sizeof(DriverPtr));
+    xf86DriverList = XNFreallocarrayzero(xf86DriverList,
+                                         xf86NumDrivers - 1,
+                                         xf86NumDrivers, sizeof(DriverPtr));
     xf86DriverList[xf86NumDrivers - 1] = XNFalloc(sizeof(DriverRec));
     *xf86DriverList[xf86NumDrivers - 1] = *driver;
     xf86DriverList[xf86NumDrivers - 1]->module = module;
@@ -115,9 +116,10 @@ xf86AddInputDriver(InputDriverPtr driver, void *module, int flags)
         xf86NumInputDrivers = 0;
 
     xf86NumInputDrivers++;
-    xf86InputDriverList = XNFreallocarray(xf86InputDriverList,
-                                          xf86NumInputDrivers,
-                                          sizeof(InputDriverPtr));
+    xf86InputDriverList = XNFreallocarrayzero(xf86InputDriverList,
+                                              xf86NumInputDrivers - 1,
+                                              xf86NumInputDrivers,
+                                              sizeof(InputDriverPtr));
     xf86InputDriverList[xf86NumInputDrivers - 1] =
         XNFalloc(sizeof(InputDriverRec));
     *xf86InputDriverList[xf86NumInputDrivers - 1] = *driver;
@@ -162,8 +164,9 @@ xf86AllocateScreen(DriverPtr drv, int flags)
         if (xf86GPUScreens == NULL)
             xf86NumGPUScreens = 0;
         i = xf86NumGPUScreens++;
-        xf86GPUScreens = XNFreallocarray(xf86GPUScreens, xf86NumGPUScreens,
-                                         sizeof(ScrnInfoPtr));
+        xf86GPUScreens = XNFreallocarrayzero(xf86GPUScreens, i,
+                                             xf86NumGPUScreens,
+                                             sizeof(ScrnInfoPtr));
         xf86GPUScreens[i] = XNFcallocarray(1, sizeof(ScrnInfoRec));
         pScrn = xf86GPUScreens[i];
         pScrn->scrnIndex = i + GPU_SCREEN_OFFSET;      /* Changes when a screen is removed */
@@ -173,8 +176,8 @@ xf86AllocateScreen(DriverPtr drv, int flags)
             xf86NumScreens = 0;
 
         i = xf86NumScreens++;
-        xf86Screens = XNFreallocarray(xf86Screens, xf86NumScreens,
-                                      sizeof(ScrnInfoPtr));
+        xf86Screens = XNFreallocarrayzero(xf86Screens, i, xf86NumScreens,
+                                          sizeof(ScrnInfoPtr));
         xf86Screens[i] = XNFcallocarray(1, sizeof(ScrnInfoRec));
         pScrn = xf86Screens[i];
 
@@ -284,18 +287,16 @@ xf86AllocateScrnInfoPrivateIndex(void)
     idx = xf86ScrnInfoPrivateCount++;
     for (i = 0; i < xf86NumScreens; i++) {
         pScr = xf86Screens[i];
-        nprivs = XNFreallocarray(pScr->privates,
-                                 xf86ScrnInfoPrivateCount, sizeof(DevUnion));
-        /* Zero the new private */
-        memset(&nprivs[idx], 0, sizeof(DevUnion));
+        nprivs = XNFreallocarrayzero(pScr->privates, idx,
+                                     xf86ScrnInfoPrivateCount,
+                                     sizeof(DevUnion));
         pScr->privates = nprivs;
     }
     for (i = 0; i < xf86NumGPUScreens; i++) {
         pScr = xf86GPUScreens[i];
-        nprivs = XNFreallocarray(pScr->privates,
-                                 xf86ScrnInfoPrivateCount, sizeof(DevUnion));
-        /* Zero the new private */
-        memset(&nprivs[idx], 0, sizeof(DevUnion));
+        nprivs = XNFreallocarrayzero(pScr->privates, idx,
+                                     xf86ScrnInfoPrivateCount,
+                                     sizeof(DevUnion));
         pScr->privates = nprivs;
     }
     return idx;
