@@ -137,13 +137,12 @@ typedef enum { FixupMove, FixupRealloc } FixupType;
 static Bool
 dixReallocPrivates(PrivatePtr *privates, int old_offset, unsigned bytes)
 {
-    void *new_privates;
+    XReallocResult result =
+        Xrealloczero(*privates, old_offset, old_offset + bytes);
 
-    new_privates = realloc(*privates, old_offset + bytes);
-    if (!new_privates)
+    if (!result.success)
         return FALSE;
-    memset((char *) new_privates + old_offset, '\0', bytes);
-    *privates = new_privates;
+    *privates = result.ptr;
     return TRUE;
 }
 
