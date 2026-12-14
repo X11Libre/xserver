@@ -86,8 +86,6 @@ struct list_fonts_with_info_closure {
     ClientPtr client;
     int num_fpes;
     FontPathElementPtr *fpe_list;
-    xListFontsWithInfoReply *reply;
-    int length;
     struct list_font_state current;
     struct list_font_state saved;
     int savedNumFonts;
@@ -867,8 +865,6 @@ doListFontsWithInfo(ClientPtr client, struct list_fonts_with_info_closure *c)
     int namelen = 0;
     int numFonts;
     FontInfoRec fontInfo, *pFontInfo;
-    int length;
-    xFontProp *pFP;
     int aliascount = 0;
 
     if (client->clientGone) {
@@ -985,90 +981,61 @@ doListFontsWithInfo(ClientPtr client, struct list_fonts_with_info_closure *c)
                 break;
         }
         else if (err == Successful) {
-            length = sizeof(xListFontsWithInfoReply) + pFontInfo->nprops * sizeof(xFontProp);
-            xListFontsWithInfoReply *reply = c->reply;
-            if (c->length < length) {
-                reply = (xListFontsWithInfoReply *) realloc(c->reply, length);
-                if (!reply) {
-                    err = AllocError;
-                    break;
-                }
-                memset((char *) reply + c->length, 0, length - c->length);
-                c->reply = reply;
-                c->length = length;
-            }
             if (c->haveSaved) {
                 numFonts = c->savedNumFonts;
                 name = c->savedName;
                 namelen = strlen(name);
             }
-            reply->type = X_Reply;
-            reply->length =
-                X_REPLY_HEADER_UNITS(xListFontsWithInfoReply)
-                + bytes_to_int32(pFontInfo->nprops*sizeof(xFontProp)+namelen);
-            reply->sequenceNumber = client->sequence;
-            reply->nameLength = namelen;
-            reply->minBounds = pFontInfo->ink_minbounds;
-            reply->maxBounds = pFontInfo->ink_maxbounds;
-            reply->minCharOrByte2 = pFontInfo->firstCol;
-            reply->maxCharOrByte2 = pFontInfo->lastCol;
-            reply->defaultChar = pFontInfo->defaultCh;
-            reply->nFontProps = pFontInfo->nprops;
-            reply->drawDirection = pFontInfo->drawDirection;
-            reply->minByte1 = pFontInfo->firstRow;
-            reply->maxByte1 = pFontInfo->lastRow;
-            reply->allCharsExist = pFontInfo->allExist;
-            reply->fontAscent = pFontInfo->fontAscent;
-            reply->fontDescent = pFontInfo->fontDescent;
-            reply->nReplies = numFonts;
-            pFP = (xFontProp *) (reply + 1);
+
+            xListFontsWithInfoReply reply = {
+                .nameLength = namelen,
+                .minBounds = pFontInfo->ink_minbounds,
+                .maxBounds = pFontInfo->ink_maxbounds,
+                .minCharOrByte2 = pFontInfo->firstCol,
+                .maxCharOrByte2 = pFontInfo->lastCol,
+                .defaultChar = pFontInfo->defaultCh,
+                .nFontProps = pFontInfo->nprops,
+                .drawDirection = pFontInfo->drawDirection,
+                .minByte1 = pFontInfo->firstRow,
+                .maxByte1 = pFontInfo->lastRow,
+                .allCharsExist = pFontInfo->allExist,
+                .fontAscent = pFontInfo->fontAscent,
+                .fontDescent = pFontInfo->fontDescent,
+                .nReplies = numFonts
+            };
+
+            X_REPLY_FIELD_CARD16(minCharOrByte2);
+            X_REPLY_FIELD_CARD16(maxCharOrByte2);
+            X_REPLY_FIELD_CARD16(defaultChar);
+            X_REPLY_FIELD_CARD16(nFontProps);
+            X_REPLY_FIELD_CARD16(fontAscent);
+            X_REPLY_FIELD_CARD16(fontDescent);
+            X_REPLY_FIELD_CARD32(nReplies);
+            X_REPLY_FIELD_CARD16(minBounds.leftSideBearing);
+            X_REPLY_FIELD_CARD16(minBounds.rightSideBearing);
+            X_REPLY_FIELD_CARD16(minBounds.characterWidth);
+            X_REPLY_FIELD_CARD16(minBounds.ascent);
+            X_REPLY_FIELD_CARD16(minBounds.descent);
+            X_REPLY_FIELD_CARD16(minBounds.attributes);
+            X_REPLY_FIELD_CARD16(maxBounds.leftSideBearing);
+            X_REPLY_FIELD_CARD16(maxBounds.rightSideBearing);
+            X_REPLY_FIELD_CARD16(maxBounds.characterWidth);
+            X_REPLY_FIELD_CARD16(maxBounds.ascent);
+            X_REPLY_FIELD_CARD16(maxBounds.descent);
+            X_REPLY_FIELD_CARD16(maxBounds.attributes);
+
+            x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
             for (int i = 0; i < pFontInfo->nprops; i++) {
-                pFP->name = pFontInfo->props[i].name;
-                pFP->value = pFontInfo->props[i].value;
-                pFP++;
+                x_rpcbuf_write_CARD32(&rpcbuf, pFontInfo->props[i].name);
+                x_rpcbuf_write_CARD32(&rpcbuf, pFontInfo->props[i].value);
             }
-            if (client->swapped) {
-                swaps(&reply->sequenceNumber);
-                swapl(&reply->length);
-                unsigned nprops = reply->nFontProps;
-
-                /* from SwapInfo() */
-                swaps(&reply->minCharOrByte2);
-                swaps(&reply->maxCharOrByte2);
-                swaps(&reply->defaultChar);
-                swaps(&reply->nFontProps);
-                swaps(&reply->fontAscent);
-                swaps(&reply->fontDescent);
-                swapl(&reply->nReplies);
-
-                /* from SwapCharInfo */
-                swaps(&reply->minBounds.leftSideBearing);
-                swaps(&reply->minBounds.rightSideBearing);
-                swaps(&reply->minBounds.characterWidth);
-                swaps(&reply->minBounds.ascent);
-                swaps(&reply->minBounds.descent);
-                swaps(&reply->minBounds.attributes);
-
-                /* from SwapCharInfo */
-                swaps(&reply->maxBounds.leftSideBearing);
-                swaps(&reply->maxBounds.rightSideBearing);
-                swaps(&reply->maxBounds.characterWidth);
-                swaps(&reply->maxBounds.ascent);
-                swaps(&reply->maxBounds.descent);
-                swaps(&reply->maxBounds.attributes);
-
-                char *pby = (char *) &reply[1];
-                /* Font properties are an atom and either an int32 or a CARD32, so
-                 * they are always 2 4 byte values */
-                for (unsigned i = 0; i < nprops; i++) {
-                    swapl((int *) pby);
-                    pby += 4;
-                    swapl((int *) pby);
-                    pby += 4;
-                }
+            x_rpcbuf_write_CARD8s(&rpcbuf, (CARD8 *) name, namelen);
+            x_rpcbuf_pad(&rpcbuf);
+            if (rpcbuf.error) {
+                err = AllocError;
+                break;
             }
-            dixWriteToClient(client, length, reply);
-            dixWriteToClient(client, namelen, name);
+            X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
             if (pFontInfo == &fontInfo) {
                 free(fontInfo.props);
                 free(fontInfo.isStringProp);
@@ -1084,7 +1051,6 @@ doListFontsWithInfo(ClientPtr client, struct list_fonts_with_info_closure *c)
     ClientWakeup(client);
     for (int i = 0; i < c->num_fpes; i++)
         FreeFPE(c->fpe_list[i]);
-    free(c->reply);
     free(c->fpe_list);
     free(c->savedName);
     free(c);
@@ -1125,8 +1091,6 @@ StartListFontsWithInfo(ClientPtr client, int length, unsigned char *pattern,
     }
     c->client = client;
     c->num_fpes = num_fpes;
-    c->reply = 0;
-    c->length = 0;
     c->current.patlen = length;
     c->current.current_fpe = 0;
     c->current.max_names = max_names;
