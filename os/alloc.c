@@ -5,6 +5,7 @@
  */
 #include <dix-config.h>
 
+#include <stdint.h>
 #include <stdlib.h>
 
 #include "include/os.h"
@@ -58,4 +59,78 @@ XNFreallocarray(void *ptr, size_t nmemb, size_t size)
     if (!ret)
         FatalError("XNFreallocarray: Out of memory");
     return ret;
+}
+
+XReallocResult
+Xreallocarrayzero(void *ptr, size_t old_nmemb, size_t new_nmemb, size_t size)
+{
+    XReallocResult result = { .ptr = ptr, .success = FALSE };
+    size_t old_size, new_size;
+    void *new_ptr;
+
+    if (!size || old_nmemb > SIZE_MAX / size ||
+        new_nmemb > SIZE_MAX / size)
+        return result;
+
+    old_size = ptr ? old_nmemb * size : 0;
+    new_size = new_nmemb * size;
+
+    if (!new_size) {
+        free(ptr);
+        result.ptr = NULL;
+        result.success = TRUE;
+        return result;
+    }
+
+    new_ptr = reallocarray(ptr, new_nmemb, size);
+    if (!new_ptr)
+        return result;
+
+    if (new_size > old_size)
+        memset((char *) new_ptr + old_size, 0, new_size - old_size);
+
+    result.ptr = new_ptr;
+    result.success = TRUE;
+    return result;
+}
+
+XReallocResult
+Xrealloczero(void *ptr, size_t old_size, size_t new_size)
+{
+    return Xreallocarrayzero(ptr, old_size, new_size, 1);
+}
+
+void *
+Xreallocarrayzero_or_free(void *ptr, size_t old_nmemb, size_t new_nmemb,
+                          size_t size)
+{
+    XReallocResult result =
+        Xreallocarrayzero(ptr, old_nmemb, new_nmemb, size);
+
+    if (!result.success)
+        free(ptr);
+    return result.ptr;
+}
+
+void *
+Xrealloczero_or_free(void *ptr, size_t old_size, size_t new_size)
+{
+    return Xreallocarrayzero_or_free(ptr, old_size, new_size, 1);
+}
+
+void *
+XNFreallocarrayzero(void *ptr, size_t old_nmemb, size_t new_nmemb, size_t size)
+{
+    XReallocResult result =
+        Xreallocarrayzero(ptr, old_nmemb, new_nmemb, size);
+
+    if (!result.success)
+        FatalError("XNFreallocarrayzero: Out of memory");
+    return result.ptr;
+}
+
+void *
+XNFrealloczero(void *ptr, size_t old_size, size_t new_size)
+{
+    return XNFreallocarrayzero(ptr, old_size, new_size, 1);
 }
