@@ -36,6 +36,7 @@
 
 #include "include/misc.h"
 #include "os/log_priv.h"
+#include "os.h"
 
 #include "xkbfile_priv.h"
 #include "xkbfmisc_priv.h"
@@ -60,19 +61,9 @@ XkmInsureSize(void *oldPtr, int oldCount, int *newCountRtrn, int elemSize)
 {
     int newCount = *newCountRtrn;
 
-    if (oldPtr == NULL) {
-        if (newCount == 0)
-            return NULL;
-        oldPtr = calloc(newCount, elemSize);
-    }
-    else if (oldCount < newCount) {
-        oldPtr = reallocarray(oldPtr, newCount, elemSize);
-        if (oldPtr != NULL) {
-            char *tmp = (char *) oldPtr;
-
-            memset(&tmp[oldCount * elemSize], 0,
-                   (newCount - oldCount) * elemSize);
-        }
+    if (oldCount < newCount) {
+        oldPtr = Xreallocarrayzero_or_free(oldPtr, oldPtr ? oldCount : 0,
+                                           newCount, elemSize);
     }
     else if (newCount < oldCount) {
         *newCountRtrn = oldCount;
