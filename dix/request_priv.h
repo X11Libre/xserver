@@ -43,8 +43,10 @@ static inline ssize_t WriteRpcbufToClient(ClientPtr pClient,
 static inline int __write_reply_hdr_and_rpcbuf(
     ClientPtr pClient, void *hdrData, size_t hdrLen, x_rpcbuf_t *rpcbuf)
 {
-    if (rpcbuf->error)
+    if (rpcbuf->error) {
+        x_rpcbuf_clear(rpcbuf);
         return BadAlloc;
+    }
 
     xGenericReply *reply = hdrData;
     reply->type = X_Reply;
