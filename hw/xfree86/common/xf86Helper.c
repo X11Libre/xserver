@@ -553,8 +553,9 @@ xf86SetDepthBpp(ScrnInfoPtr scrp, int depth, int dummy, int fbbpp,
     if (i == scrp->confScreen->numdisplays) {
         scrp->confScreen->numdisplays++;
         scrp->confScreen->displays =
-            XNFreallocarray(scrp->confScreen->displays,
-                            scrp->confScreen->numdisplays, sizeof(DispPtr));
+            XNFreallocarrayzero(scrp->confScreen->displays,
+                                scrp->confScreen->numdisplays - 1,
+                                scrp->confScreen->numdisplays, sizeof(DispPtr));
         xf86DrvMsg(scrp->scrnIndex, X_INFO,
                    "Creating default Display subsection in Screen section\n"
                    "\t\"%s\" for depth/fbbpp %d/%d\n",
