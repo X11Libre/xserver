@@ -30,6 +30,9 @@
  */
 #include <xorg-config.h>
 
+#include "os.h"
+#include "os/xrealloc_priv.h"
+
 #include "os/osdep.h"
 
 #include "xf86.h"
@@ -98,22 +101,38 @@ static void listPossibleVideoDrivers(XF86MatchedDrivers *md);
  * into lines, and appends those lines it to builtinConfig.
  */
 
-static void
+static Bool
 AppendToList(const char *s, const char ***list, int *lines)
 {
     char *str, *newstr, *p;
 
-    str = XNFstrdup(s);
+    str = malloc(strlen(s) + 1);
+    if (!str)
+        return FALSE;
+    strcpy(str, s);
     for (p = strtok(str, "\n"); p; p = strtok(NULL, "\n")) {
-        (*lines)++;
-        *list = XNFreallocarray(*list, *lines + 1, sizeof(**list));
-        newstr = XNFalloc(strlen(p) + 2);
+        newstr = malloc(strlen(p) + 2);
+        if (!newstr) {
+            free(str);
+            return FALSE;
+        }
         strcpy(newstr, p);
         strcat(newstr, "\n");
-        (*list)[*lines - 1] = newstr;
+        xrealloc_result result =
+            xreallocarrayzero((void *) *list, *list ? *lines + 1 : 0,
+                              *lines + 2, sizeof(**list));
+        if (!result.success) {
+            free(newstr);
+            free(str);
+            return FALSE;
+        }
+        *list = result.ptr;
+        (*list)[*lines] = newstr;
+        (*lines)++;
         (*list)[*lines] = NULL;
     }
     free(str);
+    return TRUE;
 }
 
 static void
@@ -135,10 +154,10 @@ FreeConfig(void)
     FreeList(&builtinConfig, &builtinLines);
 }
 
-static void
+static Bool
 AppendToConfig(const char *s)
 {
-    AppendToList(s, &builtinConfig, &builtinLines);
+    return AppendToList(s, &builtinConfig, &builtinLines);
 }
 
 void
@@ -186,19 +205,24 @@ xf86AutoConfig(void)
     for (i = 0; i < md.nmatches; i++) {
         snprintf(buf, sizeof(buf), BUILTIN_DEVICE_SECTION,
                 md.matches[i], 0, md.matches[i]);
-        AppendToConfig(buf);
+        if (!AppendToConfig(buf))
+            goto error;
         snprintf(buf, sizeof(buf), BUILTIN_SCREEN_SECTION,
                 md.matches[i], 0, md.matches[i], 0);
-        AppendToConfig(buf);
+        if (!AppendToConfig(buf))
+            goto error;
     }
 
-    AppendToConfig(BUILTIN_LAYOUT_SECTION_PRE);
+    if (!AppendToConfig(BUILTIN_LAYOUT_SECTION_PRE))
+        goto error;
     for (i = 0; i < md.nmatches; i++) {
         snprintf(buf, sizeof(buf), BUILTIN_LAYOUT_SCREEN_LINE,
                 md.matches[i], 0);
-        AppendToConfig(buf);
+        if (!AppendToConfig(buf))
+            goto error;
     }
-    AppendToConfig(BUILTIN_LAYOUT_SECTION_POST);
+    if (!AppendToConfig(BUILTIN_LAYOUT_SECTION_POST))
+        goto error;
 
     for (i = 0; i < md.nmatches; i++) {
         free(md.matches[i]);
@@ -222,6 +246,12 @@ xf86AutoConfig(void)
         LogMessageVerb(X_ERROR, 1, "Error parsing the built-in default configuration.\n");
 
     return ret == CONFIG_OK;
+
+error:
+    for (i = 0; i < md.nmatches; i++)
+        free(md.matches[i]);
+    FreeConfig();
+    return FALSE;
 }
 
 static void

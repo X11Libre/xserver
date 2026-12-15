@@ -43,6 +43,7 @@
 #include "Xext/randr/randrstr_priv.h"
 
 #include "os.h"
+#include "os/xrealloc_priv.h"
 #include "../os-support/linux/systemd-logind.h"
 
 #include "xf86_pci_priv.h"
@@ -76,9 +77,15 @@ xf86_add_platform_device(struct OdevAttributes *attribs, Bool unowned)
     dev->pdev = NULL;
     dev->flags = unowned ? XF86_PDEV_UNOWNED : 0;
 
-    xf86_platform_devices = XNFreallocarray(xf86_platform_devices,
-                                            xf86_num_platform_devices + 1,
-                                            sizeof(*xf86_platform_devices));
+    xrealloc_result result =
+        xreallocarrayzero(xf86_platform_devices, xf86_num_platform_devices,
+                          xf86_num_platform_devices + 1,
+                          sizeof(*xf86_platform_devices));
+    if (!result.success) {
+        free(dev);
+        return -1;
+    }
+    xf86_platform_devices = result.ptr;
     xf86_platform_devices[xf86_num_platform_devices] = dev;
     xf86_num_platform_devices++;
     return 0;
