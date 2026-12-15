@@ -124,7 +124,6 @@ ProcRRGetProviderInfo (ClientPtr client)
     RRCrtc *crtcs;
     RROutput *outputs;
     int i;
-    char *name;
     ScreenPtr provscreen;
     RRProvider *providers;
     uint32_t *prov_cap;
@@ -159,23 +158,16 @@ ProcRRGetProviderInfo (ClientPtr client)
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-    extraLen = reply.length << 2;
-    if (extraLen) {
-        /* Use the zeroing variant: the provider name is copied with its exact
-         * length, leaving the trailing alignment padding uninitialized, which
-         * would otherwise leak heap memory to the client. */
-        extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
-        if (!extra)
-            return BadAlloc;
-    }
-    else
-        extra = NULL;
+    extraLen = (pScrPriv->numCrtcs + pScrPriv->numOutputs +
+                (reply.nAssociatedProviders * 2)) << 2;
+    extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
+    if (!extra)
+        return BadAlloc;
 
     crtcs = (RRCrtc *)extra;
     outputs = (RROutput *)(crtcs + reply.nCrtcs);
     providers = (RRProvider *)(outputs + reply.nOutputs);
     prov_cap = (unsigned int *)(providers + reply.nAssociatedProviders);
-    name = (char *)(prov_cap + reply.nAssociatedProviders);
 
     for (i = 0; i < pScrPriv->numCrtcs; i++) {
         crtcs[i] = pScrPriv->crtcs[i]->id;
@@ -225,7 +217,7 @@ ProcRRGetProviderInfo (ClientPtr client)
         i++;
     }
 
-    memcpy(name, provider->name, reply.nameLength);
+    x_rpcbuf_write_binary_pad(&rpcbuf, provider->name, reply.nameLength);
     if (client->swapped) {
         swapl(&reply.capabilities);
         swaps(&reply.nCrtcs);
