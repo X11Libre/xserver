@@ -33,6 +33,8 @@ THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 #include "include/misc.h"
 #include "os/log_priv.h"
+#include "os.h"
+#include "os/xrealloc_priv.h"
 
 #include "xkbsrv_priv.h"
 #include "inputstr.h"
@@ -74,19 +76,14 @@ XkbAllocClientMap(XkbDescPtr xkb, unsigned which, unsigned nTotalTypes)
             map->size_types = nTotalTypes;
         }
         else if (map->size_types < nTotalTypes) {
-            XkbKeyTypeRec *prev_types = map->types;
-
             map->types =
-                reallocarray(map->types, nTotalTypes, sizeof(XkbKeyTypeRec));
+                xreallocarrayzero_or_free(map->types, map->size_types,
+                                          nTotalTypes, sizeof(XkbKeyTypeRec));
             if (map->types == NULL) {
-                free(prev_types);
                 map->num_types = map->size_types = 0;
                 return BadAlloc;
             }
             map->size_types = nTotalTypes;
-            memset(&map->types[map->num_types], 0,
-                   ((map->size_types -
-                     map->num_types) * sizeof(XkbKeyTypeRec)));
         }
     }
     if (which & XkbKeySymsMask) {
@@ -167,19 +164,15 @@ XkbAllocServerMap(XkbDescPtr xkb, unsigned which, unsigned nNewActions)
             map->size_acts = nNewActions + 1;
         }
         else if ((map->size_acts - map->num_acts) < nNewActions) {
-            unsigned need;
-            XkbAction *prev_acts = map->acts;
+            unsigned need = map->num_acts + nNewActions;
 
-            need = map->num_acts + nNewActions;
-            map->acts = reallocarray(map->acts, need, sizeof(XkbAction));
+            map->acts = xreallocarrayzero_or_free(map->acts, map->size_acts,
+                                                  need, sizeof(XkbAction));
             if (map->acts == NULL) {
-                free(prev_acts);
                 map->num_acts = map->size_acts = 0;
                 return BadAlloc;
             }
             map->size_acts = need;
-            memset(&map->acts[map->num_acts], 0,
-                   ((map->size_acts - map->num_acts) * sizeof(XkbAction)));
         }
         if (map->key_acts == NULL) {
             map->key_acts = calloc(MAP_LENGTH, sizeof(unsigned short));
@@ -296,26 +289,21 @@ XkbResizeKeyType(XkbDescPtr xkb,
         type->map_count = 0;
     }
     else {
-        XkbKTMapEntryRec *prev_map = type->map;
-
         if ((map_count > type->map_count) || (type->map == NULL))
-            type->map =
-                reallocarray(type->map, map_count, sizeof(XkbKTMapEntryRec));
-        if (!type->map) {
-            free(prev_map);
+            type->map = xreallocarrayzero_or_free(type->map,
+                                                  type->map ? type->map_count : 0,
+                                                  map_count,
+                                                  sizeof(XkbKTMapEntryRec));
+        if (!type->map)
             return BadAlloc;
-        }
         if (want_preserve) {
-            XkbModsRec *prev_preserve = type->preserve;
-
-            if ((map_count > type->map_count) || (type->preserve == NULL)) {
-                type->preserve = reallocarray(type->preserve,
+            if ((map_count > type->map_count) || (type->preserve == NULL))
+                type->preserve =
+                    xreallocarrayzero_or_free(type->preserve,
+                                              type->preserve ? type->map_count : 0,
                                               map_count, sizeof(XkbModsRec));
-            }
-            if (!type->preserve) {
-                free(prev_preserve);
+            if (!type->preserve)
                 return BadAlloc;
-            }
         }
         else {
             free(type->preserve);
@@ -325,14 +313,12 @@ XkbResizeKeyType(XkbDescPtr xkb,
     }
 
     if ((new_num_lvls > type->num_levels) || (type->level_names == NULL)) {
-        Atom *prev_level_names = type->level_names;
-
-        type->level_names = reallocarray(type->level_names,
-                                         new_num_lvls, sizeof(Atom));
-        if (!type->level_names) {
-            free(prev_level_names);
+        type->level_names =
+            xreallocarrayzero_or_free(type->level_names,
+                                      type->level_names ? type->num_levels : 0,
+                                      new_num_lvls, sizeof(Atom));
+        if (!type->level_names)
             return BadAlloc;
-        }
     }
     /*
      * Here's the theory:
