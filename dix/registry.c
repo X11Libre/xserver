@@ -25,6 +25,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include <X11/Xproto.h>
 
 #include "dix/registry_priv.h"
+#include "os.h"
+#include "os/xrealloc_priv.h"
 
 #include "resource.h"
 
@@ -58,7 +60,6 @@ static int
 double_size(void *p, unsigned n, unsigned size)
 {
     char **ptr = (char **) p;
-    char *grown;
     unsigned s, f;
 
     if (n) {
@@ -71,8 +72,9 @@ double_size(void *p, unsigned n, unsigned size)
         n = f = BASE_SIZE * size;
     }
 
-    grown = realloc(*ptr, n);
-    if (!grown) {
+    xrealloc_result result = xrealloczero(*ptr, s, f);
+
+    if (!result.success) {
         /* Leave the still-valid old buffer/count in place on failure,
          * instead of overwriting *ptr with the failed realloc()'s NULL
          * (which would leak the old buffer and desync the caller's size
@@ -80,8 +82,7 @@ double_size(void *p, unsigned n, unsigned size)
          * dixResetRegistry() over one failed growth. */
         return FALSE;
     }
-    *ptr = grown;
-    memset(*ptr + s, 0, f - s);
+    *ptr = result.ptr;
     return TRUE;
 }
 #endif
