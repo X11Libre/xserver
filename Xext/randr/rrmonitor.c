@@ -20,6 +20,7 @@
  * OF THIS SOFTWARE.
  */
 #include <dix-config.h>
+#include "os/xrealloc_priv.h"
 
 #include <stdbool.h>
 
@@ -501,15 +502,12 @@ RRMonitorAdd(ClientPtr client, ScreenPtr screen, RRMonitorPtr monitor)
      * removing matching monitors as it may fail, and the request
      * needs to not have any side-effects on failure
      */
-    if (pScrPriv->numMonitors)
-        monitors = reallocarray(pScrPriv->monitors,
-                                pScrPriv->numMonitors + 1,
-                                sizeof (RRMonitorPtr));
-    else
-        monitors = calloc(1, sizeof(RRMonitorPtr));
-
-    if (!monitors)
+    xrealloc_result result =
+        xreallocarrayzero(pScrPriv->monitors, pScrPriv->numMonitors,
+                          pScrPriv->numMonitors + 1, sizeof(RRMonitorPtr));
+    if (!result.success)
         return BadAlloc;
+    monitors = result.ptr;
 
     pScrPriv->monitors = monitors;
 
