@@ -20,6 +20,7 @@
  * OF THIS SOFTWARE.
  */
 #include <dix-config.h>
+#include "os/xrealloc_priv.h"
 
 #include "Xext/randr/randrstr_priv.h"
 
@@ -54,16 +55,15 @@ RROldModeAdd(RROutputPtr output, RRScreenSizePtr size, int refresh)
             return mode;
         }
 
-    if (output->numModes)
-        modes = reallocarray(output->modes,
-                             output->numModes + 1, sizeof(RRModePtr));
-    else
-        modes = calloc(1, sizeof(RRModePtr));
-    if (!modes) {
+    xrealloc_result result =
+        xreallocarrayzero(output->modes, output->numModes,
+                          output->numModes + 1, sizeof(RRModePtr));
+    if (!result.success) {
         RRModeDestroy(mode);
         FreeResource(mode->mode.id, 0);
         return NULL;
     }
+    modes = result.ptr;
     modes[output->numModes++] = mode;
     output->modes = modes;
     output->changed = TRUE;
@@ -267,10 +267,12 @@ RRRegisterSize(ScreenPtr pScreen,
     for (i = 0; i < pScrPriv->nSizes; i++)
         if (RRScreenSizeMatches(&tmp, &pScrPriv->pSizes[i]))
             return &pScrPriv->pSizes[i];
-    pNew = reallocarray(pScrPriv->pSizes,
-                        pScrPriv->nSizes + 1, sizeof(RRScreenSize));
-    if (!pNew)
+    xrealloc_result result =
+        xreallocarrayzero(pScrPriv->pSizes, pScrPriv->nSizes,
+                          pScrPriv->nSizes + 1, sizeof(RRScreenSize));
+    if (!result.success)
         return 0;
+    pNew = result.ptr;
     pNew[pScrPriv->nSizes++] = tmp;
     pScrPriv->pSizes = pNew;
     return &pNew[pScrPriv->nSizes - 1];
@@ -290,9 +292,12 @@ RRRegisterRate(ScreenPtr pScreen, RRScreenSizePtr pSize, int rate)
         if (pSize->pRates[i].rate == rate)
             return TRUE;
 
-    pNew = reallocarray(pSize->pRates, pSize->nRates + 1, sizeof(RRScreenRate));
-    if (!pNew)
+    xrealloc_result result =
+        xreallocarrayzero(pSize->pRates, pSize->nRates,
+                          pSize->nRates + 1, sizeof(RRScreenRate));
+    if (!result.success)
         return FALSE;
+    pNew = result.ptr;
     pRate = &pNew[pSize->nRates++];
     pRate->rate = rate;
     pSize->pRates = pNew;

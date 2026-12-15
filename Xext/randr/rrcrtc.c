@@ -22,6 +22,9 @@
  */
 #include <dix-config.h>
 
+#include "os.h"
+#include "os/xrealloc_priv.h"
+
 #include <stdbool.h>
 #include <X11/Xatom.h>
 
@@ -79,10 +82,12 @@ RRCrtcCreate(ScreenPtr pScreen, void *devPrivate)
     pScrPriv = rrGetScrPriv(pScreen);
 
     /* make space for the crtc pointer */
-    crtcs = reallocarray(pScrPriv->crtcs,
-            pScrPriv->numCrtcs + 1, sizeof(RRCrtcPtr));
-    if (!crtcs)
+    xrealloc_result result =
+        xreallocarrayzero(pScrPriv->crtcs, pScrPriv->numCrtcs,
+                          pScrPriv->numCrtcs + 1, sizeof(RRCrtcPtr));
+    if (!result.success)
         return NULL;
+    crtcs = result.ptr;
     pScrPriv->crtcs = crtcs;
 
     crtc = calloc(1, sizeof(RRCrtcRec));
@@ -181,13 +186,12 @@ RRCrtcNotify(RRCrtcPtr crtc,
         RROutputPtr *newoutputs;
 
         if (numOutputs) {
-            if (crtc->numOutputs)
-                newoutputs = reallocarray(crtc->outputs,
-                                          numOutputs, sizeof(RROutputPtr));
-            else
-                newoutputs = calloc(numOutputs, sizeof(RROutputPtr));
-            if (!newoutputs)
+            xrealloc_result result =
+                xreallocarrayzero(crtc->outputs, crtc->numOutputs,
+                                  numOutputs, sizeof(RROutputPtr));
+            if (!result.success)
                 return FALSE;
+            newoutputs = result.ptr;
         }
         else {
             free(crtc->outputs);

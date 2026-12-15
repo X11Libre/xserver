@@ -20,6 +20,7 @@
  * OF THIS SOFTWARE.
  */
 #include <dix-config.h>
+#include "os/xrealloc_priv.h"
 
 #include "dix/dix_priv.h"
 #include "dix/request_priv.h"
@@ -67,7 +68,7 @@ static RRModePtr *modes;
 static RRModePtr
 RRModeCreate(xRRModeInfo * modeInfo, const char *name, ScreenPtr userScreen)
 {
-    RRModePtr mode, *newModes;
+    RRModePtr mode;
 
     if (!RRInit())
         return NULL;
@@ -82,22 +83,19 @@ RRModeCreate(xRRModeInfo * modeInfo, const char *name, ScreenPtr userScreen)
     mode->name[modeInfo->nameLength] = '\0';
     mode->userScreen = userScreen;
 
-    if (num_modes)
-        newModes = reallocarray(modes, num_modes + 1, sizeof(RRModePtr));
-    else
-        newModes = calloc(1, sizeof(RRModePtr));
-
-    if (!newModes) {
+    mode->mode.id = dixAllocServerXID();
+    if (!AddResource(mode->mode.id, RRModeType, (void *) mode)) {
         free(mode);
         return NULL;
     }
 
-    mode->mode.id = dixAllocServerXID();
-    if (!AddResource(mode->mode.id, RRModeType, (void *) mode)) {
-        free(newModes);
+    xrealloc_result result =
+        xreallocarrayzero(modes, num_modes, num_modes + 1, sizeof(RRModePtr));
+    if (!result.success) {
+        FreeResource(mode->mode.id, 0);
         return NULL;
     }
-    modes = newModes;
+    modes = result.ptr;
     modes[num_modes++] = mode;
 
     /*

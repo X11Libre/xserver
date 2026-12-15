@@ -30,6 +30,7 @@
 
 #include "scrnintstr.h"
 #include "os.h"
+#include "os/xrealloc_priv.h"
 #include "regionstr.h"
 #include "validate.h"
 #include "windowstr.h"
@@ -108,14 +109,14 @@ PictureGetFilterId(const char *filter, int len, Bool makeit)
         return -1;
     memcpy(name, filter, len);
     name[len] = '\0';
-    if (filterNames)
-        names = reallocarray(filterNames, nfilterNames + 1, sizeof(char *));
-    else
-        names = calloc(1, sizeof(char *));
-    if (!names) {
+    xrealloc_result result =
+        xreallocarrayzero(filterNames, nfilterNames, nfilterNames + 1,
+                          sizeof(char *));
+    if (!result.success) {
         free(name);
         return -1;
     }
+    names = result.ptr;
     filterNames = names;
     i = nfilterNames++;
     filterNames[i] = name;
@@ -185,13 +186,12 @@ PictureAddFilter(ScreenPtr pScreen,
     for (i = 0; i < ps->nfilters; i++)
         if (ps->filters[i].id == id)
             return -1;
-    if (ps->filters)
-        filters =
-            reallocarray(ps->filters, ps->nfilters + 1, sizeof(PictFilterRec));
-    else
-        filters = calloc(1, sizeof(PictFilterRec));
-    if (!filters)
+    xrealloc_result result =
+        xreallocarrayzero(ps->filters, ps->nfilters, ps->nfilters + 1,
+                          sizeof(PictFilterRec));
+    if (!result.success)
         return -1;
+    filters = result.ptr;
     ps->filters = filters;
     i = ps->nfilters++;
     ps->filters[i].name = PictureGetFilterName(id);
@@ -218,14 +218,13 @@ PictureSetFilterAlias(ScreenPtr pScreen, const char *filter, const char *alias)
     if (i == ps->nfilterAliases) {
         PictFilterAliasPtr aliases;
 
-        if (ps->filterAliases)
-            aliases = reallocarray(ps->filterAliases,
-                                   ps->nfilterAliases + 1,
-                                   sizeof(PictFilterAliasRec));
-        else
-            aliases = calloc(1, sizeof(PictFilterAliasRec));
-        if (!aliases)
+        xrealloc_result result =
+            xreallocarrayzero(ps->filterAliases, ps->nfilterAliases,
+                              ps->nfilterAliases + 1,
+                              sizeof(PictFilterAliasRec));
+        if (!result.success)
             return FALSE;
+        aliases = result.ptr;
         ps->filterAliases = aliases;
         ps->filterAliases[i].alias = PictureGetFilterName(alias_id);
         ps->filterAliases[i].alias_id = alias_id;

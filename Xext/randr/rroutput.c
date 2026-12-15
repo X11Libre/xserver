@@ -21,6 +21,7 @@
  * OF THIS SOFTWARE.
  */
 #include <dix-config.h>
+#include "os/xrealloc_priv.h"
 
 #include <stdbool.h>
 #include <X11/Xatom.h>
@@ -79,10 +80,12 @@ RROutputCreate(ScreenPtr pScreen,
 
     pScrPriv = rrGetScrPriv(pScreen);
 
-    outputs = reallocarray(pScrPriv->outputs,
-                           pScrPriv->numOutputs + 1, sizeof(RROutputPtr));
-    if (!outputs)
+    xrealloc_result result =
+        xreallocarrayzero(pScrPriv->outputs, pScrPriv->numOutputs,
+                          pScrPriv->numOutputs + 1, sizeof(RROutputPtr));
+    if (!result.success)
         return NULL;
+    outputs = result.ptr;
 
     pScrPriv->outputs = outputs;
 
@@ -225,13 +228,12 @@ RROutputAddUserMode(RROutputPtr output, RRModePtr mode)
         if (!pScrPriv->rrOutputValidateMode(pScreen, output, mode))
             return BadMatch;
 
-    if (output->userModes)
-        newModes = reallocarray(output->userModes,
-                                output->numUserModes + 1, sizeof(RRModePtr));
-    else
-        newModes = calloc(1, sizeof(RRModePtr));
-    if (!newModes)
+    xrealloc_result result =
+        xreallocarrayzero(output->userModes, output->numUserModes,
+                          output->numUserModes + 1, sizeof(RRModePtr));
+    if (!result.success)
         return BadAlloc;
+    newModes = result.ptr;
 
     output->userModes = newModes;
     output->userModes[output->numUserModes++] = mode;
