@@ -4448,37 +4448,6 @@ static int ProcXkbSetNames(ClientPtr client)
 
 #define	XkbSizeCountedString(s)  ((s)?((((2+strlen((s)))+3)/4)*4):4)
 
-/**
- * Write the zero-terminated string str into wire as a pascal string with a
- * 16-bit length field prefixed before the actual string.
- *
- * @param wire The destination array, usually the wire struct
- * @param str The source string as zero-terminated C string
- * @param swap If TRUE, the length field is swapped.
- *
- * @return The input string in the format <string length><string> with a
- * (swapped) 16 bit string length, non-zero terminated.
- */
-static char *
-XkbWriteCountedString(char *wire, const char *str, Bool swap)
-{
-    CARD16 len, *pLen, paddedLen;
-
-    if (!str)
-        return wire;
-
-    len = strlen(str);
-    pLen = (CARD16 *) wire;
-    *pLen = len;
-    if (swap) {
-        swaps(pLen);
-    }
-    paddedLen = pad_to_int32(sizeof(len) + len) - sizeof(len);
-    strncpy(&wire[sizeof(len)], str, paddedLen);
-    wire += sizeof(len) + paddedLen;
-    return wire;
-}
-
 static int
 XkbSizeGeomProperties(XkbGeometryPtr geom)
 {
@@ -6449,11 +6418,7 @@ static int ProcXkbGetDeviceInfo(ClientPtr client)
         swapl(&reply.devType);
     }
 
-    char *namebuf = x_rpcbuf_reserve(&rpcbuf, nameLen);
-    if (!namebuf)
-        return BadAlloc;
-
-    XkbWriteCountedString(namebuf, dev->name, client->swapped);
+    x_rpcbuf_write_counted_string_pad(&rpcbuf, dev->name);
 
     if (reply.nBtnsRtrn > 0)
         x_rpcbuf_write_CARD8s(&rpcbuf,
