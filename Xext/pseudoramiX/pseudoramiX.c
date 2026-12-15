@@ -35,6 +35,11 @@
 
 #include <dix-config.h>
 
+#include <limits.h>
+
+#include "os.h"
+#include "os/xrealloc_priv.h"
+
 #include <stdbool.h>
 #include <X11/Xfuncproto.h>
 
@@ -97,10 +102,17 @@ PseudoramiXAddScreen(int x, int y, int w, int h)
     if (noPseudoramiXExtension) return;
 
     if (pseudoramiXNumScreens == pseudoramiXScreensAllocated) {
-        pseudoramiXScreensAllocated += pseudoramiXScreensAllocated + 1;
-        pseudoramiXScreens = reallocarray(pseudoramiXScreens,
-                                          pseudoramiXScreensAllocated,
-                                          sizeof(PseudoramiXScreenRec));
+        if (pseudoramiXScreensAllocated > (INT_MAX - 1) / 2)
+            return;
+        int new_size = pseudoramiXScreensAllocated * 2 + 1;
+        xrealloc_result result =
+            xreallocarrayzero(pseudoramiXScreens, pseudoramiXScreensAllocated,
+                              new_size, sizeof(PseudoramiXScreenRec));
+
+        if (!result.success)
+            return;
+        pseudoramiXScreens = result.ptr;
+        pseudoramiXScreensAllocated = new_size;
     }
 
     DEBUG_LOG("x: %d, y: %d, w: %d, h: %d\n", x, y, w, h);
