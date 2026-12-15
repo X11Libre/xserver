@@ -103,6 +103,9 @@ Equipment Corporation.
 
 #include <dix-config.h>
 
+#include "os.h"
+#include "os/xrealloc_priv.h"
+
 #include <stdbool.h>
 #include <assert.h>
 #include <X11/X.h>
@@ -4921,11 +4924,13 @@ SetInputFocus(ClientPtr client,
             depth++;
         if (depth > focus->traceSize) {
             const size_t num = depth+1;
-            WindowPtr *wins = reallocarray(focus->trace, num, sizeof(WindowPtr));
-            if (!wins)
+            xrealloc_result result =
+                xreallocarrayzero(focus->trace, focus->traceSize, num,
+                                  sizeof(WindowPtr));
+            if (!result.success)
                 return BadAlloc;
+            focus->trace = result.ptr;
             focus->traceSize = num;
-            focus->trace = wins;
         }
         focus->traceGood = depth;
         depth--;

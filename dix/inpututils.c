@@ -33,6 +33,7 @@
 #include "include/misc.h"
 #include "os/bug_priv.h"
 #include "os/mathx_priv.h"
+#include "os/xrealloc_priv.h"
 #include "Xext/xinput/exglobals.h"
 
 #include "inputstr.h"
@@ -1235,12 +1236,14 @@ CopySprite(SpritePtr src, SpritePtr dst)
 {
     WindowPtr *trace;
     if (src->spriteTraceGood > dst->spriteTraceSize) {
-        trace = reallocarray(dst->spriteTrace,
-                             src->spriteTraceSize, sizeof(*trace));
-        if (!trace) {
+        xrealloc_result result =
+            xreallocarrayzero(dst->spriteTrace, dst->spriteTraceSize,
+                              src->spriteTraceSize, sizeof(*trace));
+        if (!result.success) {
             dst->spriteTraceGood = 0;
             return FALSE;
         }
+        trace = result.ptr;
         dst->spriteTrace = trace;
         dst->spriteTraceSize = src->spriteTraceGood;
     }
