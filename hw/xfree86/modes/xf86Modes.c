@@ -26,6 +26,9 @@
  */
 #include <xorg-config.h>
 
+#include "os.h"
+#include "os/xrealloc_priv.h"
+
 #include <stdbool.h>
 #include <libxcvt/libxcvt.h>
 
@@ -289,12 +292,17 @@ xf86ModesEqual(const DisplayModeRec * pMode1, const DisplayModeRec * pMode2)
     }
 }
 
-static void
+static Bool
 add(char **p, const char *new)
 {
-    *p = XNFrealloc(*p, strlen(*p) + strlen(new) + 2);
+    xrealloc_result result =
+        xrealloczero(*p, strlen(*p) + 1, strlen(*p) + strlen(new) + 2);
+    if (!result.success)
+        return FALSE;
+    *p = result.ptr;
     strcat(*p, " ");
     strcat(*p, new);
+    return TRUE;
 }
 
 /**
@@ -326,7 +334,9 @@ void
 xf86PrintModeline(int scrnIndex, DisplayModePtr mode)
 {
     char tmp[256];
-    char *flags = XNFcallocarray(1, 1);
+    char *flags = calloc(1, 1);
+    if (!flags)
+        return;
 
 #define TBITS 6
     const char tchar[TBITS + 1] = "UezdPb";
@@ -352,35 +362,85 @@ xf86PrintModeline(int scrnIndex, DisplayModePtr mode)
 
     if (mode->HSkew) {
         snprintf(tmp, 256, "hskew %i", mode->HSkew);
-        add(&flags, tmp);
+        if (!add(&flags, tmp)) {
+            free(flags);
+            return;
+        }
     }
     if (mode->VScan) {
         snprintf(tmp, 256, "vscan %i", mode->VScan);
-        add(&flags, tmp);
+        if (!add(&flags, tmp)) {
+            free(flags);
+            return;
+        }
     }
-    if (mode->Flags & V_INTERLACE)
-        add(&flags, "interlace");
-    if (mode->Flags & V_CSYNC)
-        add(&flags, "composite");
-    if (mode->Flags & V_DBLSCAN)
-        add(&flags, "doublescan");
-    if (mode->Flags & V_BCAST)
-        add(&flags, "bcast");
-    if (mode->Flags & V_PHSYNC)
-        add(&flags, "+hsync");
-    if (mode->Flags & V_NHSYNC)
-        add(&flags, "-hsync");
-    if (mode->Flags & V_PVSYNC)
-        add(&flags, "+vsync");
-    if (mode->Flags & V_NVSYNC)
-        add(&flags, "-vsync");
-    if (mode->Flags & V_PCSYNC)
-        add(&flags, "+csync");
-    if (mode->Flags & V_NCSYNC)
-        add(&flags, "-csync");
+    if (mode->Flags & V_INTERLACE) {
+        if (!add(&flags, "interlace")) {
+            free(flags);
+            return;
+        }
+    }
+    if (mode->Flags & V_CSYNC) {
+        if (!add(&flags, "composite")) {
+            free(flags);
+            return;
+        }
+    }
+    if (mode->Flags & V_DBLSCAN) {
+        if (!add(&flags, "doublescan")) {
+            free(flags);
+            return;
+        }
+    }
+    if (mode->Flags & V_BCAST) {
+        if (!add(&flags, "bcast")) {
+            free(flags);
+            return;
+        }
+    }
+    if (mode->Flags & V_PHSYNC) {
+        if (!add(&flags, "+hsync")) {
+            free(flags);
+            return;
+        }
+    }
+    if (mode->Flags & V_NHSYNC) {
+        if (!add(&flags, "-hsync")) {
+            free(flags);
+            return;
+        }
+    }
+    if (mode->Flags & V_PVSYNC) {
+        if (!add(&flags, "+vsync")) {
+            free(flags);
+            return;
+        }
+    }
+    if (mode->Flags & V_NVSYNC) {
+        if (!add(&flags, "-vsync")) {
+            free(flags);
+            return;
+        }
+    }
+    if (mode->Flags & V_PCSYNC) {
+        if (!add(&flags, "+csync")) {
+            free(flags);
+            return;
+        }
+    }
+    if (mode->Flags & V_NCSYNC) {
+        if (!add(&flags, "-csync")) {
+            free(flags);
+            return;
+        }
+    }
 #if 0
-    if (mode->Flags & V_CLKDIV2)
-        add(&flags, "vclk/2");
+    if (mode->Flags & V_CLKDIV2) {
+        if (!add(&flags, "vclk/2")) {
+            free(flags);
+            return;
+        }
+    }
 #endif
     xf86DrvMsg(scrnIndex, X_INFO,
                "Modeline \"%s\"x%.01f  %6.2f  %i %i %i %i  %i %i %i %i%s"

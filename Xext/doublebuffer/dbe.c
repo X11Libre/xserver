@@ -31,6 +31,7 @@
  *****************************************************************************/
 
 #include <dix-config.h>
+#include "os/xrealloc_priv.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -267,16 +268,14 @@ ProcDbeAllocateBackBufferName(ClientPtr client)
             }
 
             /* malloc/realloc a new array and initialize all elements to 0. */
-            pDbeWindowPriv->IDs =
-                reallocarray(pIDs,
-                             pDbeWindowPriv->maxAvailableIDs + DBE_INCR_MAX_IDS,
-                             sizeof(XID));
-            if (!pDbeWindowPriv->IDs) {
+            xrealloc_result result =
+                xreallocarrayzero(pIDs,
+                                  pIDs ? pDbeWindowPriv->maxAvailableIDs : 0,
+                                  pDbeWindowPriv->maxAvailableIDs + DBE_INCR_MAX_IDS,
+                                  sizeof(XID));
+            if (!result.success)
                 return BadAlloc;
-            }
-            memset(&pDbeWindowPriv->IDs[pDbeWindowPriv->nBufferIDs], 0,
-                   (pDbeWindowPriv->maxAvailableIDs + DBE_INCR_MAX_IDS -
-                    pDbeWindowPriv->nBufferIDs) * sizeof(XID));
+            pDbeWindowPriv->IDs = result.ptr;
 
             if (pDbeWindowPriv->maxAvailableIDs == DBE_INIT_MAX_IDS) {
                 /* We just went from using the initial (static) array to a
