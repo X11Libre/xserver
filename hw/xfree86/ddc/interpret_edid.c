@@ -491,8 +491,8 @@ get_vendor_section(uint8_t * c, struct vendor *r)
 
     r->prod_id = _PROD_ID(GET_ARRAY(V_PROD_ID));
     r->serial = _SERIAL_NO(GET_ARRAY(V_SERIAL));
-    r->week = _YEAR(GET(V_YEAR));
-    r->year = GET(V_WEEK) & 0xFF;
+    r->week = GET(V_WEEK);
+    r->year = _YEAR(GET(V_YEAR));
 }
 
 static void
