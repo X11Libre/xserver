@@ -19,10 +19,12 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 #include <dix-config.h>
 
+#include <limits.h>
 #include <selinux/label.h>
 
 #include "dix/registry_priv.h"
 #include "dix/request_priv.h"
+#include "os/xrealloc_priv.h"
 
 #include "xselinuxint.h"
 
@@ -63,11 +65,15 @@ static int
 SELinuxArraySet(SELinuxArrayRec * rec, unsigned key, void *val)
 {
     if (key >= rec->size) {
-        /* Need to increase size of array */
-        rec->array = reallocarray(rec->array, key + 1, sizeof(val));
-        if (!rec->array)
+        if (key == UINT_MAX)
             return FALSE;
-        memset(rec->array + rec->size, 0, (key - rec->size + 1) * sizeof(val));
+        /* Need to increase size of array */
+        xrealloc_result result =
+            xreallocarrayzero(rec->array, rec->size, key + 1, sizeof(val));
+
+        if (!result.success)
+            return FALSE;
+        rec->array = result.ptr;
         rec->size = key + 1;
     }
 
