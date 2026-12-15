@@ -589,6 +589,15 @@ int _XSERVTransReceived (const char * protocol)
 
 int _XSERVTransNoListen (const char * protocol)
 {
+
+#ifdef __linux__
+    /* We need this, due historical reasons. The "-nolisten local" after 436458b5a3e678638e9a0724030d21f3f0bab4b5  disables unix file socket*/
+    if (strcmp(protocol,"local") == 0){
+        prmsg (1,"TransNoListen: \"-nolisten local\" is no-op on linux , see https://github.com/X11Libre/xserver/commit/436458b5a3e678638e9a0724030d21f3f0bab4b5\n");
+        return 0;
+    }
+#endif
+
    Xtransport *trans;
    int i = 0, ret = 0;
 
