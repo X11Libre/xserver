@@ -35,6 +35,7 @@
 #include "os/xserver_poll.h"
 
 #include "ospoll.h"
+#include "os/xrealloc_priv.h"
 #include "list.h"
 
 #if !HAVE_OSPOLL && defined(HAVE_POLLSET_CREATE)
@@ -288,13 +289,14 @@ ospoll_add(struct ospoll *ospoll, int fd,
 #if POLLSET
     if (pos < 0) {
         if (ospoll->num == ospoll->size) {
-            struct ospollfd *new_fds;
             int new_size = ospoll->size ? ospoll->size * 2 : MAXCLIENTS * 2;
+            xrealloc_result result =
+                xreallocarrayzero(ospoll->fds, ospoll->size, new_size,
+                                  sizeof(ospoll->fds[0]));
 
-            new_fds = realloc(ospoll->fds, new_size * sizeof (ospoll->fds[0]));
-            if (!new_fds)
+            if (!result.success)
                 return false;
-            ospoll->fds = new_fds;
+            ospoll->fds = result.ptr;
             ospoll->size = new_size;
         }
         pos = -pos - 1;
@@ -318,15 +320,16 @@ ospoll_add(struct ospoll *ospoll, int fd,
             return false;
 
         if (ospoll->num >= ospoll->size) {
-            struct ospollfd **new_fds;
             int new_size = ospoll->size ? ospoll->size * 2 : MAXCLIENTS * 2;
+            xrealloc_result result =
+                xreallocarrayzero(ospoll->fds, ospoll->size, new_size,
+                                  sizeof(ospoll->fds[0]));
 
-            new_fds = realloc(ospoll->fds, new_size * sizeof (ospoll->fds[0]));
-            if (!new_fds) {
+            if (!result.success) {
                 free (osfd);
                 return false;
             }
-            ospoll->fds = new_fds;
+            ospoll->fds = result.ptr;
             ospoll->size = new_size;
         }
 
@@ -356,15 +359,16 @@ ospoll_add(struct ospoll *ospoll, int fd,
             return false;
 
         if (ospoll->num >= ospoll->size) {
-            struct ospollfd **new_fds;
             int new_size = ospoll->size ? ospoll->size * 2 : MAXCLIENTS * 2;
+            xrealloc_result result =
+                xreallocarrayzero(ospoll->fds, ospoll->size, new_size,
+                                  sizeof(ospoll->fds[0]));
 
-            new_fds = realloc(ospoll->fds, new_size * sizeof (ospoll->fds[0]));
-            if (!new_fds) {
+            if (!result.success) {
                 free (osfd);
                 return false;
             }
-            ospoll->fds = new_fds;
+            ospoll->fds = result.ptr;
             ospoll->size = new_size;
         }
 
@@ -393,18 +397,19 @@ ospoll_add(struct ospoll *ospoll, int fd,
 #if POLL
     if (pos < 0) {
         if (ospoll->num == ospoll->size) {
-            struct pollfd   *new_fds;
-            struct ospollfd *new_osfds;
-            int             new_size = ospoll->size ? ospoll->size * 2 : MAXCLIENTS * 2;
+            int new_size = ospoll->size ? ospoll->size * 2 : MAXCLIENTS * 2;
+            xrealloc_result result =
+                xreallocarrayzero(ospoll->fds, ospoll->size, new_size,
+                                  sizeof(ospoll->fds[0]));
 
-            new_fds = realloc(ospoll->fds, new_size * sizeof (ospoll->fds[0]));
-            if (!new_fds)
+            if (!result.success)
                 return false;
-            ospoll->fds = new_fds;
-            new_osfds = realloc(ospoll->osfds, new_size * sizeof (ospoll->osfds[0]));
-            if (!new_osfds)
+            ospoll->fds = result.ptr;
+            result = xreallocarrayzero(ospoll->osfds, ospoll->size, new_size,
+                                       sizeof(ospoll->osfds[0]));
+            if (!result.success)
                 return false;
-            ospoll->osfds = new_osfds;
+            ospoll->osfds = result.ptr;
             ospoll->size = new_size;
         }
         pos = -pos - 1;

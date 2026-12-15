@@ -93,6 +93,7 @@ SOFTWARE.
 #include "os/ossock.h"
 
 #include "os.h"
+#include "os/xrealloc_priv.h"
 #include "opaque.h"
 #include "dixstruct.h"
 
@@ -335,14 +336,13 @@ ReadRequestFromClient(ClientPtr client)
                 memmove(oci->buffer, oci->bufptr, gotnow);
             if (needed > oci->size) {
                 /* make buffer bigger to accommodate request */
-                char *ibuf;
+                xrealloc_result resize =
+                    xrealloczero(oci->buffer, oci->size, needed);
 
-                ibuf = (char *) realloc(oci->buffer, needed);
-                if (!ibuf) {
+                if (!resize.success)
                     return -1;
-                }
                 oci->size = needed;
-                oci->buffer = ibuf;
+                oci->buffer = resize.ptr;
             }
             oci->bufptr = oci->buffer;
             oci->bufcnt = gotnow;
@@ -373,13 +373,13 @@ ReadRequestFromClient(ClientPtr client)
         /* free up some space after huge requests */
         if ((oci->size > BUFWATERMARK) &&
             (oci->bufcnt < BUFSIZE) && (needed < BUFSIZE)) {
-            char *ibuf;
+            xrealloc_result resize =
+                xrealloczero(oci->buffer, oci->size, BUFSIZE);
 
-            ibuf = (char *) realloc(oci->buffer, BUFSIZE);
-            if (ibuf) {
+            if (resize.success) {
                 oci->size = BUFSIZE;
-                oci->buffer = ibuf;
-                oci->bufptr = ibuf + oci->bufcnt - gotnow;
+                oci->buffer = resize.ptr;
+                oci->bufptr = (char *) resize.ptr + oci->bufcnt - gotnow;
             }
         }
         if (need_header && gotnow >= needed) {
@@ -535,14 +535,14 @@ InsertFakeRequest(ClientPtr client, char *data, int count)
     oci->lenLastReq = 0;
     gotnow = oci->bufcnt + oci->buffer - oci->bufptr;
     if ((gotnow + count) > oci->size) {
-        char *ibuf;
+        xrealloc_result resize =
+            xrealloczero(oci->buffer, oci->size, gotnow + count);
 
-        ibuf = (char *) realloc(oci->buffer, gotnow + count);
-        if (!ibuf)
+        if (!resize.success)
             return FALSE;
         oci->size = gotnow + count;
-        oci->buffer = ibuf;
-        oci->bufptr = ibuf + oci->bufcnt - gotnow;
+        oci->buffer = resize.ptr;
+        oci->bufptr = (char *) resize.ptr + oci->bufcnt - gotnow;
     }
     moveup = count - (oci->bufptr - oci->buffer);
     if (moveup > 0) {
@@ -753,15 +753,15 @@ OutputBufferMakeRoomAndFlush(ClientPtr who, OsCommPtr oc, const void* extra_buf,
     /* try to resize the buffer */
     const int newsize = oco->count + (((needed / BUFSIZE)+1)*BUFSIZE);
 
-    void *newbuf = realloc(oco->buf, newsize);
-    if (!newbuf) {
+    xrealloc_result resize = xrealloczero(oco->buf, oco->size, newsize);
+    if (!resize.success) {
         AbortClient(who);
         dixMarkClientException(who);
         oco->count = 0;
         return -1;
     }
 
-    oco->buf = newbuf;
+    oco->buf = resize.ptr;
     oco->size = newsize;
 
     return memcpy_and_flush(who, oc, extra_buf, extra_size, padsize);

@@ -62,6 +62,9 @@ SOFTWARE.
 
 #include <dix-config.h>
 
+#include "os.h"
+#include "os/xrealloc_priv.h"
+
 #include <stdbool.h>
 #ifdef WIN32
 #include <X11/Xwinsock.h>
@@ -989,11 +992,23 @@ ListenOnOpenFD(int fd, int noxauth)
         ciptr->flags = ciptr->flags | TRANS_NOXAUTH;
 
     /* Allocate space to store it */
-    ListenTransFds =
-        XNFreallocarray(ListenTransFds, ListenTransCount + 1, sizeof(int));
-    ListenTransConns =
-        XNFreallocarray(ListenTransConns, ListenTransCount + 1,
-                        sizeof(XtransConnInfo));
+    xrealloc_result result =
+        xreallocarrayzero(ListenTransFds, ListenTransCount,
+                          ListenTransCount + 1, sizeof(int));
+    if (!result.success) {
+        ErrorF("ListenOnOpenFD: out of memory\n");
+        _XSERVTransClose(ciptr);
+        return;
+    }
+    ListenTransFds = result.ptr;
+    result = xreallocarrayzero(ListenTransConns, ListenTransCount,
+                               ListenTransCount + 1, sizeof(XtransConnInfo));
+    if (!result.success) {
+        ErrorF("ListenOnOpenFD: out of memory\n");
+        _XSERVTransClose(ciptr);
+        return;
+    }
+    ListenTransConns = result.ptr;
 
     /* Store it */
     ListenTransConns[ListenTransCount] = ciptr;
