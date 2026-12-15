@@ -1721,3 +1721,24 @@ LoaderGetModuleVersion(ModuleDescPtr mod)
 
 /* ModuleUnloadResult LoaderUnload(const char *, void *, const XF86ModuleVersionInfo *);
  * This is implemented in loader.c */
+
+/* Iterate all loaded ModuleOwner records.
+ * Calls iter(owner, data) for each owner in moduleLoadedList.
+ * Returns FALSE if iter returns FALSE to stop early, TRUE if completed. */
+Bool
+LoaderIterateModuleOwners(ModuleOwnerIterator iter, void *data)
+{
+    ModuleOwnerPtr owner;
+    Bool result = TRUE;
+
+    if (iter == NULL)
+        return FALSE;
+
+    xorg_list_for_each_entry(owner, &moduleLoadedList, loaded_list) {
+        if (!iter(owner, data)) {
+            result = FALSE;
+            break;
+        }
+    }
+    return result;
+}

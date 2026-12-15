@@ -87,6 +87,13 @@ struct _XaveriusModuleOwner {
     Bool is_test_dummy;                    // test module with dummy handle, skip dlclose
     ModuleOwnerInitState init_state;       // initialization/rollback state
     struct xorg_list loaded_list;          // for moduleLoadedList (owner instance only)
+    
+    /* XAverius module lease integration: connects loader owner lifecycle
+     * to the registry's normative lease contract. The lease is created
+     * with refcount=1 (owner's initial reference). Each role retains
+     * a reference. When all roles finalize, the owner releases its
+     * initial reference, allowing the final unload to proceed. */
+    struct _XaveriusModuleLease *module_lease;
 };
 
 /* Thin wrapper descriptor — points to shared ModuleOwner.
@@ -169,5 +176,10 @@ const char **LoaderListDir(const char *, const char **);
 int LoaderTestGetUnloadCount(void);
 void LoaderTestResetUnloadCount(void);
 void LoaderTestIncrementUnloadCount(void);
+
+/* Iterate all loaded ModuleOwner records for registry lease cleanup.
+ * Callback receives each ModuleOwner; return true to continue, false to stop. */
+typedef Bool (*ModuleOwnerIterator)(ModuleOwnerPtr owner, void *data);
+Bool LoaderIterateModuleOwners(ModuleOwnerIterator iter, void *data);
 
 #endif                          /* _LOADERPROCS_H */
