@@ -41,6 +41,7 @@
 #include "os/osdep.h"
 
 #include "os.h"
+#include "os/xrealloc_priv.h"
 #include "xf86_priv.h"
 #include "xf86Priv.h"
 
@@ -324,10 +325,12 @@ xf86AllocateEntity(void)
     EntityPtr *entities;
     EntityPtr pEnt;
 
-    entities = reallocarray(xf86Entities, xf86NumEntities + 1,
-                            sizeof(EntityPtr));
-    if (!entities)
+    xrealloc_result result =
+        xreallocarrayzero(xf86Entities, xf86NumEntities,
+                          xf86NumEntities + 1, sizeof(EntityPtr));
+    if (!result.success)
         return -1;
+    entities = result.ptr;
 
     xf86Entities = entities;
     pEnt = calloc(1, sizeof(EntityRec));
@@ -396,15 +399,29 @@ xf86AddEntityToScreen(ScrnInfoPtr pScrn, int entityIndex)
         return;
     }
 
+    xrealloc_result result =
+        xreallocarrayzero(pScrn->entityList, pScrn->numEntities,
+                          pScrn->numEntities + 1, sizeof(int));
+    if (!result.success) {
+        ErrorF("xf86AddEntityToScreen: out of memory\n");
+        return;
+    }
+    pScrn->entityList = result.ptr;
+    result = xreallocarrayzero(pScrn->entityInstanceList, pScrn->numEntities,
+                               pScrn->numEntities + 1, sizeof(int));
+    if (!result.success) {
+        if (!pScrn->numEntities) {
+            free(pScrn->entityList);
+            pScrn->entityList = NULL;
+        }
+        ErrorF("xf86AddEntityToScreen: out of memory\n");
+        return;
+    }
+    pScrn->entityInstanceList = result.ptr;
+    pScrn->entityList[pScrn->numEntities] = entityIndex;
+    pScrn->entityInstanceList[pScrn->numEntities] = 0;
     pScrn->numEntities++;
-    pScrn->entityList = XNFreallocarray(pScrn->entityList,
-                                        pScrn->numEntities, sizeof(int));
-    pScrn->entityList[pScrn->numEntities - 1] = entityIndex;
     xf86Entities[entityIndex]->inUse = TRUE;
-    pScrn->entityInstanceList = XNFreallocarray(pScrn->entityInstanceList,
-                                                pScrn->numEntities,
-                                                sizeof(int));
-    pScrn->entityInstanceList[pScrn->numEntities - 1] = 0;
 }
 
 void
@@ -498,10 +515,15 @@ xf86AddDevToEntity(int entityIndex, GDevPtr dev)
         return;
 
     pEnt = xf86Entities[entityIndex];
-    pEnt->numInstances++;
-    pEnt->devices = XNFreallocarray(pEnt->devices,
-                                    pEnt->numInstances, sizeof(GDevPtr));
-    pEnt->devices[pEnt->numInstances - 1] = dev;
+    xrealloc_result result =
+        xreallocarrayzero(pEnt->devices, pEnt->numInstances,
+                          pEnt->numInstances + 1, sizeof(GDevPtr));
+    if (!result.success) {
+        ErrorF("xf86AddDevToEntity: out of memory\n");
+        return;
+    }
+    pEnt->devices = result.ptr;
+    pEnt->devices[pEnt->numInstances++] = dev;
     dev->claimed = TRUE;
 }
 

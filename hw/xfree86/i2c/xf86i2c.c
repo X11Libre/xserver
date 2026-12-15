@@ -7,6 +7,9 @@
  */
 #include <xorg-config.h>
 
+#include "os.h"
+#include "os/xrealloc_priv.h"
+
 #include <stdbool.h>
 #include <sys/time.h>
 #include <string.h>
@@ -804,7 +807,14 @@ xf86I2CGetScreenBuses(int scrnIndex, I2CBusPtr ** pppI2CBus)
         if (!pppI2CBus)
             continue;
 
-        *pppI2CBus = XNFreallocarray(*pppI2CBus, n, sizeof(I2CBusPtr));
+        xrealloc_result result =
+            xreallocarrayzero(*pppI2CBus, n - 1, n, sizeof(I2CBusPtr));
+        if (!result.success) {
+            free(*pppI2CBus);
+            *pppI2CBus = NULL;
+            return -1;
+        }
+        *pppI2CBus = result.ptr;
         (*pppI2CBus)[n - 1] = pI2CBus;
     }
 

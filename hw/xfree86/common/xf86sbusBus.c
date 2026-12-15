@@ -29,6 +29,7 @@
 #include <X11/X.h>
 
 #include "os.h"
+#include "os/xrealloc_priv.h"
 #include "xf86_priv.h"
 #include "xf86Priv.h"
 #include "xf86_OSlib.h"
@@ -64,8 +65,16 @@ CheckSbusDevice(const char *device, int fbNum)
             break;
     if (!sbusDeviceTable[i].devId)
         return;
-    xf86SbusInfo =
-        XNFreallocarray(xf86SbusInfo, ++xf86nSbusInfo + 1, sizeof(psdp));
+    ++xf86nSbusInfo;
+    xrealloc_result result =
+        xreallocarrayzero(xf86SbusInfo, xf86nSbusInfo,
+                          xf86nSbusInfo + 1, sizeof(psdp));
+    if (!result.success) {
+        xf86nSbusInfo--;
+        ErrorF("CheckSbusDevice: out of memory\n");
+        return;
+    }
+    xf86SbusInfo = result.ptr;
     xf86SbusInfo[xf86nSbusInfo] = NULL;
     xf86SbusInfo[xf86nSbusInfo - 1] = psdp = XNFcallocarray(1, sizeof(sbusDevice));
     psdp->devId = sbusDeviceTable[i].devId;
@@ -399,10 +408,16 @@ xf86MatchSbusInstances(const char *driverName, int sbusDevId,
             continue;
         if (psdp->fd == -2)
             continue;
-        ++allocatedInstances;
-        instances = XNFreallocarray(instances,
-                                    allocatedInstances, sizeof(struct Inst));
-        instances[allocatedInstances - 1].sbus = psdp;
+        xrealloc_result result =
+            xreallocarrayzero(instances, allocatedInstances,
+                              allocatedInstances + 1, sizeof(struct Inst));
+        if (!result.success) {
+            free(instances);
+            return -1;
+        }
+        instances = result.ptr;
+        instances[allocatedInstances].sbus = psdp;
+        allocatedInstances++;
         instances[allocatedInstances - 1].dev = NULL;
         instances[allocatedInstances - 1].claimed = FALSE;
         numFound++;
@@ -514,6 +529,15 @@ xf86MatchSbusInstances(const char *driverName, int sbusDevId,
      * claimed its slot.
      */
     numFound = 0;
+    xrealloc_result result =
+        xreallocarrayzero(NULL, 0, allocatedInstances, sizeof(int));
+    if (!result.success) {
+        free(instances);
+        if (useProm)
+            sparcPromClose();
+        return -1;
+    }
+    retEntities = result.ptr;
     for (i = 0; i < allocatedInstances && numClaimedInstances > 0; i++) {
         if (!instances[i].claimed)
             continue;
@@ -530,13 +554,13 @@ xf86MatchSbusInstances(const char *driverName, int sbusDevId,
             continue;
 
         /* Allocate an entry in the lists to be returned */
-        retEntities = XNFreallocarray(retEntities, numFound + 1, sizeof(int));
         retEntities[numFound++] = entity;
     }
     free(instances);
-    if (numFound > 0) {
+    if (numFound > 0)
         *foundEntities = retEntities;
-    }
+    else
+        free(retEntities);
 
     if (useProm)
         sparcPromClose();
