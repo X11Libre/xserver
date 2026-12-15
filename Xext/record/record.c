@@ -33,6 +33,9 @@ and Jim Haggerty of Metheus.
 
 #include <dix-config.h>
 
+#include "os.h"
+#include "os/xrealloc_priv.h"
+
 #include <stdbool.h>
 #include <stdio.h>
 #include <assert.h>
@@ -1082,13 +1085,13 @@ RecordAddClientToRCAP(RecordClientsAndProtocolPtr pRCAP, XID clientspec)
 {
     if (pRCAP->numClients == pRCAP->sizeClients) {
         if (pRCAP->clientIDsSeparatelyAllocated) {
-            XID *pNewIDs =
-                reallocarray(pRCAP->pClientIDs,
-                             pRCAP->sizeClients + CLIENT_ARRAY_GROWTH_INCREMENT,
-                             sizeof(XID));
-            if (!pNewIDs)
+            xrealloc_result result =
+                xreallocarrayzero(pRCAP->pClientIDs, pRCAP->sizeClients,
+                                  pRCAP->sizeClients + CLIENT_ARRAY_GROWTH_INCREMENT,
+                                  sizeof(XID));
+            if (!result.success)
                 return;
-            pRCAP->pClientIDs = pNewIDs;
+            pRCAP->pClientIDs = result.ptr;
             pRCAP->sizeClients += CLIENT_ARRAY_GROWTH_INCREMENT;
         }
         else {
@@ -1872,10 +1875,12 @@ ProcRecordCreateContext(ClientPtr client)
 
     /* make sure there is room in ppAllContexts to store the new context */
 
-    ppNewAllContexts =
-        reallocarray(ppAllContexts, numContexts + 1, sizeof(RecordContextPtr));
-    if (!ppNewAllContexts)
+    xrealloc_result result =
+        xreallocarrayzero(ppAllContexts, numContexts, numContexts + 1,
+                          sizeof(RecordContextPtr));
+    if (!result.success)
         goto bailout;
+    ppNewAllContexts = result.ptr;
     ppAllContexts = ppNewAllContexts;
 
     pContext->id = stuff->context;
@@ -2002,13 +2007,14 @@ RecordAllocRanges(GetContextRangeInfoPtr pri, int nRanges)
 #define SZINCR 8
 
     newsize = MAX(pri->size + SZINCR, nRanges);
-    pNewRange = reallocarray(pri->pRanges, newsize, sizeof(xRecordRange));
-    if (!pNewRange)
+    xrealloc_result result =
+        xreallocarrayzero(pri->pRanges, pri->size, newsize, sizeof(xRecordRange));
+    if (!result.success)
         return BadAlloc;
 
+    pNewRange = result.ptr;
     pri->pRanges = pNewRange;
     pri->size = newsize;
-    memset(&pri->pRanges[pri->size - SZINCR], 0, SZINCR * sizeof(xRecordRange));
     if (pri->nRanges < nRanges)
         pri->nRanges = nRanges;
     return Success;

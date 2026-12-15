@@ -42,6 +42,7 @@
  */
 
 #include <dix-config.h>
+#include "os/xrealloc_priv.h"
 
 #include <stdbool.h>
 
@@ -199,11 +200,12 @@ static bool compRegisterAlternateVisuals(CompScreenPtr cs, VisualID * vids, int 
 {
     VisualID *p;
 
-    p = reallocarray(cs->alternateVisuals,
-                     cs->numAlternateVisuals + nVisuals, sizeof(VisualID));
-    if (p == NULL) {
+    xrealloc_result result =
+        xreallocarrayzero(cs->alternateVisuals, cs->numAlternateVisuals,
+                          cs->numAlternateVisuals + nVisuals, sizeof(VisualID));
+    if (!result.success)
         return FALSE;
-    }
+    p = result.ptr;
 
     memcpy(&p[cs->numAlternateVisuals], vids, sizeof(VisualID) * nVisuals);
 
