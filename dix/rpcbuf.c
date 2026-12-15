@@ -3,6 +3,7 @@
  * Copyright © 2024 Enrico Weigelt, metux IT consult <info@metux.net>
  */
 #include <dix-config.h>
+#include "os/xrealloc_priv.h"
 
 #include <stddef.h>
 
@@ -53,13 +54,15 @@ static bool x_rpcbuf_register_region(x_rpcbuf_t *rpcbuf, size_t offset,
             x_rpcbuf_set_error(rpcbuf);
             return false;
         }
-        struct x_rpcbuf_region *regions = realloc(
-            rpcbuf->regions, capacity * sizeof(*rpcbuf->regions));
-        if (!regions) {
+        xrealloc_result result =
+            xreallocarrayzero(rpcbuf->regions, rpcbuf->region_capacity,
+                              capacity, sizeof(*rpcbuf->regions));
+
+        if (!result.success) {
             x_rpcbuf_set_error(rpcbuf);
             return false;
         }
-        rpcbuf->regions = regions;
+        rpcbuf->regions = result.ptr;
         rpcbuf->region_capacity = capacity;
     }
     rpcbuf->regions[rpcbuf->region_count++] = (struct x_rpcbuf_region) {
@@ -131,11 +134,11 @@ bool x_rpcbuf_makeroom(x_rpcbuf_t *rpcbuf, size_t needed)
     const size_t newsize = (((rpcbuf->wpos + needed) / XLIBRE_RPCBUF_CHUNK_SIZE) + 1)
                                 * XLIBRE_RPCBUF_CHUNK_SIZE;
 
-    char *newbuf = realloc(rpcbuf->buffer, newsize);
-    if (!newbuf)
+    xrealloc_result result = xrealloczero(rpcbuf->buffer, rpcbuf->size, newsize);
+    if (!result.success)
         goto err;
 
-    rpcbuf->buffer = newbuf;
+    rpcbuf->buffer = result.ptr;
     rpcbuf->size = newsize;
 
     return true;

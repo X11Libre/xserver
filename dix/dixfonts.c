@@ -23,6 +23,9 @@ SOFTWARE.
 
 #include <dix-config.h>
 
+#include "os.h"
+#include "os/xrealloc_priv.h"
+
 #include <stdbool.h>
 #include <stddef.h>
 #include <X11/X.h>
@@ -219,19 +222,18 @@ SetDefaultFont(const char *defaultfontname)
 static void
 QueueFontWakeup(FontPathElementPtr fpe)
 {
-    FontPathElementPtr *new;
-
     for (int i = 0; i < num_slept_fpes; i++) {
         if (slept_fpes[i] == fpe) {
             return;
         }
     }
     if (num_slept_fpes == size_slept_fpes) {
-        new = reallocarray(slept_fpes, size_slept_fpes + 4,
-                           sizeof(FontPathElementPtr));
-        if (!new)
+        xrealloc_result result =
+            xreallocarrayzero(slept_fpes, size_slept_fpes,
+                              size_slept_fpes + 4, sizeof(FontPathElementPtr));
+        if (!result.success)
             return;
-        slept_fpes = new;
+        slept_fpes = result.ptr;
         size_slept_fpes += 4;
     }
     slept_fpes[num_slept_fpes] = fpe;
@@ -330,11 +332,13 @@ doOpenFont(ClientPtr client, struct open_font_closure *c)
 
         if (err == FontNameAlias && alias) {
             newlen = strlen(alias);
-            newname = (char *) realloc((char *) c->fontname, newlen);
-            if (!newname) {
+            xrealloc_result result =
+                xrealloczero(c->fontname, c->fnamelen, newlen);
+            if (!result.success) {
                 err = AllocError;
                 break;
             }
+            newname = result.ptr;
             memcpy(newname, alias, newlen);
             c->fontname = newname;
             c->fnamelen = newlen;
@@ -987,12 +991,12 @@ doListFontsWithInfo(ClientPtr client, struct list_fonts_with_info_closure *c)
             length = sizeof(xListFontsWithInfoReply) + pFontInfo->nprops * sizeof(xFontProp);
             xListFontsWithInfoReply *reply = c->reply;
             if (c->length < length) {
-                reply = (xListFontsWithInfoReply *) realloc(c->reply, length);
-                if (!reply) {
+                xrealloc_result result = xrealloczero(c->reply, c->length, length);
+                if (!result.success) {
                     err = AllocError;
                     break;
                 }
-                memset((char *) reply + c->length, 0, length - c->length);
+                reply = result.ptr;
                 c->reply = reply;
                 c->length = length;
             }
@@ -1832,13 +1836,13 @@ int FillFontPath(x_rpcbuf_t *rpcbuf)
 static int
 register_fpe_funcs(const xfont2_fpe_funcs_rec *funcs)
 {
-    xfont2_fpe_funcs_rec const **new;
-
     /* grow the list */
-    new = reallocarray(fpe_functions, num_fpe_types + 1, sizeof(xfont2_fpe_funcs_ptr));
-    if (!new)
+    xrealloc_result result =
+        xreallocarrayzero(fpe_functions, num_fpe_types, num_fpe_types + 1,
+                          sizeof(xfont2_fpe_funcs_ptr));
+    if (!result.success)
         return -1;
-    fpe_functions = new;
+    fpe_functions = result.ptr;
 
     fpe_functions[num_fpe_types] = funcs;
 
