@@ -22,6 +22,7 @@
 #include <dix-config.h>
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "dix/dix_priv.h"
 #include "dix/request_priv.h"
@@ -290,14 +291,10 @@ static inline void swap_modeinfos(xRRModeInfo *modeinfos, int i)
             continue; \
         }\
         crtcs[crtc_count] = (pScrPriv)->crtcs[j]->id;        \
-        if (client->swapped)                               \
-            swapl(&crtcs[crtc_count]);                     \
         crtc_count++;                                      \
     }                                                      \
     for (j = 0; j < (pScrPriv)->numOutputs; j++) {           \
         outputs[output_count] = (pScrPriv)->outputs[j]->id;  \
-        if (client->swapped)                               \
-            swapl(&outputs[output_count]);                 \
         output_count++;                                    \
     }                                                      \
     {                                                      \
@@ -327,11 +324,8 @@ rrGetMultiScreenResources(ClientPtr client, Bool query, ScreenPtr pScreen)
     rrScrPrivPtr pScrPriv;
     int num_modes;
     RRModePtr *modes;
-    unsigned long extraLen;
     CARD8 *extra;
-    RRCrtc *crtcs;
     RRCrtcPtr primary_crtc = NULL;
-    RROutput *outputs;
     xRRModeInfo *modeinfos;
     CARD8 *names;
     int has_primary = 0;
@@ -366,23 +360,42 @@ rrGetMultiScreenResources(ClientPtr client, Bool query, ScreenPtr pScreen)
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-    extraLen = ((unsigned long) total_crtcs + total_outputs +
-                (unsigned long) total_modes * bytes_to_int32(SIZEOF(xRRModeInfo)) +
-                bytes_to_int32(total_name_len)) * 4;
+    size_t modeInfoLen = bytes_to_int32(SIZEOF(xRRModeInfo)) * 4;
+    size_t namesLen = ((size_t) total_name_len + 3) & ~(size_t) 3;
+    size_t extraLen;
+    size_t reserveLen;
 
-    if (extraLen) {
-        extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
-        if (!extra) {
-            return BadAlloc;
-        }
-    }
-    else
-        extra = NULL;
+    if ((size_t) total_modes > SIZE_MAX / modeInfoLen)
+        return BadAlloc;
+    extraLen = (size_t) total_modes * modeInfoLen;
+    if (namesLen > SIZE_MAX - extraLen)
+        return BadAlloc;
+    extraLen += namesLen;
 
-    crtcs = (RRCrtc *)extra;
-    outputs = (RROutput *)(crtcs + total_crtcs);
-    modeinfos = (xRRModeInfo *)(outputs + total_outputs);
-    names = (CARD8 *)(modeinfos + total_modes);
+    if ((size_t) total_crtcs > SIZE_MAX / sizeof(CARD32))
+        return BadAlloc;
+    reserveLen = (size_t) total_crtcs * sizeof(CARD32);
+    if ((size_t) total_outputs > (SIZE_MAX - reserveLen) / sizeof(CARD32))
+        return BadAlloc;
+    reserveLen += (size_t) total_outputs * sizeof(CARD32);
+    if (extraLen > SIZE_MAX - reserveLen)
+        return BadAlloc;
+    reserveLen += extraLen;
+    if (reserveLen > SIZE_MAX - XLIBRE_RPCBUF_CHUNK_SIZE)
+        return BadAlloc;
+
+    if (!x_rpcbuf_makeroom(&rpcbuf, reserveLen))
+        return BadAlloc;
+
+    CARD32 *crtcs = x_rpcbuf_reserve_CARD32s(&rpcbuf, total_crtcs);
+    CARD32 *outputs = x_rpcbuf_reserve_CARD32s(&rpcbuf, total_outputs);
+    extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
+
+    if (rpcbuf.error)
+        return BadAlloc;
+
+    modeinfos = (xRRModeInfo *) extra;
+    names = (CARD8 *) (modeinfos + total_modes);
 
     crtc_count = 0;
     output_count = 0;
@@ -393,8 +406,6 @@ rrGetMultiScreenResources(ClientPtr client, Bool query, ScreenPtr pScreen)
         has_primary = 1;
         primary_crtc = pScrPriv->primaryOutput->crtc;
         crtcs[0] = pScrPriv->primaryOutput->crtc->id;
-        if (client->swapped)
-            swapl(&crtcs[0]);
         crtc_count = 1;
     }
     update_arrays(pScreen, pScrPriv, primary_crtc, has_primary);
