@@ -1177,11 +1177,14 @@ ProcOpenFont(ClientPtr client)
     X_REQUEST_FIELD_CARD32(fid);
     X_REQUEST_FIELD_CARD16(nbytes);
 
-    REQUEST_FIXED_SIZE(xOpenFontReq, stuff->nbytes);
+    char *name;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(name, stuff->nbytes);
+    X_REQUEST_VAR_END();
     client->errorValue = stuff->fid;
     LEGAL_NEW_RESOURCE(stuff->fid, client);
     err = OpenFont(client, stuff->fid, (Mask) 0,
-                   stuff->nbytes, (char *) &stuff[1]);
+                   stuff->nbytes, name);
     if (err == Success) {
         return Success;
     }
