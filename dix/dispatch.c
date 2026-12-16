@@ -3362,9 +3362,7 @@ ProcListHosts(ClientPtr client)
 int
 ProcChangeAccessControl(ClientPtr client)
 {
-    REQUEST(xSetAccessControlReq);
-
-    REQUEST_SIZE_MATCH(xSetAccessControlReq);
+    X_REQUEST_HEAD_STRUCT(xSetAccessControlReq);
     if ((stuff->mode != EnableAccess) && (stuff->mode != DisableAccess)) {
         client->errorValue = stuff->mode;
         return BadValue;
