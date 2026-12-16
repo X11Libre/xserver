@@ -2586,15 +2586,12 @@ int dixAllocColor(ClientPtr client, Colormap cmap, CARD16 *red,
 int
 ProcAllocColor(ClientPtr client)
 {
-    REQUEST(xAllocColorReq);
-    REQUEST_SIZE_MATCH(xAllocColorReq);
+    X_REQUEST_HEAD_STRUCT(xAllocColorReq);
 
-    if (client->swapped) {
-        swapl(&stuff->cmap);
-        swaps(&stuff->red);
-        swaps(&stuff->green);
-        swaps(&stuff->blue);
-    }
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD16(red);
+    X_REQUEST_FIELD_CARD16(green);
+    X_REQUEST_FIELD_CARD16(blue);
 
     xAllocColorReply reply = {
         .red = stuff->red,
