@@ -775,11 +775,15 @@ typedef struct {
     XF86ModuleData *data;
 } BuiltinModule;
 
-/*
- * Modules linked into the server can register their module data here.
- * Keep the list empty unless a module is explicitly built into Xorg.
- */
+#ifdef WITH_VGAHW
+extern XF86ModuleData vgahwModuleData;
+#endif
+
+/* Modules linked into the server register their module data here. */
 static const BuiltinModule builtin_modules[] = {
+#ifdef WITH_VGAHW
+    { "vgahw", &vgahwModuleData },
+#endif
     { NULL, NULL }
 };
 
