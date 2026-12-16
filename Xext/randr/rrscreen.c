@@ -364,22 +364,12 @@ rrGetMultiScreenResources(ClientPtr client, Bool query, ScreenPtr pScreen)
 
     pScrPriv = rrGetScrPriv(pScreen);
 
-    xRRGetScreenResourcesReply reply = {
-        .timestamp = pScrPriv->lastSetTime.milliseconds,
-        .configTimestamp = pScrPriv->lastConfigTime.milliseconds,
-        .nCrtcs = total_crtcs,
-        .nOutputs = total_outputs,
-        .nModes = total_modes,
-        .nbytesNames = total_name_len
-    };
-
-    reply.length = (total_crtcs + total_outputs +
-                  total_modes * bytes_to_int32(SIZEOF(xRRModeInfo)) +
-                  bytes_to_int32(total_name_len));
-
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-    extraLen = reply.length << 2;
+    extraLen = ((unsigned long) total_crtcs + total_outputs +
+                (unsigned long) total_modes * bytes_to_int32(SIZEOF(xRRModeInfo)) +
+                bytes_to_int32(total_name_len)) * 4;
+
     if (extraLen) {
         extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
         if (!extra) {
@@ -418,16 +408,23 @@ rrGetMultiScreenResources(ClientPtr client, Bool query, ScreenPtr pScreen)
         update_arrays(iter, pScrPriv, primary_crtc, has_primary);
     }
 
-    assert(bytes_to_int32((char *) names - (char *) extra) == reply.length);
+    pScrPriv = rrGetScrPriv(pScreen);
 
-    if (client->swapped) {
-        swapl(&reply.timestamp);
-        swapl(&reply.configTimestamp);
-        swaps(&reply.nCrtcs);
-        swaps(&reply.nOutputs);
-        swaps(&reply.nModes);
-        swaps(&reply.nbytesNames);
-    }
+    xRRGetScreenResourcesReply reply = {
+        .timestamp = pScrPriv->lastSetTime.milliseconds,
+        .configTimestamp = pScrPriv->lastConfigTime.milliseconds,
+        .nCrtcs = total_crtcs,
+        .nOutputs = total_outputs,
+        .nModes = total_modes,
+        .nbytesNames = total_name_len
+    };
+
+    X_REPLY_FIELD_CARD32(timestamp);
+    X_REPLY_FIELD_CARD32(configTimestamp);
+    X_REPLY_FIELD_CARD16(nCrtcs);
+    X_REPLY_FIELD_CARD16(nOutputs);
+    X_REPLY_FIELD_CARD16(nModes);
+    X_REPLY_FIELD_CARD16(nbytesNames);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
