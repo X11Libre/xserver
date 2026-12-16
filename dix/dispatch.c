@@ -869,11 +869,9 @@ ProcCirculateWindow(ClientPtr client)
 {
     WindowPtr pWin;
 
-    REQUEST(xCirculateWindowReq);
-    REQUEST_SIZE_MATCH(xCirculateWindowReq);
+    X_REQUEST_HEAD_STRUCT(xCirculateWindowReq);
 
-    if (client->swapped)
-        swapl(&stuff->window);
+    X_REQUEST_FIELD_CARD32(window);
 
     int rc;
 
