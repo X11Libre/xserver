@@ -769,11 +769,9 @@ ProcReparentWindow(ClientPtr client)
 int
 ProcMapWindow(ClientPtr client)
 {
-    REQUEST(xResourceReq);
-    REQUEST_SIZE_MATCH(xResourceReq);
+    X_REQUEST_HEAD_STRUCT(xResourceReq);
 
-    if (client->swapped)
-        swapl(&stuff->id);
+    X_REQUEST_FIELD_CARD32(id);
 
     WindowPtr pWin;
     int rc = dixLookupWindow(&pWin, stuff->id, client, DixShowAccess);
