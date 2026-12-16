@@ -3082,22 +3082,19 @@ ProcCreateCursor(ClientPtr client)
 int
 ProcCreateGlyphCursor(ClientPtr client)
 {
-    REQUEST(xCreateGlyphCursorReq);
-    REQUEST_SIZE_MATCH(xCreateGlyphCursorReq);
+    X_REQUEST_HEAD_STRUCT(xCreateGlyphCursorReq);
 
-    if (client->swapped) {
-        swapl(&stuff->cid);
-        swapl(&stuff->source);
-        swapl(&stuff->mask);
-        swaps(&stuff->sourceChar);
-        swaps(&stuff->maskChar);
-        swaps(&stuff->foreRed);
-        swaps(&stuff->foreGreen);
-        swaps(&stuff->foreBlue);
-        swaps(&stuff->backRed);
-        swaps(&stuff->backGreen);
-        swaps(&stuff->backBlue);
-    }
+    X_REQUEST_FIELD_CARD32(cid);
+    X_REQUEST_FIELD_CARD32(source);
+    X_REQUEST_FIELD_CARD32(mask);
+    X_REQUEST_FIELD_CARD16(sourceChar);
+    X_REQUEST_FIELD_CARD16(maskChar);
+    X_REQUEST_FIELD_CARD16(foreRed);
+    X_REQUEST_FIELD_CARD16(foreGreen);
+    X_REQUEST_FIELD_CARD16(foreBlue);
+    X_REQUEST_FIELD_CARD16(backRed);
+    X_REQUEST_FIELD_CARD16(backGreen);
+    X_REQUEST_FIELD_CARD16(backBlue);
 
     CursorPtr pCursor;
     int res;
