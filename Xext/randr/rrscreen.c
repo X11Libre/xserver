@@ -453,6 +453,7 @@ rrGetScreenResources(ClientPtr client, Bool query)
     CARD8 *extra = NULL;
     unsigned long extraLen = 0;
     int i, rc, has_primary = 0;
+    CARD16 nbytesNames = 0;
 
     rc = dixLookupWindow(&pWin, stuff->window, client, DixGetAttrAccess);
     if (rc != Success)
@@ -484,31 +485,19 @@ rrGetScreenResources(ClientPtr client, Bool query)
         if (!modes)
             return BadAlloc;
 
-        reply = (xRRGetScreenResourcesReply) {
-            .timestamp = pScrPriv->lastSetTime.milliseconds,
-            .configTimestamp = pScrPriv->lastConfigTime.milliseconds,
-            .nCrtcs = pScrPriv->numCrtcs,
-            .nOutputs = pScrPriv->numOutputs,
-            .nModes = num_modes,
-        };
-
         for (i = 0; i < num_modes; i++)
-            reply.nbytesNames += modes[i]->mode.nameLength;
+            nbytesNames += modes[i]->mode.nameLength;
 
-        reply.length = (pScrPriv->numCrtcs +
-                      pScrPriv->numOutputs +
-                      num_modes * bytes_to_int32(SIZEOF(xRRModeInfo)) +
-                      bytes_to_int32(reply.nbytesNames));
+        extraLen = ((unsigned long) pScrPriv->numCrtcs + pScrPriv->numOutputs +
+                    (unsigned long) num_modes * bytes_to_int32(SIZEOF(xRRModeInfo)) +
+                    bytes_to_int32(nbytesNames)) * 4;
 
-        extraLen = reply.length << 2;
-        if (!extraLen)
-            goto finish;
-
-        extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
-        if (!extra) {
-            free(modes);
-            return BadAlloc;
-        }
+        if (extraLen) {
+            extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
+            if (!extra) {
+                free(modes);
+                return BadAlloc;
+            }
 
         RRCrtc *crtcs = (RRCrtc *) extra;
         RROutput *outputs = (RROutput *) (crtcs + pScrPriv->numCrtcs);
@@ -548,8 +537,17 @@ rrGetScreenResources(ClientPtr client, Bool query)
             memcpy(names, mode->name, mode->mode.nameLength);
             names += mode->mode.nameLength;
         }
-        assert(bytes_to_int32((char *) names - (char *) extra) == reply.length);
-finish:
+        }
+
+        reply = (xRRGetScreenResourcesReply) {
+            .timestamp = pScrPriv->lastSetTime.milliseconds,
+            .configTimestamp = pScrPriv->lastConfigTime.milliseconds,
+            .nCrtcs = pScrPriv->numCrtcs,
+            .nOutputs = pScrPriv->numOutputs,
+            .nModes = num_modes,
+            .nbytesNames = nbytesNames
+        };
+
         free(modes);
     }
 
