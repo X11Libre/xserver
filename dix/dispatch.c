@@ -3207,13 +3207,10 @@ ProcQueryBestSize(ClientPtr client)
 int
 ProcSetScreenSaver(ClientPtr client)
 {
-    REQUEST(xSetScreenSaverReq);
-    REQUEST_SIZE_MATCH(xSetScreenSaverReq);
+    X_REQUEST_HEAD_STRUCT(xSetScreenSaverReq);
 
-    if (client->swapped) {
-        swaps(&stuff->timeout);
-        swaps(&stuff->interval);
-    }
+    X_REQUEST_FIELD_CARD16(timeout);
+    X_REQUEST_FIELD_CARD16(interval);
 
     int blankingOption, exposureOption;
 
