@@ -2843,13 +2843,16 @@ ProcStoreNamedColor(ClientPtr client)
     X_REQUEST_FIELD_CARD32(pixel);
     X_REQUEST_FIELD_CARD16(nbytes);
 
-    REQUEST_FIXED_SIZE(xStoreNamedColorReq, stuff->nbytes);
+    char *name;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(name, stuff->nbytes);
+    X_REQUEST_VAR_END();
     rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
                                  client, DixWriteAccess);
     if (rc == Success) {
         xColorItem def;
 
-        if (dixLookupBuiltinColor((char *) &stuff[1],
+        if (dixLookupBuiltinColor(name,
                                   stuff->nbytes,
                                   &def.red,
                                   &def.green,
