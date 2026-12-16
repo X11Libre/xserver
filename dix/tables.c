@@ -374,7 +374,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     ProcGetMotionEvents,
     ProcTranslateCoords,                /*40 */
     ProcWarpPointer,
-    SProcSetInputFocus,
+    ProcSetInputFocus,
     ProcGetInputFocus,
     ProcQueryKeymap,
     ProcOpenFont,                      /* 45 */
