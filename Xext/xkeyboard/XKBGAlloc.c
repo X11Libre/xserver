@@ -270,6 +270,27 @@ XkbFreeGeomRows(XkbSectionPtr section, int first, int count, Bool freeAll)
 
 /***====================================================================***/
 
+void
+XkbFreeGeomOverlays(XkbSectionPtr section)
+{
+    int i, j;
+    XkbOverlayPtr overlay;
+    XkbOverlayRowPtr row;
+
+    for (i = 0, overlay = section->overlays;
+         i < section->num_overlays; i++, overlay++) {
+        for (j = 0, row = overlay->rows; j < overlay->num_rows; j++, row++)
+            free(row->keys);
+        free(overlay->rows);
+        free(overlay->bounds);
+    }
+    free(section->overlays);
+    section->overlays = NULL;
+    section->num_overlays = section->sz_overlays = 0;
+}
+
+/***====================================================================***/
+
 static void
 _XkbClearSection(char *section_in)
 {
@@ -281,6 +302,7 @@ _XkbClearSection(char *section_in)
         XkbFreeGeomDoodads(section->doodads, section->num_doodads, TRUE);
         section->doodads = NULL;
     }
+    XkbFreeGeomOverlays(section);
     return;
 }
 
