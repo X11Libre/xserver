@@ -1200,24 +1200,33 @@ ProcRRGetCrtcInfo(ClientPtr client)
         }
         reply.mode = mode ? mode->mode.id : 0;
         reply.nOutput = crtc->numOutputs;
+        size_t nPossibleOutputs = 0;
         for (int i = 0; i < pScrPriv->numOutputs; i++) {
             if (!RROutputIsLeased(pScrPriv->outputs[i])) {
                 for (int j = 0; j < pScrPriv->outputs[i]->numCrtcs; j++)
                     if (pScrPriv->outputs[i]->crtcs[j] == crtc)
-                        reply.nPossibleOutput++;
+                        nPossibleOutputs++;
             }
         }
+        reply.nPossibleOutput = nPossibleOutputs;
 
-        for (int i = 0; i < crtc->numOutputs; i++) {
-            x_rpcbuf_write_CARD32(&rpcbuf, crtc->outputs[i]->id);
-        }
+        CARD32 *outputs = crtc->numOutputs > 0 ?
+            x_rpcbuf_reserve_CARD32s(&rpcbuf, crtc->numOutputs) : NULL;
+        CARD32 *possibleOutputs = nPossibleOutputs ?
+            x_rpcbuf_reserve_CARD32s(&rpcbuf, nPossibleOutputs) : NULL;
 
-        for (int i = 0; i < pScrPriv->numOutputs; i++) {
-            if (!RROutputIsLeased(pScrPriv->outputs[i])) {
-                for (int j = 0; j < pScrPriv->outputs[i]->numCrtcs; j++)
-                    if (pScrPriv->outputs[i]->crtcs[j] == crtc) {
-                        x_rpcbuf_write_CARD32(&rpcbuf, pScrPriv->outputs[i]->id);
+        if (!rpcbuf.error) {
+            for (int i = 0; i < crtc->numOutputs; i++)
+                outputs[i] = crtc->outputs[i]->id;
+
+            CARD32 *possible = possibleOutputs;
+            for (int i = 0; i < pScrPriv->numOutputs; i++) {
+                if (!RROutputIsLeased(pScrPriv->outputs[i])) {
+                    for (int j = 0; j < pScrPriv->outputs[i]->numCrtcs; j++) {
+                        if (pScrPriv->outputs[i]->crtcs[j] == crtc)
+                            *possible++ = pScrPriv->outputs[i]->id;
                     }
+                }
             }
         }
     }
