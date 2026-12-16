@@ -720,11 +720,9 @@ ProcChangeSaveSet(ClientPtr client)
 {
     WindowPtr pWin;
 
-    REQUEST(xChangeSaveSetReq);
-    REQUEST_SIZE_MATCH(xChangeSaveSetReq);
+    X_REQUEST_HEAD_STRUCT(xChangeSaveSetReq);
 
-    if (client->swapped)
-        swapl(&stuff->window);
+    X_REQUEST_FIELD_CARD32(window);
 
     int rc;
 
