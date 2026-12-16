@@ -2894,13 +2894,10 @@ ProcStoreNamedColor(ClientPtr client)
 int
 ProcQueryColors(ClientPtr client)
 {
-    REQUEST(xQueryColorsReq);
-    REQUEST_AT_LEAST_SIZE(xQueryColorsReq);
+    X_REQUEST_HEAD_AT_LEAST(xQueryColorsReq);
 
-    if (client->swapped) {
-        swapl(&stuff->cmap);
-        SwapRestL(stuff);
-    }
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_REST_CARD32();
 
     ColormapPtr pcmp;
     int rc;
