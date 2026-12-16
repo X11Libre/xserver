@@ -1417,8 +1417,13 @@ ProcVidModeGetDotClocks(ClientPtr client)
             return BadValue;
         }
 
-        for (int n = 0; n < numClocks; n++)
-            x_rpcbuf_write_CARD32(&rpcbuf, Clocks[n]);
+        if (numClocks > 0) {
+            CARD32 *clocks = x_rpcbuf_reserve_CARD32s(&rpcbuf, numClocks);
+
+            if (clocks)
+                for (int n = 0; n < numClocks; n++)
+                    clocks[n] = Clocks[n];
+        }
 
         free(Clocks);
     }
