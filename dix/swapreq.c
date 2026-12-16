@@ -114,15 +114,6 @@ SProcUngrabButton(ClientPtr client)
     return ((*ProcVector[X_UngrabButton]) (client));
 }
 
-int _X_COLD
-SProcUngrabKey(ClientPtr client)
-{
-    REQUEST(xUngrabKeyReq);
-    REQUEST_SIZE_MATCH(xUngrabKeyReq);
-    swapl(&stuff->grabWindow);
-    swaps(&stuff->modifiers);
-    return ((*ProcVector[X_UngrabKey]) (client));
-}
 
 int _X_COLD
 SProcSetInputFocus(ClientPtr client)
