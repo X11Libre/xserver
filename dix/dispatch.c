@@ -2941,15 +2941,15 @@ ProcQueryColors(ClientPtr client)
 int
 ProcLookupColor(ClientPtr client)
 {
-    REQUEST(xLookupColorReq);
-    REQUEST_AT_LEAST_SIZE(xLookupColorReq);
+    X_REQUEST_HEAD_AT_LEAST(xLookupColorReq);
 
-    if (client->swapped) {
-        swapl(&stuff->cmap);
-        swaps(&stuff->nbytes);
-    }
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD16(nbytes);
 
-    REQUEST_FIXED_SIZE(xLookupColorReq, stuff->nbytes);
+    char *name;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(name, stuff->nbytes);
+    X_REQUEST_VAR_END();
 
     ColormapPtr pcmp;
     int rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
@@ -2960,7 +2960,7 @@ ProcLookupColor(ClientPtr client)
     }
 
     CARD16 exactRed, exactGreen, exactBlue;
-    if (!dixLookupBuiltinColor((char *) &stuff[1],
+    if (!dixLookupBuiltinColor(name,
                                stuff->nbytes,
                                &exactRed,
                                &exactGreen,
