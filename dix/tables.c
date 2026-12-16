@@ -339,7 +339,7 @@ int (*SwappedProcVector[256]) (ClientPtr /* client */) = {
     ProcDestroyWindow,
     ProcDestroySubwindows,              /* 5 */
     ProcChangeSaveSet,
-    SProcReparentWindow,
+    ProcReparentWindow,
     ProcMapWindow,
     ProcMapSubwindows,
     ProcUnmapWindow,                    /* 10 */
