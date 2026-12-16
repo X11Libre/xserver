@@ -3458,8 +3458,7 @@ ProcChangeCloseDownMode(ClientPtr client)
 {
     int rc;
 
-    REQUEST(xSetCloseDownModeReq);
-    REQUEST_SIZE_MATCH(xSetCloseDownModeReq);
+    X_REQUEST_HEAD_STRUCT(xSetCloseDownModeReq);
 
     rc = dixCallClientAccessCallback(client, client, DixManageAccess);
     if (rc != Success)
