@@ -556,14 +556,13 @@ finish:
         free(modes);
     }
 
-    if (client->swapped) {
-        swapl(&reply.timestamp);
-        swapl(&reply.configTimestamp);
-        swaps(&reply.nCrtcs);
-        swaps(&reply.nOutputs);
-        swaps(&reply.nModes);
-        swaps(&reply.nbytesNames);
-    }
+    X_REPLY_FIELD_CARD32(timestamp);
+    X_REPLY_FIELD_CARD32(configTimestamp);
+    X_REPLY_FIELD_CARD16(nCrtcs);
+    X_REPLY_FIELD_CARD16(nOutputs);
+    X_REPLY_FIELD_CARD16(nModes);
+    X_REPLY_FIELD_CARD16(nbytesNames);
+
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
 
