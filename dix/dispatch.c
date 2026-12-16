@@ -2498,11 +2498,9 @@ ProcUninstallColormap(ClientPtr client)
     ColormapPtr pcmp;
     int rc;
 
-    REQUEST(xResourceReq);
-    REQUEST_SIZE_MATCH(xResourceReq);
+    X_REQUEST_HEAD_STRUCT(xResourceReq);
 
-    if (client->swapped)
-        swapl(&stuff->id);
+    X_REQUEST_FIELD_CARD32(id);
 
     rc = dixLookupResourceByType((void **) &pcmp, stuff->id, X11_RESTYPE_COLORMAP,
                                  client, DixUninstallAccess);
