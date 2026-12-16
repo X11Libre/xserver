@@ -2606,7 +2606,10 @@ ProcAllocNamedColor(ClientPtr client)
     X_REQUEST_FIELD_CARD32(cmap);
     X_REQUEST_FIELD_CARD16(nbytes);
 
-    REQUEST_FIXED_SIZE(xAllocNamedColorReq, stuff->nbytes);
+    char *name;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(name, stuff->nbytes);
+    X_REQUEST_VAR_END();
     rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
                                  client, DixAddAccess);
     if (rc != Success) {
@@ -2617,7 +2620,7 @@ ProcAllocNamedColor(ClientPtr client)
     xAllocNamedColorReply reply = { 0 };
 
     if (!dixLookupBuiltinColor
-            ((char *) &stuff[1], stuff->nbytes,
+            (name, stuff->nbytes,
              &reply.exactRed, &reply.exactGreen, &reply.exactBlue))
         return BadName;
 
