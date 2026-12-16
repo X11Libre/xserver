@@ -60,6 +60,16 @@ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 #include "protocol-versions.h"
 #include "xf86Extensions.h"
 
+static inline void
+xf86dri_write_cliprect(x_rpcbuf_t *rpcbuf, CARD16 x1, CARD16 y1,
+                       CARD16 x2, CARD16 y2)
+{
+    x_rpcbuf_write_CARD16(rpcbuf, x1);
+    x_rpcbuf_write_CARD16(rpcbuf, y1);
+    x_rpcbuf_write_CARD16(rpcbuf, x2);
+    x_rpcbuf_write_CARD16(rpcbuf, y2);
+}
+
 static int DRIErrorBase;
 
 static void XF86DRIResetProc(ExtensionEntry *extEntry);
@@ -384,10 +394,7 @@ ProcXF86DRIGetDrawableInfo(register ClientPtr client)
 
             /* only write visible ones */
             if (x1 < x2 && y1 < y2) {
-                x_rpcbuf_write_CARD16(&rpcbuf, x1);
-                x_rpcbuf_write_CARD16(&rpcbuf, y1);
-                x_rpcbuf_write_CARD16(&rpcbuf, x2);
-                x_rpcbuf_write_CARD16(&rpcbuf, y2);
+                xf86dri_write_cliprect(&rpcbuf, x1, y1, x2, y2);
                 j++;
             }
         }
@@ -396,10 +403,11 @@ ProcXF86DRIGetDrawableInfo(register ClientPtr client)
     }
 
     for (int i = 0; i < reply.numBackClipRects; i++) {
-        x_rpcbuf_write_CARD16(&rpcbuf, pBackClipRects[i].x1);
-        x_rpcbuf_write_CARD16(&rpcbuf, pBackClipRects[i].y1);
-        x_rpcbuf_write_CARD16(&rpcbuf, pBackClipRects[i].x2);
-        x_rpcbuf_write_CARD16(&rpcbuf, pBackClipRects[i].y2);
+        xf86dri_write_cliprect(&rpcbuf,
+                               pBackClipRects[i].x1,
+                               pBackClipRects[i].y1,
+                               pBackClipRects[i].x2,
+                               pBackClipRects[i].y2);
     }
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
