@@ -396,12 +396,27 @@ parse_simple(void)
     free(mon);
 }
 
+static void
+parse_manufacture_date(void)
+{
+    /* Bytes 16 (week) and 17 (year - 1990) of the Samsung EDID: week 1, 2020. */
+    xf86MonPtr mon = xf86ParseEDID(&test_scrn, samsung_q800t_hdmi2_0_edid,
+                           sizeof(samsung_q800t_hdmi2_0_edid));
+
+    assert(mon != NULL);
+    assert(mon->vendor.week == 1);
+    assert(mon->vendor.year == 2020);
+
+    free(mon);
+}
+
 const testfunc_t*
 ddc_tests(void)
 {
     static const testfunc_t testfuncs[] = {
         parse_edid_length_safety,
         parse_simple,
+        parse_manufacture_date,
         NULL,
     };
 
