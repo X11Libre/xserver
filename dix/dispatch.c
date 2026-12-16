@@ -1907,14 +1907,11 @@ ProcPolyRectangle(ClientPtr client)
 int
 ProcPolyArc(ClientPtr client)
 {
-    REQUEST(xPolyPointReq);
-    REQUEST_AT_LEAST_SIZE(xPolyPointReq);
+    X_REQUEST_HEAD_AT_LEAST(xPolyPointReq);
 
-    if (client->swapped) {
-        swapl(&stuff->drawable);
-        swapl(&stuff->gc);
-        SwapRestS(stuff);
-    }
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_REST_CARD16();
 
     int narcs;
     GCPtr pGC;
