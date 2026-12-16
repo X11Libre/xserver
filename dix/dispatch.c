@@ -3271,7 +3271,7 @@ ProcSetScreenSaver(ClientPtr client)
 int
 ProcGetScreenSaver(ClientPtr client)
 {
-    REQUEST_SIZE_MATCH(xReq);
+    X_REQUEST_HEAD_STRUCT(xReq);
 
     DIX_FOR_EACH_SCREEN({
         int rc = dixCallScreensaverAccessCallback(client, walkScreen, DixGetAttrAccess);
