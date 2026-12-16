@@ -4,9 +4,15 @@
 
 set -e
 
-./.github/scripts/freebsd/install-pkg.sh
+# Non-login SSH shells on FreeBSD may omit /usr/local/bin from PATH.
+export PATH="/usr/local/bin:/usr/local/sbin:$PATH"
 
 echo "--> running xserver build ...."
+if ! command -v meson >/dev/null 2>&1; then
+    echo "--> prepared VM image lacks Meson; installing FreeBSD build dependencies"
+    ./.github/scripts/freebsd/install-pkg.sh
+fi
+command -v meson
 export MESON_BUILDDIR=_build
 
 CFLAGS="$CFLAGS -Wno-typedef-redefinition"
@@ -20,3 +26,5 @@ meson compile -v -C "$MESON_BUILDDIR" $jobcount $ninja_args
 meson install --no-rebuild  -C "$MESON_BUILDDIR" $MESON_INSTALL_ARGS
 # making trouble w/ git tree copied into the VM
 # meson dist -C "$MESON_BUILDDIR" $MESON_DIST_ARGS
+
+printf 'success\n' > .ci-vm-build-success
