@@ -1089,7 +1089,7 @@ UngrabServer(ClientPtr client)
 int
 ProcUngrabServer(ClientPtr client)
 {
-    REQUEST_SIZE_MATCH(xReq);
+    X_REQUEST_HEAD_STRUCT(xReq);
     UngrabServer(client);
     return Success;
 }
