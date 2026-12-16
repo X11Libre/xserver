@@ -508,18 +508,28 @@ ProcRRGetOutputInfo(ClientPtr client)
         reply.nPreferred = output->numPreferred;
         reply.nClones = output->numClones;
 
-        for (i = 0; i < output->numCrtcs; i++)
-            x_rpcbuf_write_CARD32(&rpcbuf, output->crtcs[i]->id);
+        CARD32 *crtcs = output->numCrtcs > 0 ?
+            x_rpcbuf_reserve_CARD32s(&rpcbuf, output->numCrtcs) : NULL;
+        CARD32 *modes = output->numModes + output->numUserModes > 0 ?
+            x_rpcbuf_reserve_CARD32s(&rpcbuf,
+                                     output->numModes + output->numUserModes) : NULL;
+        CARD32 *clones = output->numClones > 0 ?
+            x_rpcbuf_reserve_CARD32s(&rpcbuf, output->numClones) : NULL;
 
-        for (i = 0; i < output->numModes + output->numUserModes; i++) {
-            if (i < output->numModes)
-                x_rpcbuf_write_CARD32(&rpcbuf, output->modes[i]->mode.id);
-            else
-                x_rpcbuf_write_CARD32(&rpcbuf, output->userModes[i - output->numModes]->mode.id);
+        if (!rpcbuf.error) {
+            for (i = 0; i < output->numCrtcs; i++)
+                crtcs[i] = output->crtcs[i]->id;
+
+            for (i = 0; i < output->numModes + output->numUserModes; i++) {
+                if (i < output->numModes)
+                    modes[i] = output->modes[i]->mode.id;
+                else
+                    modes[i] = output->userModes[i - output->numModes]->mode.id;
+            }
+
+            for (i = 0; i < output->numClones; i++)
+                clones[i] = output->clones[i]->id;
         }
-
-        for (i = 0; i < output->numClones; i++)
-            x_rpcbuf_write_CARD32(&rpcbuf, output->clones[i]->id);
     }
 
     x_rpcbuf_write_string_pad(&rpcbuf, output->name); /* indeed 0-terminated */
