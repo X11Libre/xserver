@@ -507,22 +507,13 @@ rrGetScreenResources(ClientPtr client, Bool query)
         if (!extraLen)
             goto finish;
 
-        extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
-        if (!extra) {
-            free(modes);
-            return BadAlloc;
-        }
-
-        RRCrtc *crtcs = (RRCrtc *) extra;
-        RROutput *outputs = (RROutput *) (crtcs + pScrPriv->numCrtcs);
-        xRRModeInfo *modeinfos = (xRRModeInfo *) (outputs + pScrPriv->numOutputs);
-        CARD8* names = (CARD8 *) (modeinfos + num_modes);
-
         if (pScrPriv->primaryOutput && pScrPriv->primaryOutput->crtc) {
             has_primary = 1;
-            crtcs[0] = pScrPriv->primaryOutput->crtc->id;
-            if (client->swapped)
-                swapl(&crtcs[0]);
+            if (!x_rpcbuf_write_CARD32(&rpcbuf,
+                                       pScrPriv->primaryOutput->crtc->id)) {
+                free(modes);
+                return BadAlloc;
+            }
         }
 
         for (i = 0; i < pScrPriv->numCrtcs; i++) {
@@ -531,16 +522,28 @@ rrGetScreenResources(ClientPtr client, Bool query)
                 has_primary = 0;
                 continue;
             }
-            crtcs[i + has_primary] = pScrPriv->crtcs[i]->id;
-            if (client->swapped)
-                swapl(&crtcs[i + has_primary]);
+            if (!x_rpcbuf_write_CARD32(&rpcbuf, pScrPriv->crtcs[i]->id)) {
+                free(modes);
+                return BadAlloc;
+            }
         }
 
         for (i = 0; i < pScrPriv->numOutputs; i++) {
-            outputs[i] = pScrPriv->outputs[i]->id;
-            if (client->swapped)
-                swapl(&outputs[i]);
+            if (!x_rpcbuf_write_CARD32(&rpcbuf, pScrPriv->outputs[i]->id)) {
+                free(modes);
+                return BadAlloc;
+            }
         }
+
+        extraLen -= rpcbuf.wpos;
+        extra = extraLen ? x_rpcbuf_reserve0(&rpcbuf, extraLen) : NULL;
+        if (extraLen && !extra) {
+            free(modes);
+            return BadAlloc;
+        }
+
+        xRRModeInfo *modeinfos = extra ? (xRRModeInfo *) extra : NULL;
+        CARD8 *names = extra ? (CARD8 *) (modeinfos + num_modes) : NULL;
 
         for (i = 0; i < num_modes; i++) {
             RRModePtr mode = modes[i];
@@ -564,7 +567,7 @@ rrGetScreenResources(ClientPtr client, Bool query)
             memcpy(names, mode->name, mode->mode.nameLength);
             names += mode->mode.nameLength;
         }
-        assert(bytes_to_int32((char *) names - (char *) extra) == reply.length);
+        assert(rpcbuf.wpos == ((size_t) reply.length << 2));
 finish:
         free(modes);
     }
