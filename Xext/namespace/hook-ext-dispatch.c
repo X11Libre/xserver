@@ -105,6 +105,7 @@ void hookExtDispatch(CallbackListPtr *pcbl, void *unused, void *calldata)
         case EXTENSION_MAJOR_RECORD:
         case EXTENSION_MAJOR_SECURITY:
         case EXTENSION_MAJOR_XTEST:
+        case EXTENSION_MAJOR_XVIDEO:
             goto reject;
         break;
     }
