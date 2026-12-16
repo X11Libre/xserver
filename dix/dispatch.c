@@ -972,17 +972,16 @@ ProcInternAtom(ClientPtr client)
     Atom atom;
     char *tchar;
 
-    REQUEST(xInternAtomReq);
-    REQUEST_AT_LEAST_SIZE(xInternAtomReq);
-    if (client->swapped)
-        swaps(&stuff->nbytes);
+    X_REQUEST_HEAD_AT_LEAST(xInternAtomReq);
+    X_REQUEST_FIELD_CARD16(nbytes);
 
-    REQUEST_FIXED_SIZE(xInternAtomReq, stuff->nbytes);
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(tchar, stuff->nbytes);
+    X_REQUEST_VAR_END();
     if ((stuff->onlyIfExists != xTrue) && (stuff->onlyIfExists != xFalse)) {
         client->errorValue = stuff->onlyIfExists;
         return BadValue;
     }
-    tchar = (char *) &stuff[1];
     atom = MakeAtom(tchar, stuff->nbytes, !stuff->onlyIfExists);
     if (atom == BAD_RESOURCE)
         return BadAlloc;
