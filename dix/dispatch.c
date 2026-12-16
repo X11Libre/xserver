@@ -675,11 +675,9 @@ ProcDestroyWindow(ClientPtr client)
 {
     WindowPtr pWin;
 
-    REQUEST(xResourceReq);
-    REQUEST_SIZE_MATCH(xResourceReq);
+    X_REQUEST_HEAD_STRUCT(xResourceReq);
 
-    if (client->swapped)
-        swapl(&stuff->id);
+    X_REQUEST_FIELD_CARD32(id);
 
     int rc;
 
