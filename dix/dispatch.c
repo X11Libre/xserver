@@ -1041,7 +1041,7 @@ ProcGrabServer(ClientPtr client)
 {
     int rc;
 
-    REQUEST_SIZE_MATCH(xReq);
+    X_REQUEST_HEAD_STRUCT(xReq);
     if (grabState != GrabNone && client != grabClient) {
         ResetCurrentRequest(client);
         client->sequence--;
