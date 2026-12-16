@@ -3260,14 +3260,17 @@ ProcChangeHosts(ClientPtr client)
     X_REQUEST_HEAD_AT_LEAST(xChangeHostsReq);
     X_REQUEST_FIELD_CARD16(hostLength);
 
-    REQUEST_FIXED_SIZE(xChangeHostsReq, stuff->hostLength);
+    void *host;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(host, stuff->hostLength);
+    X_REQUEST_VAR_END();
 
     if (stuff->mode == HostInsert)
         return AddHost(client, (int) stuff->hostFamily,
-                       stuff->hostLength, (void *) &stuff[1]);
+                       stuff->hostLength, host);
     if (stuff->mode == HostDelete)
         return RemoveHost(client, (int) stuff->hostFamily,
-                          stuff->hostLength, (void *) &stuff[1]);
+                          stuff->hostLength, host);
     client->errorValue = stuff->mode;
     return BadValue;
 }
