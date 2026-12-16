@@ -1345,10 +1345,13 @@ ProcListFontsWithInfo(ClientPtr client)
     X_REQUEST_FIELD_CARD16(maxNames);
     X_REQUEST_FIELD_CARD16(nbytes);
 
-    REQUEST_FIXED_SIZE(xListFontsWithInfoReq, stuff->nbytes);
+    char *pattern;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(pattern, stuff->nbytes);
+    X_REQUEST_VAR_END();
 
     return StartListFontsWithInfo(client, stuff->nbytes,
-                                  (unsigned char *) &stuff[1], stuff->maxNames);
+                                  (unsigned char *) pattern, stuff->maxNames);
 }
 
 /**
