@@ -3501,9 +3501,7 @@ ProcForceScreenSaver(ClientPtr client)
 {
     int rc;
 
-    REQUEST(xForceScreenSaverReq);
-
-    REQUEST_SIZE_MATCH(xForceScreenSaverReq);
+    X_REQUEST_HEAD_STRUCT(xForceScreenSaverReq);
 
     if ((stuff->mode != ScreenSaverReset) && (stuff->mode != ScreenSaverActive)) {
         client->errorValue = stuff->mode;
