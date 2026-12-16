@@ -68,12 +68,20 @@ _writeDeviceResolution(ClientPtr client, ValuatorClassPtr v, x_rpcbuf_t *rpcbuf)
         sizeof(xDeviceResolutionState) + (3*sizeof(CARD32)*v->numAxes));
     x_rpcbuf_write_CARD32(rpcbuf, v->numAxes);
 
-    for (i = 0, a = v->axes; i < v->numAxes; i++, a++)
-        x_rpcbuf_write_CARD32(rpcbuf, a->resolution);
-    for (i = 0, a = v->axes; i < v->numAxes; i++, a++)
-        x_rpcbuf_write_CARD32(rpcbuf, a->min_resolution);
-    for (i = 0, a = v->axes; i < v->numAxes; i++, a++)
-        x_rpcbuf_write_CARD32(rpcbuf, a->max_resolution);
+    if (v->numAxes > 0) {
+        CARD32 *resolution = x_rpcbuf_reserve_CARD32s(rpcbuf, v->numAxes);
+        CARD32 *min_resolution = x_rpcbuf_reserve_CARD32s(rpcbuf, v->numAxes);
+        CARD32 *max_resolution = x_rpcbuf_reserve_CARD32s(rpcbuf, v->numAxes);
+
+        if (rpcbuf->error)
+            return;
+
+        for (i = 0, a = v->axes; i < v->numAxes; i++, a++) {
+            resolution[i] = a->resolution;
+            min_resolution[i] = a->min_resolution;
+            max_resolution[i] = a->max_resolution;
+        }
+    }
 }
 
 static void
