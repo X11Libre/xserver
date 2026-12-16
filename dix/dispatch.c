@@ -2304,15 +2304,12 @@ ProcGetImage(ClientPtr client)
 int
 ProcPolyText(ClientPtr client)
 {
-    REQUEST(xPolyTextReq);
-    REQUEST_AT_LEAST_SIZE(xPolyTextReq);
+    X_REQUEST_HEAD_AT_LEAST(xPolyTextReq);
 
-    if (client->swapped) {
-        swapl(&stuff->drawable);
-        swapl(&stuff->gc);
-        swaps(&stuff->x);
-        swaps(&stuff->y);
-    }
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
 
     DrawablePtr pDraw;
     GCPtr pGC;
