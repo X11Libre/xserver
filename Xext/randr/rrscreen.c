@@ -441,11 +441,8 @@ rrGetMultiScreenResources(ClientPtr client, Bool query, ScreenPtr pScreen)
 static int
 rrGetScreenResources(ClientPtr client, Bool query)
 {
-    REQUEST(xRRGetScreenResourcesReq);
-    REQUEST_SIZE_MATCH(xRRGetScreenResourcesReq);
-
-    if (client->swapped)
-        swapl(&stuff->window);
+    X_REQUEST_HEAD_STRUCT(xRRGetScreenResourcesReq);
+    X_REQUEST_FIELD_CARD32(window);
 
     xRRGetScreenResourcesReply reply;
     WindowPtr pWin;
