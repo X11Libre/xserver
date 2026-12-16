@@ -1105,12 +1105,11 @@ ProcUngrabServer(ClientPtr client)
 int
 ProcTranslateCoords(ClientPtr client)
 {
-    REQUEST(xTranslateCoordsReq);
+    X_REQUEST_HEAD_STRUCT(xTranslateCoordsReq);
 
     WindowPtr pWin, pDst;
     int rc;
 
-    REQUEST_SIZE_MATCH(xTranslateCoordsReq);
     rc = dixLookupWindow(&pWin, stuff->srcWid, client, DixGetAttrAccess);
     if (rc != Success)
         return rc;
