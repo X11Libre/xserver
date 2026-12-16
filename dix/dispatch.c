@@ -3319,9 +3319,7 @@ ProcListHosts(ClientPtr client)
     BOOL enabled;
     void *pdata;
 
-    /* REQUEST(xListHostsReq); */
-
-    REQUEST_SIZE_MATCH(xListHostsReq);
+    X_REQUEST_HEAD_STRUCT(xListHostsReq);
 
     /* untrusted clients can't list hosts */
     result = dixCallServerAccessCallback(client, DixReadAccess);
