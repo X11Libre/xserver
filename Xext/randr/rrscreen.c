@@ -266,21 +266,21 @@ ProcRRSetScreenSize(ClientPtr client)
     free(modes);                                      \
 } while(0)
 
-static inline void swap_modeinfos(xRRModeInfo *modeinfos, int i)
+static inline void swap_modeinfos(xRRModeInfo *modeinfo)
 {
-    swapl(&modeinfos[i].id);
-    swaps(&modeinfos[i].width);
-    swaps(&modeinfos[i].height);
-    swapl(&modeinfos[i].dotClock);
-    swaps(&modeinfos[i].hSyncStart);
-    swaps(&modeinfos[i].hSyncEnd);
-    swaps(&modeinfos[i].hTotal);
-    swaps(&modeinfos[i].hSkew);
-    swaps(&modeinfos[i].vSyncStart);
-    swaps(&modeinfos[i].vSyncEnd);
-    swaps(&modeinfos[i].vTotal);
-    swaps(&modeinfos[i].nameLength);
-    swapl(&modeinfos[i].modeFlags);
+    swapl(&modeinfo->id);
+    swaps(&modeinfo->width);
+    swaps(&modeinfo->height);
+    swapl(&modeinfo->dotClock);
+    swaps(&modeinfo->hSyncStart);
+    swaps(&modeinfo->hSyncEnd);
+    swaps(&modeinfo->hTotal);
+    swaps(&modeinfo->hSkew);
+    swaps(&modeinfo->vSyncStart);
+    swaps(&modeinfo->vSyncEnd);
+    swaps(&modeinfo->vTotal);
+    swaps(&modeinfo->nameLength);
+    swapl(&modeinfo->modeFlags);
 }
 
 #define update_arrays(gpuscreen, pScrPriv, primary_crtc, has_primary) do {            \
@@ -304,7 +304,7 @@ static inline void swap_modeinfos(xRRModeInfo *modeinfos, int i)
             mode = modes[j];                               \
             modeinfos[mode_count] = mode->mode;            \
             if (client->swapped) {                         \
-                swap_modeinfos(modeinfos, mode_count);     \
+                swap_modeinfos(&modeinfos[mode_count]);     \
             }                                              \
             memcpy(names, mode->name, mode->mode.nameLength); \
             names += mode->mode.nameLength;                \
@@ -546,21 +546,8 @@ rrGetScreenResources(ClientPtr client, Bool query)
             RRModePtr mode = modes[i];
 
             modeinfos[i] = mode->mode;
-            if (client->swapped) {
-                swapl(&modeinfos[i].id);
-                swaps(&modeinfos[i].width);
-                swaps(&modeinfos[i].height);
-                swapl(&modeinfos[i].dotClock);
-                swaps(&modeinfos[i].hSyncStart);
-                swaps(&modeinfos[i].hSyncEnd);
-                swaps(&modeinfos[i].hTotal);
-                swaps(&modeinfos[i].hSkew);
-                swaps(&modeinfos[i].vSyncStart);
-                swaps(&modeinfos[i].vSyncEnd);
-                swaps(&modeinfos[i].vTotal);
-                swaps(&modeinfos[i].nameLength);
-                swapl(&modeinfos[i].modeFlags);
-            }
+            if (client->swapped)
+                swap_modeinfos(&modeinfos[i]);
             memcpy(names, mode->name, mode->mode.nameLength);
             names += mode->mode.nameLength;
         }
