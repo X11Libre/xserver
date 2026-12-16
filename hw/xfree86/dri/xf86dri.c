@@ -395,11 +395,19 @@ ProcXF86DRIGetDrawableInfo(register ClientPtr client)
         reply.numClipRects = j;
     }
 
-    for (int i = 0; i < reply.numBackClipRects; i++) {
-        x_rpcbuf_write_CARD16(&rpcbuf, pBackClipRects[i].x1);
-        x_rpcbuf_write_CARD16(&rpcbuf, pBackClipRects[i].y1);
-        x_rpcbuf_write_CARD16(&rpcbuf, pBackClipRects[i].x2);
-        x_rpcbuf_write_CARD16(&rpcbuf, pBackClipRects[i].y2);
+    if (reply.numBackClipRects > 0) {
+        CARD16 *rects = x_rpcbuf_reserve_CARD16s(
+            &rpcbuf, 4 * (size_t) reply.numBackClipRects);
+
+        if (rects) {
+            for (int i = 0; i < reply.numBackClipRects; i++) {
+                size_t offset = 4 * (size_t) i;
+                rects[offset] = pBackClipRects[i].x1;
+                rects[offset + 1] = pBackClipRects[i].y1;
+                rects[offset + 2] = pBackClipRects[i].x2;
+                rects[offset + 3] = pBackClipRects[i].y2;
+            }
+        }
     }
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
