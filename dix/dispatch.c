@@ -1277,11 +1277,9 @@ ProcQueryTextExtents(ClientPtr client)
     unsigned long length;
     int rc;
 
-    REQUEST(xQueryTextExtentsReq);
-    REQUEST_AT_LEAST_SIZE(xQueryTextExtentsReq);
+    X_REQUEST_HEAD_AT_LEAST(xQueryTextExtentsReq);
 
-    if (client->swapped)
-        swapl(&stuff->fid);
+    X_REQUEST_FIELD_CARD32(fid);
 
     rc = dixLookupFontable(&pFont, stuff->fid, client, DixGetAttrAccess);
     if (rc != Success)
