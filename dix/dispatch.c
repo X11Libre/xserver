@@ -3453,8 +3453,7 @@ ProcSetFontPath(ClientPtr client)
 int
 ProcGetFontPath(ClientPtr client)
 {
-    /* REQUEST (xReq); */
-    REQUEST_SIZE_MATCH(xReq);
+    X_REQUEST_HEAD_STRUCT(xReq);
 
     int rc = dixCallServerAccessCallback(client, DixGetAttrAccess);
     if (rc != Success)
