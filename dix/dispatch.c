@@ -894,11 +894,9 @@ ProcGetGeometry(ClientPtr client)
     DrawablePtr pDraw;
     int rc;
 
-    REQUEST(xResourceReq);
-    REQUEST_SIZE_MATCH(xResourceReq);
+    X_REQUEST_HEAD_STRUCT(xResourceReq);
 
-    if (client->swapped)
-        swapl(&stuff->id);
+    X_REQUEST_FIELD_CARD32(id);
 
     rc = dixLookupDrawable(&pDraw, stuff->id, client, M_ANY, DixGetAttrAccess);
     if (rc != Success)
