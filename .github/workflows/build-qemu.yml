@@ -2,6 +2,11 @@
 # Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
 name: Build foreign architectures
 
+# Only the newest build for a branch is useful; superseded runs waste runners.
+concurrency:
+    group: build-foreign-architectures-${{ github.ref }}
+    cancel-in-progress: true
+
 permissions:
     contents: write
 
@@ -17,7 +22,6 @@ on:
             - master
             - 'release/**'
             - 'qemu/**'
-    pull_request:
     workflow_dispatch:
         inputs:
             refresh_cache:
@@ -27,8 +31,7 @@ on:
 
 jobs:
     xserver-build-qemu-user:
-        # Keep the foreign-architecture matrix on its original push branches;
-        # pull_request events are enabled here for the GNU/Hurd VM job below.
+        # Run only for supported branch pushes or an explicit manual dispatch.
         if: >-
             (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
             (github.ref == 'refs/heads/master' ||
@@ -146,7 +149,8 @@ jobs:
                 key: ${{ steps.cache-key.outputs.key }}
 
     # GNU/Hurd uses a hand-rolled QEMU system-emulation VM rather than
-    # vmactions. Keep it alongside the other QEMU jobs.
+    # vmactions. Keep it alongside the other QEMU jobs; it follows the same
+    # push/manual-dispatch trigger and branch-scoped concurrency policy.
     xserver-build-hurd:
         if: >-
             (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
