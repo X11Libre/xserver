@@ -804,6 +804,12 @@ RRCrtcSet(RRCrtcPtr crtc,
                 ret = rrSetupPixmapSharing(crtc, width, height,
                                            x, y, rotation, sync,
                                            numOutputs, outputs);
+                if (!ret) {
+                    /* The old scanout pixmap is already detached */
+                    if (crtc->mode)
+                        RRCrtcSet(crtc, NULL, 0, 0, RR_Rotate_0, 0, NULL);
+                    return FALSE;
+                }
             }
         }
 #if RANDR_12_INTERFACE
