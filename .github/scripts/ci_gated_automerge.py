@@ -23,6 +23,13 @@ DEFAULT_BRANCH = "master"
 CI_WORKFLOWS = {"Build X servers", "Build foreign architectures"}
 REQUIRED_WORKFLOW = "Build X servers"
 CI_EVENTS = ("push", "pull_request")
+AUTO_MERGE_TEST_PATHS = {
+    ".github/scripts/ci_gated_automerge.py",
+    ".github/scripts/test_ci_gated_automerge.py",
+    ".github/workflows/build-xserver.yml",
+    ".github/workflows/ci-gated-automerge.yml",
+    ".github/workflows/test-ci-gated-automerge.yml",
+}
 OPT_IN_LABEL_PREFIX = "ci-am-"
 PAGE_SIZE = 100
 
@@ -245,17 +252,17 @@ def get_event_pr_numbers(event):
     if EVENT_NAME == "pull_request_target":
         number = event.get("pull_request", {}).get("number")
         return [number] if number is not None else []
-    if EVENT_NAME == "check_run":
-        check = event.get("check_run", {})
-        if (check.get("app") or {}).get("slug") == "github-actions":
+    if EVENT_NAME == "check_suite":
+        suite = event.get("check_suite", {})
+        if (suite.get("app") or {}).get("slug") == "github-actions":
             return []
         numbers = {
             association.get("number")
-            for association in (check.get("pull_requests") or [])
+            for association in (suite.get("pull_requests") or [])
             if association.get("number") is not None
         }
-        if not numbers and check.get("head_sha"):
-            prs = api_request("GET", f"/commits/{check['head_sha']}/pulls")
+        if not numbers and suite.get("head_sha"):
+            prs = api_request("GET", f"/commits/{suite['head_sha']}/pulls")
             numbers = {pr.get("number") for pr in prs if pr.get("number") is not None}
         return sorted(numbers)
     if EVENT_NAME == "status":
@@ -337,6 +344,27 @@ def check_external_check_runs(sha):
     return True, "all external check runs are green"
 
 
+def pr_changes_automerge_logic(pr_number):
+    page = 1
+    while True:
+        files = api_request(
+            "GET",
+            f"/pulls/{pr_number}/files?per_page={PAGE_SIZE}&page={page}",
+        )
+        if not isinstance(files, list):
+            raise ApiError(f"GitHub returned an invalid file list for PR #{pr_number}")
+        for changed_file in files:
+            paths = {
+                changed_file.get("filename"),
+                changed_file.get("previous_filename"),
+            }
+            if paths & AUTO_MERGE_TEST_PATHS:
+                return True
+        if len(files) < PAGE_SIZE:
+            return False
+        page += 1
+
+
 def check_ci(pr):
     head = pr["head"]
     base = pr["base"]
@@ -345,6 +373,7 @@ def check_ci(pr):
     base_sha = base["sha"]
 
     required_events = ci_events_for_branch(branch)
+    automerge_logic_changed = pr_changes_automerge_logic(pr["number"])
 
     event_runs = {}
     for event_name in required_events:
@@ -410,10 +439,9 @@ def check_ci(pr):
             if name == REQUIRED_WORKFLOW:
                 required_jobs = ("xserver-build-ubuntu", "abi-changes-check")
                 if event_name == "pull_request":
-                    required_jobs += (
-                        "Check Signed-Off-By",
-                        "Test CI-gated auto-merge",
-                    )
+                    required_jobs += ("Check Signed-Off-By",)
+                    if automerge_logic_changed:
+                        required_jobs += ("Test CI-gated auto-merge",)
             green, reason = jobs_are_green(jobs, required_jobs)
             if not green:
                 return False, f"{name} ({event_name}): {reason}"

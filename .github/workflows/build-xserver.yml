@@ -1309,9 +1309,35 @@ jobs:
             with:
                 token: ${{ secrets.GITHUB_TOKEN }}
 
+    ci-gated-automerge-tests-filter:
+        name: Check auto-merge test scope
+        if: github.event_name == 'pull_request'
+        runs-on: ubuntu-latest
+        outputs:
+            required: ${{ steps.filter.outputs.required }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 2
+            - id: filter
+              env:
+                  BASE_SHA: ${{ github.event.pull_request.base.sha }}
+              run: |
+                  if git diff --quiet "$BASE_SHA" "$GITHUB_SHA" -- \
+                      .github/scripts/ci_gated_automerge.py \
+                      .github/scripts/test_ci_gated_automerge.py \
+                      .github/workflows/build-xserver.yml \
+                      .github/workflows/ci-gated-automerge.yml \
+                      .github/workflows/test-ci-gated-automerge.yml; then
+                      echo "required=false" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "required=true" >> "$GITHUB_OUTPUT"
+                  fi
+
     ci-gated-automerge-tests:
         name: Test CI-gated auto-merge
-        if: github.event_name == 'pull_request'
+        needs: ci-gated-automerge-tests-filter
+        if: github.event_name == 'pull_request' && needs.ci-gated-automerge-tests-filter.outputs.required == 'true'
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v6

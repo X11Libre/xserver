@@ -151,19 +151,39 @@ class AutoMergeGateTests(unittest.TestCase):
         }
         self.assertTrue(MODULE.legacy_statuses_are_green(combined)[0])
 
-    def test_external_check_run_resolves_associated_pr(self):
+    def test_external_check_suite_resolves_associated_pr(self):
         previous = MODULE.EVENT_NAME
-        MODULE.EVENT_NAME = "check_run"
+        MODULE.EVENT_NAME = "check_suite"
         event = {
-            "check_run": {
+            "check_suite": {
                 "app": {"slug": "external-ci"},
                 "pull_requests": [{"number": 4524}],
             }
         }
         try:
             self.assertEqual(MODULE.get_event_pr_numbers(event), [4524])
-            event["check_run"]["app"]["slug"] = "github-actions"
+            event["check_suite"]["app"]["slug"] = "github-actions"
             self.assertEqual(MODULE.get_event_pr_numbers(event), [])
+        finally:
+            MODULE.EVENT_NAME = previous
+
+    def test_external_check_suite_falls_back_to_head_sha_lookup(self):
+        previous = MODULE.EVENT_NAME
+        MODULE.EVENT_NAME = "check_suite"
+        try:
+            with patch.object(
+                MODULE, "api_request", return_value=[{"number": 4524}]
+            ) as request:
+                self.assertEqual(
+                    MODULE.get_event_pr_numbers({
+                        "check_suite": {
+                            "app": {"slug": "external-ci"},
+                            "head_sha": "abc",
+                        }
+                    }),
+                    [4524],
+                )
+                request.assert_called_once_with("GET", "/commits/abc/pulls")
         finally:
             MODULE.EVENT_NAME = previous
 
@@ -319,10 +339,61 @@ class AutoMergeGateTests(unittest.TestCase):
                 return []
             self.fail(f"Unexpected paginated API request: {path}")
 
+        def fake_api_request(method, path, body=None):
+            if path == "/pulls/4561/files?per_page=100&page=1":
+                return []
+            if path == f"/commits/{head_sha}/status":
+                return {"state": "pending", "statuses": []}
+            self.fail(f"Unexpected API request: {method} {path}")
+
         with patch.object(MODULE, "api_get_pages", side_effect=fake_get_pages), patch.object(
-            MODULE, "api_request", return_value={"state": "pending", "statuses": []}
+            MODULE, "api_request", side_effect=fake_api_request
         ):
             self.assertTrue(MODULE.check_ci(pr)[0])
+
+    def test_pr_changes_automerge_logic_only_for_relevant_paths(self):
+        with patch.object(
+            MODULE,
+            "api_request",
+            return_value=[{"filename": ".github/scripts/ci_gated_automerge.py"}],
+        ):
+            self.assertTrue(MODULE.pr_changes_automerge_logic(4723))
+
+        with patch.object(
+            MODULE,
+            "api_request",
+            return_value=[{"filename": ".github/CI_AUTOMERGE.md"}],
+        ):
+            self.assertFalse(MODULE.pr_changes_automerge_logic(4723))
+
+    def test_pr_changes_automerge_logic_checks_renamed_paths_and_all_pages(self):
+        first_page = [
+            {"filename": f"src/file-{index}.c"}
+            for index in range(MODULE.PAGE_SIZE)
+        ]
+        with patch.object(
+            MODULE,
+            "api_request",
+            side_effect=[
+                first_page,
+                [{"filename": "new/path", "previous_filename": ".github/workflows/build-xserver.yml"}],
+            ],
+        ) as request:
+            self.assertTrue(MODULE.pr_changes_automerge_logic(4723))
+        self.assertEqual(request.call_count, 2)
+
+    def test_logic_changes_require_the_automerge_unit_test_job(self):
+        jobs = [
+            {"name": "xserver-build-ubuntu", "status": "completed", "conclusion": "success"},
+            {"name": "Test CI-gated auto-merge", "status": "completed", "conclusion": "skipped"},
+        ]
+        self.assertFalse(
+            MODULE.jobs_are_green(jobs, ("Test CI-gated auto-merge",))[0]
+        )
+        jobs[-1]["conclusion"] = "success"
+        self.assertTrue(
+            MODULE.jobs_are_green(jobs, ("Test CI-gated auto-merge",))[0]
+        )
 
     def test_only_protected_branches_require_a_push_build(self):
         self.assertEqual(MODULE.ci_events_for_branch("feature/topic"), ("pull_request",))
