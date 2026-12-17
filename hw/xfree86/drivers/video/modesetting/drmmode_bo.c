@@ -256,14 +256,8 @@ gbm_create_cursor_bo(drmmode_ptr drmmode, Bool do_map,
                                                  GBM_BO_USE_CURSOR | GBM_BO_USE_WRITE,
                                                };
 
-    /* Assume whatever bpp we have for the primary plane, we also have for the cursor plane */
-    int bpp = drmmode->kbpp;
-
-    /**
-     * Assume the depth for the cursor is the same as the bpp,
-     * even if this is not true for the primary plane (e.g., even if bpp is 32, but drmmode->scrn->depth is 24).
-     */
-    uint32_t format = drmmode_gbm_format_for_depth(bpp);
+    /* Cursor images are always ARGB8888, whatever the primary plane uses */
+    uint32_t format = drmmode_gbm_format_for_depth(32);
 
     return gbm_bo_create_and_map_with_flag_list(drmmode->gbm,
                                                 data,
