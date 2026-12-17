@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+name: Publish QEMU build images
+
+on:
+    push:
+        branches:
+            - master
+        paths:
+            - '.github/scripts/qemu/run-qemu-build.sh'
+            - '.github/scripts/conf.sh'
+            - '.github/containers/qemu-rootfs.Dockerfile'
+            - '.github/workflows/publish-qemu-images.yml'
+    schedule:
+        - cron: '17 3 * * 1'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+    packages: write
+
+jobs:
+    publish-armhf:
+        runs-on: ubuntu-latest
+        timeout-minutes: 180
+        steps:
+            - uses: actions/checkout@v6
+
+            - name: Calculate image fingerprint
+              id: image
+              run: |
+                fingerprint=$(sha256sum .github/scripts/qemu/run-qemu-build.sh .github/scripts/conf.sh .github/containers/qemu-rootfs.Dockerfile | sha256sum | cut -c1-16)
+                week=$(date -u +%G-%V)
+                echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+                echo "tag=armhf-bookworm-$fingerprint-$week" >> "$GITHUB_OUTPUT"
+
+            - name: Prepare Debian armhf rootfs
+              env:
+                  ROOTFS_FINGERPRINT: ${{ steps.image.outputs.fingerprint }}
+                  ROOTFS_PREPARE_ONLY: 'true'
+              run: |
+                  sudo --preserve-env=ROOTFS_FINGERPRINT,ROOTFS_PREPARE_ONLY .github/scripts/qemu/run-qemu-build.sh \
+                      armhf qemu-arm-static bookworm http://deb.debian.org/debian
+                  sudo tar -cf /tmp/rootfs.tar -C /tmp qemu-rootfs-armhf
+                  sudo chmod 644 /tmp/rootfs.tar
+
+            - name: Log in to GitHub Container Registry
+              uses: docker/login-action@v3
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Build and publish armhf rootfs image
+              env:
+                  IMAGE: ghcr.io/x11libre/xserver-qemu-rootfs:${{ steps.image.outputs.tag }}
+              run: |
+                  mkdir -p /tmp/qemu-image-context
+                  cp /tmp/rootfs.tar /tmp/qemu-image-context/rootfs.tar
+                  cp .github/containers/qemu-rootfs.Dockerfile /tmp/qemu-image-context/Dockerfile
+                  docker build --pull -t "$IMAGE" /tmp/qemu-image-context
+                  docker push "$IMAGE"
+                  docker image inspect "$IMAGE" --format='Published image {{index .RepoDigests 0}}'
