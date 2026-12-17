@@ -1700,7 +1700,7 @@ drmmode_cursor_get_pitch_slow(drmmode_crtc_private_ptr drmmode_crtc, int idx, in
         return FALSE;
     }
 
-    *pitch = gbm_bo_get_stride(bo) / drmmode->cpp;
+    *pitch = gbm_bo_get_stride(bo) / sizeof(CARD32);
 
     gbm_bo_destroy(bo);
     return TRUE;
