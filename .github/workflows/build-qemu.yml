@@ -77,25 +77,72 @@ jobs:
             - name: QEMU cache key
               id: cache-key
               run: |
-                echo "key=qemu-rootfs-${{ matrix.name }}-${{ matrix.suite }}-${{ hashFiles('.github/scripts/qemu/run-qemu-build.sh') }}" >> $GITHUB_OUTPUT
+                fingerprint=$(sha256sum .github/scripts/qemu/run-qemu-build.sh .github/scripts/conf.sh | sha256sum | cut -c1-16)
+                base="qemu-rootfs-${{ matrix.name }}-${{ matrix.suite }}-$fingerprint-$(date -u +%G-%V)"
+                echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+                echo "key=$base-$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+                echo "restore_prefix=$base-" >> "$GITHUB_OUTPUT"
 
             - name: Restore QEMU rootfs cache
               id: restore-cache
+              if: inputs.refresh_cache != true
               uses: actions/cache/restore@v4
               with:
-                path: /tmp/qemu-rootfs-${{ matrix.name }}
+                path: /tmp/qemu-rootfs-cache-${{ matrix.name }}.tar
                 key: ${{ steps.cache-key.outputs.key }}
+                restore-keys: ${{ steps.cache-key.outputs.restore_prefix }}
 
             - name: QEMU user-mode native build for ${{ matrix.name }}
-              run: sudo --preserve-env=MESON_ARGS,FDO_CI_CONCURRENT .github/scripts/qemu/run-qemu-build.sh ${{ matrix.name }} ${{ matrix.qemu }} ${{ matrix.suite }} ${{ matrix.mirror }}
+              id: qemu-build
+              run: sudo --preserve-env=MESON_ARGS,FDO_CI_CONCURRENT,ROOTFS_FINGERPRINT,ROOTFS_FORCE_REBUILD,ROOTFS_CACHE_ARCHIVE .github/scripts/qemu/run-qemu-build.sh ${{ matrix.name }} ${{ matrix.qemu }} ${{ matrix.suite }} ${{ matrix.mirror }}
               env:
+                  ROOTFS_FINGERPRINT: ${{ steps.cache-key.outputs.fingerprint }}
+                  ROOTFS_FORCE_REBUILD: ${{ github.event_name == 'workflow_dispatch' && inputs.refresh_cache }}
+                  ROOTFS_CACHE_ARCHIVE: /tmp/qemu-rootfs-cache-${{ matrix.name }}.tar
                   MESON_ARGS: -Dprefix=/usr -Dwerror=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxephyr=true -Dxfbdev=false -Dglx=true -Dxcsecurity=true
 
-            - name: Save QEMU rootfs cache
+            - name: Check QEMU rootfs cache readiness
+              id: cache-ready
               if: always()
+              env:
+                  ROOTFS_FINGERPRINT: ${{ steps.cache-key.outputs.fingerprint }}
+              run: |
+                archive="/tmp/qemu-rootfs-cache-${{ matrix.name }}.tar"
+                rootfs="/tmp/qemu-rootfs-${{ matrix.name }}"
+                hit_file="/tmp/qemu-rootfs-cache-hit-${{ matrix.name }}"
+                if [ -d "$rootfs" ]; then
+                    for mountpoint in proc sys dev; do
+                        target="$rootfs/$mountpoint"
+                        if mountpoint -q "$target"; then
+                            if ! sudo umount "$target"; then
+                                echo "::error::could not unmount $target; refusing to cache rootfs"
+                                exit 1
+                            fi
+                        fi
+                        if mountpoint -q "$target"; then
+                            echo "::error::mount remains active at $target; refusing to cache rootfs"
+                            exit 1
+                        fi
+                    done
+                fi
+                if [ -f "$rootfs/.xserver-qemu-rootfs-ready" ] &&
+                   [ "$(cat "$rootfs/.xserver-qemu-rootfs-ready")" = "$ROOTFS_FINGERPRINT" ] &&
+                   [ "$(cat "$hit_file" 2>/dev/null)" != "true" ]; then
+                    sudo rm -rf "$rootfs/src" "$rootfs/sun-drivers" \
+                        "$rootfs/install-prereq.sh" "$rootfs/run-build.sh" "$rootfs/run-sun-drivers.sh"
+                    sudo rm -rf "$rootfs/var/lib/apt/lists/"* "$rootfs/var/cache/apt/archives/"*.deb
+                    sudo tar -cf "$archive" -C /tmp "qemu-rootfs-${{ matrix.name }}"
+                    sudo chmod 644 "$archive"
+                    echo "ready=true" >> "$GITHUB_OUTPUT"
+                else
+                    echo "ready=false" >> "$GITHUB_OUTPUT"
+                fi
+
+            - name: Save QEMU rootfs cache
+              if: always() && steps.cache-ready.outputs.ready == 'true'
               uses: actions/cache/save@v4
               with:
-                path: /tmp/qemu-rootfs-${{ matrix.name }}
+                path: /tmp/qemu-rootfs-cache-${{ matrix.name }}.tar
                 key: ${{ steps.cache-key.outputs.key }}
 
     # GNU/Hurd uses a hand-rolled QEMU system-emulation VM rather than
