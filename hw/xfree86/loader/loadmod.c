@@ -781,6 +781,7 @@ extern XF86ModuleData vgahwModuleData;
 extern XF86ModuleData shadowfbModuleData;
 extern XF86ModuleData fbdevhwModuleData;
 extern XF86ModuleData wfbModuleData;
+extern XF86ModuleData shadowModuleData;
 
 /* Modules linked into the server register their module data here. */
 static const BuiltinModule builtin_modules[] = {
@@ -790,6 +791,7 @@ static const BuiltinModule builtin_modules[] = {
     { "shadowfb", &shadowfbModuleData },
     { "fbdevhw", &fbdevhwModuleData },
     { "wfb", &wfbModuleData },
+    { "shadow", &shadowModuleData },
     { NULL, NULL }
 };
 
