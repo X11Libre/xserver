@@ -11,6 +11,7 @@ on:
         types: [completed]
     status:
     workflow_run:
+        branches-ignore: [master]
         workflows:
             - Build X servers
             - Build foreign architectures
