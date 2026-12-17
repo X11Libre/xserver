@@ -4,6 +4,7 @@ name: Build foreign architectures
 
 permissions:
     contents: write
+    packages: read
 
 env:
     MESON_BUILDDIR:  "__BUILD"
@@ -77,15 +78,41 @@ jobs:
             - name: QEMU cache key
               id: cache-key
               run: |
-                fingerprint=$(sha256sum .github/scripts/qemu/run-qemu-build.sh .github/scripts/conf.sh | sha256sum | cut -c1-16)
+                fingerprint=$(sha256sum .github/scripts/qemu/run-qemu-build.sh .github/scripts/conf.sh .github/containers/qemu-rootfs.Dockerfile | sha256sum | cut -c1-16)
                 base="qemu-rootfs-${{ matrix.name }}-${{ matrix.suite }}-$fingerprint-$(date -u +%G-%V)"
                 echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+                echo "image_tag=armhf-bookworm-$fingerprint-$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
                 echo "key=$base-$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
                 echo "restore_prefix=$base-" >> "$GITHUB_OUTPUT"
 
+            - name: Log in to GitHub Container Registry
+              if: matrix.name == 'armhf' && inputs.refresh_cache != true
+              uses: docker/login-action@v3
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Restore armhf rootfs from GHCR
+              id: restore-image
+              if: matrix.name == 'armhf' && inputs.refresh_cache != true
+              env:
+                  IMAGE: ghcr.io/x11libre/xserver-qemu-rootfs:${{ steps.cache-key.outputs.image_tag }}
+              run: |
+                  if docker pull "$IMAGE"; then
+                      container=$(docker create "$IMAGE")
+                      docker cp "$container:/rootfs.tar" /tmp/qemu-rootfs-cache-armhf.tar
+                      docker rm "$container"
+                      echo "available=true" >> "$GITHUB_OUTPUT"
+                      echo "Restored armhf rootfs from $IMAGE"
+                  else
+                      echo "available=false" >> "$GITHUB_OUTPUT"
+                      echo "::warning::GHCR image unavailable; falling back to Actions cache or debootstrap"
+                  fi
+
             - name: Restore QEMU rootfs cache
               id: restore-cache
-              if: inputs.refresh_cache != true
+              if: (matrix.name != 'armhf' || steps.restore-image.outputs.available != 'true') && inputs.refresh_cache != true
               uses: actions/cache/restore@v4
               with:
                 path: /tmp/qemu-rootfs-cache-${{ matrix.name }}.tar
@@ -139,7 +166,7 @@ jobs:
                 fi
 
             - name: Save QEMU rootfs cache
-              if: always() && steps.cache-ready.outputs.ready == 'true'
+              if: always() && (matrix.name != 'armhf' || steps.restore-image.outputs.available != 'true') && steps.cache-ready.outputs.ready == 'true'
               uses: actions/cache/save@v4
               with:
                 path: /tmp/qemu-rootfs-cache-${{ matrix.name }}.tar

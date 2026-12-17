@@ -407,6 +407,15 @@ if [ "$ROOTFS_READY" != true ]; then
     ARCH="$ARCH" chroot "$ROOTFS" /install-prereq.sh
     echo "$ROOTFS_FINGERPRINT" > "$ROOTFS/.xserver-qemu-rootfs-ready"
 fi
+if [ "${ROOTFS_PREPARE_ONLY:-false}" = "true" ]; then
+    echo "=== [$(date)] Rootfs preparation complete; removing transient files ==="
+    rm -rf "$ROOTFS/src" "$ROOTFS/sun-drivers" \
+        "$ROOTFS/install-prereq.sh" "$ROOTFS/run-build.sh" "$ROOTFS/run-sun-drivers.sh"
+    for m in /proc /sys /dev; do
+        umount "$ROOTFS$m"
+    done
+    exit 0
+fi
 echo "=== [$(date)] Running run-build.sh in chroot ==="
 chroot "$ROOTFS" /run-build.sh
 if [ "$ARCH" = sparc64 ]; then
