@@ -18,16 +18,23 @@ on:
             - 'release/**'
             - 'qemu/**'
     pull_request:
+    workflow_dispatch:
+        inputs:
+            refresh_cache:
+                description: Rebuild cached GNU/Hurd and QEMU base images
+                type: boolean
+                default: false
 
 jobs:
     xserver-build-qemu-user:
         # Keep the foreign-architecture matrix on its original push branches;
         # pull_request events are enabled here for the GNU/Hurd VM job below.
         if: >-
-            github.event_name == 'push' &&
+            (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
             (github.ref == 'refs/heads/master' ||
              startsWith(github.ref, 'refs/heads/release/') ||
-             startsWith(github.ref, 'refs/heads/qemu/'))
+             startsWith(github.ref, 'refs/heads/qemu/') ||
+             github.event_name == 'workflow_dispatch')
         # Native (non-cross) build of the foreign CPU architectures referenced
         # in include/compiler.h (__alpha__, __sparc__, __arm32__, __mips__,
         # __powerpc__). Runs the real target-arch gcc under QEMU user-mode
@@ -95,10 +102,11 @@ jobs:
     # vmactions. Keep it alongside the other QEMU jobs.
     xserver-build-hurd:
         if: >-
-            github.event_name == 'push' &&
+            (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
             (github.ref == 'refs/heads/master' ||
              startsWith(github.ref, 'refs/heads/release/') ||
-             startsWith(github.ref, 'refs/heads/qemu/'))
+             startsWith(github.ref, 'refs/heads/qemu/') ||
+             github.event_name == 'workflow_dispatch')
         runs-on: ubuntu-latest
         timeout-minutes: 120
         env:
@@ -106,9 +114,52 @@ jobs:
             SHA: ${{ github.sha }}
         steps:
             - uses: actions/checkout@v6
+            - name: Hurd image cache key
+              id: hurd-cache-key
+              run: |
+                fingerprint=$(sha256sum .github/scripts/hurd/run-vm-build.sh | cut -c1-16)
+                base="hurd-vm-image-$fingerprint-$(date -u +%G-%V)"
+                key="$base-$GITHUB_RUN_ID"
+                echo "key=$key" >> "$GITHUB_OUTPUT"
+                echo "restore_prefix=$base-" >> "$GITHUB_OUTPUT"
+            - name: Restore GNU/Hurd base image
+              id: restore-hurd-cache
+              if: inputs.refresh_cache != true
+              uses: actions/cache/restore@v4
+              with:
+                path: hurd.img.tar.gz
+                key: ${{ steps.hurd-cache-key.outputs.key }}
+                restore-keys: ${{ steps.hurd-cache-key.outputs.restore_prefix }}
+            - name: Validate cached GNU/Hurd image
+              id: hurd-cache-check
+              if: steps.restore-hurd-cache.outputs.cache-matched-key != ''
+              run: |
+                if [ -s hurd.img.tar.gz ] && tar -tzf hurd.img.tar.gz >/dev/null 2>&1; then
+                    echo "valid=true" >> "$GITHUB_OUTPUT"
+                else
+                    echo "valid=false" >> "$GITHUB_OUTPUT"
+                fi
             - name: Install QEMU
               run: |
                   sudo apt-get update
                   sudo apt-get install -y qemu-system-x86 qemu-utils openssh-client
             - name: Boot GNU/Hurd VM and build (Xvfb + Xnest)
+              id: hurd-build
               run: ./.github/scripts/hurd/run-vm-build.sh
+              env:
+                  HURD_FORCE_IMAGE_REFRESH: ${{ (github.event_name == 'workflow_dispatch' && inputs.refresh_cache) || steps.hurd-cache-check.outputs.valid == 'false' }}
+            - name: Check GNU/Hurd image cache readiness
+              id: hurd-cache-ready
+              if: always()
+              run: |
+                if [ -s hurd.img.tar.gz ] && tar -tzf hurd.img.tar.gz >/dev/null 2>&1; then
+                    echo "ready=true" >> "$GITHUB_OUTPUT"
+                else
+                    echo "ready=false" >> "$GITHUB_OUTPUT"
+                fi
+            - name: Save GNU/Hurd base image
+              if: always() && steps.hurd-cache-ready.outputs.ready == 'true' && (steps.restore-hurd-cache.outputs.cache-matched-key == '' || steps.hurd-cache-check.outputs.valid == 'false')
+              uses: actions/cache/save@v4
+              with:
+                  path: hurd.img.tar.gz
+                  key: ${{ steps.hurd-cache-key.outputs.key }}

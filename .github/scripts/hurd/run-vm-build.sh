@@ -14,7 +14,15 @@ IMG_URL="${IMG_URL:-https://cdimage.debian.org/cdimage/ports/latest/hurd-amd64/d
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 echo "==> fetch + extract image"
-wget -q -O hurd.img.tar.gz "$IMG_URL"
+if [ "${HURD_FORCE_IMAGE_REFRESH:-false}" = "true" ] ||
+   [ ! -s hurd.img.tar.gz ] ||
+   ! tar -tzf hurd.img.tar.gz >/dev/null 2>&1; then
+    rm -f hurd.img.tar.gz
+    wget -q -O hurd.img.tar.gz "$IMG_URL"
+    tar -tzf hurd.img.tar.gz >/dev/null
+else
+    echo "==> reusing cached Debian/Hurd base image"
+fi
 tar -xzf hurd.img.tar.gz
 img=$(echo debian-hurd-*.img)
 ls -la "$img"
