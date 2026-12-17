@@ -112,16 +112,6 @@ SProcUngrabKey(ClientPtr client)
     return ((*ProcVector[X_UngrabKey]) (client));
 }
 
-int _X_COLD
-SProcSetInputFocus(ClientPtr client)
-{
-    REQUEST(xSetInputFocusReq);
-    REQUEST_SIZE_MATCH(xSetInputFocusReq);
-    swapl(&stuff->focus);
-    swapl(&stuff->time);
-    return ((*ProcVector[X_SetInputFocus]) (client));
-}
-
 void _X_COLD
 SwapColorItem(xColorItem * pItem)
 {
