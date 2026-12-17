@@ -29,8 +29,8 @@ jobs:
                 keep_minimum_runs: 2
 
             # These workflows are housekeeping/automation noise. Delete every
-            # completed successful, skipped, or cancelled run. Failed runs
-            # remain available for diagnosis; queued/in-progress runs are
+            # completed automation run except failures. Failed and startup-
+            # failed runs remain available for diagnosis; queued/in-progress runs are
             # never eligible for deletion by the action.
             - name: prune completed automation workflow runs
               uses: Mattraks/delete-workflow-runs@v2
@@ -40,7 +40,7 @@ jobs:
                 retain_days: 0
                 keep_minimum_runs: 0
                 delete_workflow_pattern: delete old workflow runs|CI-gated auto-merge|Test CI-gated auto-merge|retry transient CI failures
-                delete_run_by_conclusion_pattern: success,skipped,cancelled
+                delete_run_by_conclusion_pattern: success,skipped,cancelled,neutral,stale,timed_out,action_required
 
     purge_deleted_branch_workflows:
         runs-on: ubuntu-latest

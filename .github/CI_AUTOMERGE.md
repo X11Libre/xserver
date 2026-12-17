@@ -66,8 +66,11 @@ failed/cancelled/incomplete jobs, and PRs that GitHub does not currently
 report as mergeable. It uses the REST merge API with the exact
 head SHA and `merge_method: rebase`.
 
-The workflow is triggered by CI completion, external check/status updates,
-PR lifecycle events, and PR comments. Opting in after CI has finished is
+The workflow is triggered by CI completion, external check-suite/status updates,
+PR lifecycle events, and PR comments. External providers are observed through
+`check_suite.completed` rather than every individual `check_run.completed`;
+GitHub Actions check suites are ignored because the required internal CI is
+handled through `workflow_run`. Opting in after CI has finished is
 supported, and a previously opted-in PR is reevaluated after synchronization
 or when it is marked ready for review. The lifecycle hook uses
 `pull_request_target`, checks out only the default branch, and never executes
@@ -77,9 +80,16 @@ update the PR branch and let CI run again.
 ## Maintenance
 
 The unit tests for the auto-merge implementation are available through the
-manual **Test CI-gated auto-merge** workflow (`workflow_dispatch`). They are
-not part of routine PR CI and are deliberately not a prerequisite for the
-auto-merge gate. Run them manually when changing the gate implementation.
+manual **Test CI-gated auto-merge** workflow (`workflow_dispatch`). PR builds
+also run the **Test CI-gated auto-merge** job when the implementation, its
+tests, or the workflow definitions that own the test jobs change. A lightweight
+scope-check job runs on each PR; the test job is skipped for unrelated changes.
+The evaluator requires the test job to succeed only when one of those paths
+changed, so a skipped test does not block unrelated PRs.
+The cleanup workflow retains failed and startup-failed automation runs for
+diagnosis, while deleting successful, skipped, cancelled, neutral, stale,
+timed-out, and action-required runs during its nightly pass.
+
 When adding another workflow that is part of PR CI, add its exact name both
 to the `workflow_run.workflows` list in
 `.github/workflows/ci-gated-automerge.yml` and to `CI_WORKFLOWS` in
