@@ -2599,13 +2599,10 @@ ProcAllocNamedColor(ClientPtr client)
     X_REPLY_FIELD_CARD16(screenBlue);
 
     /* if PanoramiX is active, and this isn't the master screen, keep radio silence */
-#ifdef XINERAMA
-    if (PanoramiXIsDisabled() || !pcmp->pScreen->myNum)
-        return X_SEND_REPLY_SIMPLE(client, reply);
-    return Success;
-#else
+    if (PanoramiXIsSlaveScreen(pcmp->pScreen)) {
+        return Success;
+    }
     return X_SEND_REPLY_SIMPLE(client, reply);
-#endif /* XINERAMA */
 }
 
 int
@@ -2647,10 +2644,7 @@ ProcAllocColorCells(ClientPtr client)
             x_rpcbuf_clear(&rpcbuf);
             return rc;
         }
-#ifdef XINERAMA
-        if (PanoramiXIsDisabled() || !pcmp->pScreen->myNum)
-#endif /* XINERAMA */
-        {
+        if (PanoramiXIsMasterScreen(pcmp->pScreen)) {
             xAllocColorCellsReply reply = {
                 .nPixels = npixels,
                 .nMasks = nmasks
@@ -2713,10 +2707,7 @@ ProcAllocColorPlanes(ClientPtr client)
             return rc;
         }
 
-#ifdef XINERAMA
-        if (PanoramiXIsDisabled() || !pcmp->pScreen->myNum)
-#endif /* XINERAMA */
-        {
+        if (PanoramiXIsMasterScreen(pcmp->pScreen)) {
             X_REPLY_FIELD_CARD16(nPixels);
             X_REPLY_FIELD_CARD32(redMask);
             X_REPLY_FIELD_CARD32(greenMask);
