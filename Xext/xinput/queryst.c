@@ -58,17 +58,12 @@ from The Open Group.
 int
 ProcXQueryDeviceState(ClientPtr client)
 {
-    int rc, i;
+    int rc;
     int num_classes = 0;
-    int total_length = 0;
     KeyClassPtr k;
-    xKeyState *tk;
     ButtonClassPtr b;
-    xButtonState *tb;
     ValuatorClassPtr v;
-    xValuatorState *tv;
     DeviceIntPtr dev;
-    double *values;
 
     X_REQUEST_HEAD_STRUCT(xQueryDeviceStateReq);
 
@@ -88,67 +83,57 @@ ProcXQueryDeviceState(ClientPtr client)
         MaybeStopDeviceHint(dev, client);
 
     k = dev->key;
-    if (k != NULL) {
-        total_length += sizeof(xKeyState);
-        num_classes++;
-    }
-
     b = dev->button;
-    if (b != NULL) {
-        total_length += sizeof(xButtonState);
-        num_classes++;
-    }
-
-    if (v != NULL) {
-        total_length += (sizeof(xValuatorState) + (v->numAxes * sizeof(int)));
-        num_classes++;
-    }
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
-    char *buf = x_rpcbuf_reserve0(&rpcbuf, total_length);
-    if (!buf)
-        return BadAlloc;
 
     if (k != NULL) {
-        tk = (xKeyState *) buf;
-        tk->class = KeyClass;
-        tk->length = sizeof(xKeyState);
-        tk->num_keys = k->xkbInfo->desc->max_key_code -
-            k->xkbInfo->desc->min_key_code + 1;
+        CARD8 keys[32] = { 0 };
         if (rc != BadAccess)
-            for (i = 0; i < 32; i++)
-                tk->keys[i] = k->down[i];
-        buf += sizeof(xKeyState);
+            memcpy(keys, k->down, sizeof(keys));
+
+        x_rpcbuf_write_CARD8(&rpcbuf, KeyClass);
+        x_rpcbuf_write_CARD8(&rpcbuf, sizeof(xKeyState));
+        x_rpcbuf_write_CARD8(&rpcbuf,
+                             k->xkbInfo->desc->max_key_code -
+                             k->xkbInfo->desc->min_key_code + 1);
+        x_rpcbuf_write_CARD8(&rpcbuf, 0);
+        x_rpcbuf_write_CARD8s(&rpcbuf, keys, sizeof(keys));
+        num_classes++;
     }
 
     if (b != NULL) {
-        tb = (xButtonState *) buf;
-        tb->class = ButtonClass;
-        tb->length = sizeof(xButtonState);
-        tb->num_buttons = b->numButtons;
+        CARD8 buttons[32] = { 0 };
         if (rc != BadAccess)
-            memcpy(tb->buttons, b->down, sizeof(b->down));
-        buf += sizeof(xButtonState);
+            memcpy(buttons, b->down, sizeof(buttons));
+
+        x_rpcbuf_write_CARD8(&rpcbuf, ButtonClass);
+        x_rpcbuf_write_CARD8(&rpcbuf, sizeof(xButtonState));
+        x_rpcbuf_write_CARD8(&rpcbuf, b->numButtons);
+        x_rpcbuf_write_CARD8(&rpcbuf, 0);
+        x_rpcbuf_write_CARD8s(&rpcbuf, buttons, sizeof(buttons));
+        num_classes++;
     }
 
     if (v != NULL) {
-        tv = (xValuatorState *) buf;
-        tv->class = ValuatorClass;
-        tv->length = sizeof(xValuatorState) + v->numAxes * 4;
-        tv->num_valuators = v->numAxes;
-        tv->mode = valuator_get_mode(dev, 0);
-        tv->mode |= (dev->proximity &&
-                     !dev->proximity->in_proximity) ? OutOfProximity : 0;
-        buf += sizeof(xValuatorState);
-        for (i = 0, values = v->axisVal; i < v->numAxes; i++) {
-            if (rc != BadAccess)
-                *((int *) buf) = *values;
-            values++;
-            if (client->swapped) {
-                swapl((int *) buf);
-            }
-            buf += sizeof(int);
+        CARD8 mode = valuator_get_mode(dev, 0);
+        mode |= (dev->proximity && !dev->proximity->in_proximity) ?
+            OutOfProximity : 0;
+
+        x_rpcbuf_write_CARD8(&rpcbuf, ValuatorClass);
+        x_rpcbuf_write_CARD8(&rpcbuf, sizeof(xValuatorState) +
+                             v->numAxes * sizeof(INT32));
+        x_rpcbuf_write_CARD8(&rpcbuf, v->numAxes);
+        x_rpcbuf_write_CARD8(&rpcbuf, mode);
+        for (int i = 0; i < v->numAxes; i++) {
+            INT32 value = rc != BadAccess ? (INT32) v->axisVal[i] : 0;
+            x_rpcbuf_write_INT32(&rpcbuf, value);
         }
+        num_classes++;
+    }
+
+    if (rpcbuf.error) {
+        return BadAlloc;
     }
 
     xQueryDeviceStateReply reply = {
