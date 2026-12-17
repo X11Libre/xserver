@@ -52,8 +52,27 @@ if [ -z "$ARCH" ] || [ -z "$QEMU" ] || [ -z "$SUITE" ] || [ -z "$MIRROR" ]; then
 fi
 
 ROOTFS=/tmp/qemu-rootfs-$ARCH
+if [ -n "${ROOTFS_CACHE_ARCHIVE:-}" ] && [ -s "$ROOTFS_CACHE_ARCHIVE" ] &&
+   [ "${ROOTFS_FORCE_REBUILD:-false}" != "true" ]; then
+    echo "=== [$(date)] Restoring cached rootfs archive ==="
+    if ! tar -tf "$ROOTFS_CACHE_ARCHIVE" >/dev/null 2>&1 ||
+       ! tar -xf "$ROOTFS_CACHE_ARCHIVE" -C /tmp; then
+        echo "WARNING: cached rootfs archive is invalid; rebuilding"
+        rm -rf "$ROOTFS"
+    fi
+fi
+ROOTFS_READY=false
+if [ "${ROOTFS_FORCE_REBUILD:-false}" != "true" ] &&
+   [ -f "$ROOTFS/.xserver-qemu-rootfs-ready" ] &&
+   [ "$(cat "$ROOTFS/.xserver-qemu-rootfs-ready")" = "$ROOTFS_FINGERPRINT" ]; then
+    ROOTFS_READY=true
+fi
+ROOTFS_CACHE_HIT_FILE="/tmp/qemu-rootfs-cache-hit-$ARCH"
+rm -f "$ROOTFS_CACHE_HIT_FILE"
+printf '%s\n' "$ROOTFS_READY" > "$ROOTFS_CACHE_HIT_FILE"
 
 echo "=== [$(date)] Starting QEMU build for $ARCH ($QEMU, $SUITE, $MIRROR) ==="
+echo "=== [$(date)] rootfs cache: $ROOTFS_READY (force=${ROOTFS_FORCE_REBUILD:-false}) ==="
 
 # --- host side: prepare the emulator + debootstrap -------------------------
 echo "=== [$(date)] Installing host packages ==="
@@ -100,6 +119,7 @@ case "$MIRROR" in
 esac
 
 # --- create the foreign-arch rootfs (--foreign: can't run target tools yet) --
+if [ "$ROOTFS_READY" != true ]; then
 echo "=== [$(date)] Creating rootfs for $ARCH ==="
 rm -rf "$ROOTFS"
 mkdir -p "$ROOTFS"
@@ -115,9 +135,7 @@ debootstrap \
     "$MIRROR"
 
 # --- register the emulator inside the rootfs and finish the bootstrap -------
-echo "=== [$(date)] Copying qemu binary and running --second-stage ==="
-mkdir -p "$ROOTFS$(dirname "${QEMU_INTERP:-$QEMU_BIN}")"
-cp "$QEMU_BIN" "$ROOTFS${QEMU_INTERP:-$QEMU_BIN}"
+echo "=== [$(date)] Running --second-stage ==="
 chroot "$ROOTFS" /debootstrap/debootstrap --second-stage
 
 # Copy debian-ports keyring into chroot for apt verification. apt only trusts
@@ -134,9 +152,16 @@ case "$MIRROR" in
 esac
 
 echo "=== [$(date)] Bootstrap complete ==="
+fi
+
+# Always refresh the emulator binary from the host runner: its package version
+# can change independently of the cached target rootfs.
+mkdir -p "$ROOTFS$(dirname "${QEMU_INTERP:-$QEMU_BIN}")"
+cp "$QEMU_BIN" "$ROOTFS${QEMU_INTERP:-$QEMU_BIN}"
 
 # --- copy the source tree into the rootfs -----------------------------------
 echo "=== [$(date)] Copying source tree ==="
+rm -rf "$ROOTFS/src"
 mkdir -p "$ROOTFS/src"
 cp -a . "$ROOTFS/src/"
 
@@ -377,8 +402,11 @@ for m in /proc /sys /dev; do
     mount --bind "$m" "$ROOTFS$m"
 done
 
-echo "=== [$(date)] Running install-prereq.sh in chroot ==="
-ARCH="$ARCH" chroot "$ROOTFS" /install-prereq.sh
+if [ "$ROOTFS_READY" != true ]; then
+    echo "=== [$(date)] Running install-prereq.sh in chroot ==="
+    ARCH="$ARCH" chroot "$ROOTFS" /install-prereq.sh
+    echo "$ROOTFS_FINGERPRINT" > "$ROOTFS/.xserver-qemu-rootfs-ready"
+fi
 echo "=== [$(date)] Running run-build.sh in chroot ==="
 chroot "$ROOTFS" /run-build.sh
 if [ "$ARCH" = sparc64 ]; then
