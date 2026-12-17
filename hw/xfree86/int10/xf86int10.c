@@ -15,8 +15,6 @@
 
 /* EFLAGS register bit masks */
 #define X86_CARRY_MASK          0x00000001
-#define X86_IF_MASK             0x00000200
-#define X86_IOPL_MASK           0x00003000
 
 xf86Int10InfoPtr Int10Current = NULL;
 

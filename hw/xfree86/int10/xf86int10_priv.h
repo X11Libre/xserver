@@ -27,6 +27,10 @@ typedef struct {
 #define SYS_BIOS 0xF0000
 #define V_BIOS 0xC0000
 
+/* EFLAGS register bit masks */
+#define X86_IF_MASK             0x00000200
+#define X86_IOPL_MASK           0x00003000
+
 #define MEM_RB(name, addr)      (*(name)->mem->rb)((name), (addr))
 #define MEM_RW(name, addr)      (*(name)->mem->rw)((name), (addr))
 #define MEM_WB(name, addr, val) (*(name)->mem->wb)((name), (addr), (val))
