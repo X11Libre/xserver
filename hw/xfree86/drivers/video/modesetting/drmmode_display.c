@@ -1912,13 +1912,13 @@ drmmode_cursor_get_pitch(drmmode_crtc_private_ptr drmmode_crtc, int idx)
         if (!drmmode_crtc->cursor_pitches) {
             /* we couldn't allocate memory for the cache, so we don't cache the result */
             int ret;
-            struct dumb_bo *bo = dumb_bo_create(drmmode->fd, width, height, drmmode->kbpp);
+            struct dumb_bo *bo = dumb_bo_create(drmmode->fd, width, height, 32);
             if (!bo) {
                 /* We couldn't allocate a bo, so we try to guess the pitch */
                 return MAX(width, 64);
             }
 
-            ret = bo->pitch / drmmode->cpp;
+            ret = bo->pitch / sizeof(CARD32);
 
             dumb_bo_destroy(drmmode->fd, bo);
             return ret;
@@ -1930,13 +1930,13 @@ drmmode_cursor_get_pitch(drmmode_crtc_private_ptr drmmode_crtc, int idx)
         return drmmode_crtc->cursor_pitches[idx];
     }
 
-    struct dumb_bo *bo = dumb_bo_create(drmmode->fd, width, height, drmmode->kbpp);
+    struct dumb_bo *bo = dumb_bo_create(drmmode->fd, width, height, 32);
     if (!bo) {
         /* We couldn't allocate a bo, so we try to guess the pitch */
         return MAX(width, 64);
     }
 
-    drmmode_crtc->cursor_pitches[idx] = bo->pitch / drmmode->cpp;
+    drmmode_crtc->cursor_pitches[idx] = bo->pitch / sizeof(CARD32);
 
     dumb_bo_destroy(drmmode->fd, bo);
     return drmmode_crtc->cursor_pitches[idx];
@@ -5057,7 +5057,8 @@ drmmode_create_initial_bos(ScrnInfoPtr pScrn, drmmode_ptr drmmode)
         min_width  = MIN(width, min_width);
         min_height = MIN(height, min_height);
 
-        drmmode_crtc->cursor.bo = dumb_bo_create(drmmode->fd, width, height, bpp);
+        /* Cursor images are always ARGB8888, whatever the primary plane uses */
+        drmmode_crtc->cursor.bo = dumb_bo_create(drmmode->fd, width, height, 32);
         if (!drmmode_crtc->cursor.bo) {
             drmmode_bo_destroy(drmmode, &drmmode->front_bo);
             for (int j = 0; j < i; j++) {
