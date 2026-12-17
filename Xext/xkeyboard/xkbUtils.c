@@ -1464,8 +1464,7 @@ _XkbCopyGeom(XkbDescPtr src, XkbDescPtr dst)
             /* Reallocate and clear all new items if the buffer grows. */
             if (!XkbGeomRealloc
                 ((void **) &dst->geom->properties, dst->geom->sz_properties,
-                 src->geom->num_properties, sizeof(XkbPropertyRec),
-                 XKB_GEOM_CLEAR_EXCESS))
+                 src->geom->num_properties, sizeof(XkbPropertyRec)))
                 return FALSE;
             /* We don't set num_properties as we need it to try and avoid
              * too much reallocing. */
@@ -1527,8 +1526,7 @@ _XkbCopyGeom(XkbDescPtr src, XkbDescPtr dst)
             /* Reallocate and clear all new items if the buffer grows. */
             if (!XkbGeomRealloc
                 ((void **) &dst->geom->colors, dst->geom->sz_colors,
-                 src->geom->num_colors, sizeof(XkbColorRec),
-                 XKB_GEOM_CLEAR_EXCESS))
+                 src->geom->num_colors, sizeof(XkbColorRec)))
                 return FALSE;
             dst->geom->sz_colors = src->geom->num_colors;
 
@@ -1592,9 +1590,11 @@ _XkbCopyGeom(XkbDescPtr src, XkbDescPtr dst)
             /* Reallocate and clear all items. */
             if (!XkbGeomRealloc
                 ((void **) &dst->geom->shapes, dst->geom->sz_shapes,
-                 src->geom->num_shapes, sizeof(XkbShapeRec),
-                 XKB_GEOM_CLEAR_ALL))
+                 src->geom->num_shapes, sizeof(XkbShapeRec)))
                 return FALSE;
+
+            memset(dst->geom->shapes, 0,
+                   src->geom->num_shapes * sizeof(XkbShapeRec));
 
             for (i = 0, sshape = src->geom->shapes, dshape = dst->geom->shapes;
                  i < src->geom->num_shapes; i++, sshape++, dshape++) {
@@ -1715,9 +1715,11 @@ _XkbCopyGeom(XkbDescPtr src, XkbDescPtr dst)
             /* Reallocate and clear all items. */
             if (!XkbGeomRealloc
                 ((void **) &dst->geom->sections, dst->geom->sz_sections,
-                 src->geom->num_sections, sizeof(XkbSectionRec),
-                 XKB_GEOM_CLEAR_ALL))
+                 src->geom->num_sections, sizeof(XkbSectionRec)))
                 return FALSE;
+
+            memset(dst->geom->sections, 0,
+                   src->geom->num_sections * sizeof(XkbSectionRec));
             dst->geom->num_sections = src->geom->num_sections;
             dst->geom->sz_sections = src->geom->num_sections;
 
@@ -1820,9 +1822,11 @@ _XkbCopyGeom(XkbDescPtr src, XkbDescPtr dst)
             /* Reallocate and clear all items. */
             if (!XkbGeomRealloc
                 ((void **) &dst->geom->doodads, dst->geom->sz_doodads,
-                 src->geom->num_doodads, sizeof(XkbDoodadRec),
-                 XKB_GEOM_CLEAR_ALL))
+                 src->geom->num_doodads, sizeof(XkbDoodadRec)))
                 return FALSE;
+
+            memset(dst->geom->doodads, 0,
+                   src->geom->num_doodads * sizeof(XkbDoodadRec));
 
             dst->geom->sz_doodads = src->geom->num_doodads;
 
@@ -1858,13 +1862,10 @@ _XkbCopyGeom(XkbDescPtr src, XkbDescPtr dst)
 
         /* key aliases */
         if (src->geom->num_key_aliases) {
-            /* Reallocate but don't clear any items. There is no need
-             * to clear anything because data is immediately copied
-             * over the whole memory area with memcpy. */
+            /* Reallocate; the entire allocation is immediately overwritten. */
             if (!XkbGeomRealloc
                 ((void **) &dst->geom->key_aliases, dst->geom->sz_key_aliases,
-                 src->geom->num_key_aliases, 2 * XkbKeyNameLength,
-                 XKB_GEOM_CLEAR_NONE))
+                 src->geom->num_key_aliases, 2 * XkbKeyNameLength))
                 return FALSE;
 
             dst->geom->sz_key_aliases = src->geom->num_key_aliases;
