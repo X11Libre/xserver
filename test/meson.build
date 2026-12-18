@@ -252,6 +252,7 @@ if build_xorg
     ]
     unit_c_args = ['-DXORG_TESTS']
     unit_includes = [inc, xorg_inc]
+    unit_deps = [x11_dep, pixman_dep, randrproto_dep, inputproto_dep, libxcvt_dep]
 
     if build_res
         unit_sources += ['hashtabletest.c']
@@ -290,6 +291,15 @@ if build_xorg
         '-Wl,-wrap,_XSERVTransSendFd',
         '-Wl,-wrap,GrabKey',
        ]
+       if build_xdmcp
+           unit_sources += ['xdmcp.c']
+           unit_c_args += ['-DXDMCP_TESTS']
+           unit_deps += [xdmcp_dep]
+           ldwraps += [
+            '-Wl,-wrap,XdmcpReallocARRAY16',
+            '-Wl,-wrap,XdmcpReallocARRAYofARRAY8',
+           ]
+       endif
     else
        ldwraps = []
        message('ld -wrap required for xi1 & xi2 unit tests, skipping')
@@ -298,7 +308,7 @@ if build_xorg
     unit = executable('tests',
          unit_sources,
          c_args: unit_c_args,
-         dependencies: [x11_dep, pixman_dep, randrproto_dep, inputproto_dep, libxcvt_dep],
+         dependencies: unit_deps,
          include_directories: unit_includes,
          link_args: ldwraps,
          link_with: xorg_link,
