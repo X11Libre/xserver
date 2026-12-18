@@ -601,6 +601,10 @@ static Bool PanoramiXProjectConnectionBlock(x_rpcbuf_t *rpcbuf,
         DepthPtr commonDepth = &PanoramiXDepths[i];
         size_t visualBytes = commonDepth->numVids * sizeof(xVisualType);
 
+        if (commonDepth->numVids && (!commonDepth->vids || !PanoramiXVisuals ||
+                                     !PanoramiXNumVisuals))
+            return FALSE;
+
         if (length + sizeof(xDepth) + visualBytes > rpcbuf->wpos)
             return FALSE;
 
@@ -808,6 +812,10 @@ PanoramiXConsolidate(void)
     for (int i = 0; i < masterScreen->numVisuals; i++)
         PanoramiXMaybeAddVisual(pVisual++);
 
+    if (!dixSetClientScreenViewProc(PanoramiXClientScreenView) ||
+        !dixSetClientScreenSetupProc(PanoramiXClientSetupProjection))
+        FatalError("could not register PanoramiX client screen view");
+
     PanoramiXRes *root = calloc(1, sizeof(PanoramiXRes));
     if (!root)
         return;
@@ -843,9 +851,6 @@ PanoramiXConsolidate(void)
 
     CallCallbacks(&PanoramiXConsolidateCallback, NULL);
 
-    if (!dixSetClientScreenViewProc(PanoramiXClientScreenView) ||
-        !dixSetClientScreenSetupProc(PanoramiXClientSetupProjection))
-        FatalError("could not register PanoramiX client screen view");
 }
 
 VisualID
