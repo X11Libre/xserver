@@ -446,8 +446,15 @@ XdmcpRegisterConnection(int type, const char *address, int addrlen)
     int i;
     CARD8 *newAddress;
 
-    XdmcpDisposeARRAY16(&ConnectionTypes);
-    XdmcpDisposeARRAYofARRAY8(&ConnectionAddresses);
+    /* DefineSelf() runs one time for each listening socket: register each
+       address one time only */
+    for (i = 0; i < (int) ConnectionAddresses.length; i++) {
+        if (ConnectionTypes.data[i] == (CARD16) type &&
+            ConnectionAddresses.data[i].length == addrlen &&
+            memcmp(ConnectionAddresses.data[i].data, address, addrlen) == 0) {
+            return;
+        }
+    }
 
     if (xdm_from != NULL) {     /* Only register the requested address */
         const void *regAddr = address;
@@ -498,6 +505,9 @@ XdmcpRegisterConnection(int type, const char *address, int addrlen)
     }
     if (!XdmcpReallocARRAYofARRAY8(&ConnectionAddresses,
                                    ConnectionAddresses.length + 1)) {
+        /* the list of types is one entry longer now: the two lists must
+           keep the same length */
+        ConnectionTypes.length--;
         free(newAddress);
         return;
     }
