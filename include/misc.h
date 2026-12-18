@@ -77,6 +77,12 @@ OF THIS SOFTWARE.
 #include <X11/X.h>
 #include <X11/Xdefs.h>
 
+#ifdef _INSIDE_XSERVER
+#define _X_XSERVER_INTERNAL(msg)
+#else
+#define _X_XSERVER_INTERNAL(msg) _X_DEPRECATED_MSG(msg)
+#endif
+
 #include <stddef.h>
 #include <stdint.h>
 #include <pthread.h>
