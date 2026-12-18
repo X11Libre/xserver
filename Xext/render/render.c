@@ -181,8 +181,7 @@ findVisual(ScreenPtr pScreen, VisualID vid)
     return 0;
 }
 
-static int
-ProcRenderQueryPictFormats(ClientPtr client)
+static int ProcRenderQueryPictFormats(ClientPtr client)
 {
     RenderClientPtr pRenderClient = GetRenderClient(client);
     xPictScreen *pictScreen;
