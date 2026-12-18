@@ -357,6 +357,9 @@ extern void
     );
 
 extern void
+ XkbFreeGeomOverlays(XkbSectionPtr /* section */);
+
+extern void
  XkbFreeGeomRows(XkbSectionPtr /* section */ ,
                  int /* first */ ,
                  int /* count */ ,
