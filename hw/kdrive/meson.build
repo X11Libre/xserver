@@ -1,4 +1,4 @@
-build_kdrive = build_xephyr or build_xfake or build_xfbdev or build_xmodesetting
+build_kdrive = build_xephyr or build_xfake or build_xsdl or build_xfbdev or build_xmodesetting
 
 want_kdrive_linux = build_xfbdev or build_xmodesetting
 need_kdrive_linux = build_xfbdev
@@ -37,6 +37,10 @@ endif
 
 if build_xfake
     subdir('fake')
+endif
+
+if build_xsdl
+    subdir('sdl')
 endif
 
 if build_xfbdev

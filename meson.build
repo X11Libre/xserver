@@ -284,6 +284,8 @@ build_xephyr = get_option('xephyr')
 
 build_xfake = get_option('xfake')
 
+build_xsdl = get_option('xsdl')
+
 build_xfbdev = get_option('xfbdev')
 
 build_xmodesetting = get_option('xmodesetting')
@@ -295,6 +297,7 @@ build_xserver = (build_xorg or
                  build_xquartz or
                  build_xephyr or
                  build_xfake or
+                 build_xsdl or
                  build_xfbdev or
                  build_xmodesetting)
 
@@ -307,6 +310,7 @@ summary({
         'Xquartz': build_xquartz,
         'Xephyr': build_xephyr,
         'Xfake': build_xfake,
+        'Xsdl': build_xsdl,
         'Xfbdev': build_xfbdev,
         'Xmodesetting': build_xmodesetting,
     },

@@ -1,0 +1,210 @@
+.\" SPDX-License-Identifier: MIT OR X11
+.\"
+.\" Copyright © 2026 Antoni Sawicki
+.\"
+.TH Xsdl @appmansuffix@ @vendorversion@
+.SH NAME
+Xsdl \- X server that shows its screen in an SDL window
+.SH SYNOPSIS
+.B Xsdl
+.RI [\fB:\fP display ]
+.RI [ option
+.IR ... ]
+.SH DESCRIPTION
+.B Xsdl
+is a kdrive X server. It shows its screen in one window of the SDL 3
+library. Thus it runs on each system that SDL supports, also on systems
+that have no X server (macOS, Windows).
+Think
+.I Xnest
+or
+.IR Xephyr ,
+but the host does not have to be an X display.
+.PP
+.B Xsdl
+is a full X server with its own framebuffer. It has a real 8 bit mode:
+with a screen depth of 8, the default visual is PseudoColor and the
+programs can change the colormap.
+.PP
+The usual use is a login on a remote computer through XDMCP, or a display
+for the X programs of other computers:
+.PP
+.RS
+.nf
+Xsdl \-geometry 1280x1024x8 \-ac \-query \fIhost\fP
+Xsdl \-geometry 1280x1024x24 \-ac \-broadcast
+Xsdl \-geometry 1280x1024x8 \-ac
+.fi
+.RE
+.SH OPTIONS
+The server accepts all the standard options of
+.BR Xserver (@appmansuffix@)
+and the following additional options:
+.TP 8
+.BI \-geometry " width" x height\fR[\fPx depth\fR]\fP
+Sets the size of the screen in pixels and, optionally, the colour depth.
+This is the same as
+.BR \-screen .
+The default is 1024x768 with depth 24.
+.TP 8
+.BI \-depth " depth"
+Sets the colour depth of the screen: 1, 8, 15, 16 or 24.
+.TP 8
+.B \-fullscreen
+Starts in a fullscreen window.
+.TP 8
+.BI \-zoom " n"
+Makes the window
+.I n
+times the size of the screen. SDL scales the picture.
+.TP 8
+.BI \-title " title"
+Sets the title of the window. The default is the display number and, for
+XDMCP, the mode, the computer and the port, for example
+.BR "Xsdl :0 \- query sun1 port 177" .
+.TP 8
+.B \-resizeable
+The X screen gets the size of the window when you change the size of the
+window. The programs get a RandR event. Without this option, the window
+has the size of the screen and you cannot change the size of the window:
+one pixel of the screen is always one pixel of the window.
+A program can also select a screen size, for example with
+.BR "xrandr \-s 800x600" ;
+then the window gets that size.
+.TP 8
+.B \-noclipboard
+No copy and paste between this computer and the X programs.
+See
+.BR "COPY AND PASTE" .
+.TP 8
+.B \-primary
+Also copies the text that you select in an X program (the PRIMARY
+selection) to the clipboard of this computer.
+.TP 8
+.B \-emulate3
+For a pointer device with one or two buttons, such as a trackpad. A click
+while you hold an Alt (Option) key is a click of the middle button: this is
+the paste command of most X programs. A click while you hold a Super
+(Command, Windows) key is a click of the right button. The program does not
+see the Alt or Super key for that click.
+.TP 8
+.B \-nobell
+The X bell makes no sound. The default is a short tone on the sound device
+of the host, with the volume, pitch and duration that the programs set
+(see
+.BR xset (@appmansuffix@)).
+.TP 8
+.B \-sw\-cursor
+The X server draws the cursor into the screen. The default is a cursor of
+the host system.
+.TP 8
+.BI \-fps " n"
+Updates the window at most
+.I n
+times each second. The default is 60.
+.TP 8
+.B \-once
+Stops when the first XDMCP session ends. The default is to start again and
+show the login again.
+.TP 8
+.B \-iglx
+No OpenGL (GLX) for the programs. See
+.BR OPENGL .
+.TP 8
+.B \-byteswappedclients
+Refuse programs that have the other byte order (for example programs on a
+big-endian computer when
+.B Xsdl
+is on a little-endian computer).
+.B Xsdl
+permits them by default, because many old UNIX computers are big-endian.
+.TP 8
+.BI \-render " policy"
+For a screen depth of 8: the number of colormap cells that the RENDER
+extension takes from the default colormap.
+.I policy
+is
+.B color
+(71 cells, the default),
+.B gray
+(11 cells) or
+.BR mono
+(no cells). Use
+.B mono
+when old programs need all the colormap cells.
+.TP 8
+.B \-fontserverconnections
+Does not use the font server of the computers that connect. See
+.BR FONTS .
+.TP 8
+.B \-version
+Shows the version and stops.
+.TP 8
+.B \-headless
+Makes no window. The screen is in memory only. This is for tests.
+.SH "COPY AND PASTE"
+.B Xsdl
+connects the clipboard of the host computer and the X selections. Only
+text is copied.
+.IP \(bu 2
+Text that you copy on the host is the CLIPBOARD and the PRIMARY selection
+of the X display. Paste it in an X program with the paste command of that
+program or with the middle button.
+.IP \(bu 2
+Text that an X program copies to the CLIPBOARD selection goes to the
+clipboard of the host. With
+.BR \-primary ,
+also the text that you only select goes there.
+.PP
+Each X program that can connect to the display can read the clipboard of
+the host. Use
+.B \-noclipboard
+when you do not trust the programs or the network.
+.SH FONTS
+When a program connects,
+.B Xsdl
+looks for an X font server on the computer of that program (TCP port
+7100). If there is one, it is added to the font path. Thus the programs
+find the fonts of their own computer.
+.SH OPENGL
+When the screen has 24 bit colour,
+.B Xsdl
+has the GLX extension. Programs that use indirect rendering (for example
+with LIBGL_ALWAYS_INDIRECT=1) are drawn by the graphics hardware of the
+host computer, through an OpenGL context of SDL. The protocol limits these
+programs to OpenGL 1.4.
+Other programs draw on their own computer and send pictures.
+.PP
+.B Xsdl
+does not do this on Windows, on screens with other depths and with
+.BR \-headless .
+There the GLX extension is absent, or it draws in software if the X
+server was built with the software renderer of Mesa (the build option
+glx_dri).
+.SH CAVEATS
+.IP \(bu 2
+There is one screen.
+.IP \(bu 2
+The contents of the screen are lost when the size of the screen changes.
+The programs draw their windows again.
+.IP \(bu 2
+The X server stops while you drag the border of the window on some
+systems.
+.IP \(bu 2
+The X server does not go back to its start condition when the last
+program disconnects. The properties of the root window stay. Colormap
+cells that a program made permanent stay also: on a screen with a depth
+of 8, start
+.B Xsdl
+again when the colormap is full.
+.IP \(bu 2
+A program with the other byte order cannot change the keyboard map with
+the XKEYBOARD extension (for example with
+.BR xkbcomp ).
+.SH "SEE ALSO"
+.BR X (@miscmansuffix@),
+.BR Xserver (@appmansuffix@),
+.BR Xephyr (@appmansuffix@),
+.BR xdm (@appmansuffix@),
+.BR xfs (@appmansuffix@),
+.BR xrandr (@appmansuffix@)
