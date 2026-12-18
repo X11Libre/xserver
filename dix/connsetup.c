@@ -50,10 +50,13 @@ static void dixDestroyClientScreenView(CallbackListPtr *pcbl, void *unused, void
 
 Bool dixSetClientScreenViewProc(DixClientScreenViewProc proc)
 {
-    if (!proc || ClientScreenViewResolved)
+    if (!proc)
         return FALSE;
 
-    if (ClientScreenViewProc && ClientScreenViewProc != proc)
+    if (ClientScreenViewProc == proc)
+        return TRUE;
+
+    if (ClientScreenViewResolved || ClientScreenViewProc)
         return FALSE;
 
     ClientScreenViewProc = proc;
@@ -62,10 +65,13 @@ Bool dixSetClientScreenViewProc(DixClientScreenViewProc proc)
 
 Bool dixSetClientScreenSetupProc(DixClientScreenSetupProc proc)
 {
-    if (!proc || ClientScreenViewResolved)
+    if (!proc)
         return FALSE;
 
-    if (ClientScreenSetupProc && ClientScreenSetupProc != proc)
+    if (ClientScreenSetupProc == proc)
+        return TRUE;
+
+    if (ClientScreenViewResolved || ClientScreenSetupProc)
         return FALSE;
 
     ClientScreenSetupProc = proc;
