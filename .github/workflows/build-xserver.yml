@@ -78,7 +78,7 @@ jobs:
             !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
             needs.ubuntu-deps-image.outputs.available == 'true'
         env:
-            MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dxfake=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
+            MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dxfake=true -Dxmodesetting=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
             LIBGL_ALWAYS_SOFTWARE: 1
             GALLIUM_DRIVER: llvmpipe
             PIGLIT_PLATFORM: x11_egl
@@ -301,7 +301,7 @@ jobs:
             !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
             needs.ubuntu-deps-image.outputs.available == 'true'
         env:
-            MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxephyr=true -Dxfake=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
+            MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxephyr=true -Dxfake=true -Dxmodesetting=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
             LIBGL_ALWAYS_SOFTWARE: 1
             GALLIUM_DRIVER: llvmpipe
             PIGLIT_PLATFORM: x11_egl
