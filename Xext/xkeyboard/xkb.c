@@ -6389,6 +6389,9 @@ ProcXkbGetDeviceInfo(ClientPtr client)
     if ((!dev->kbdfeed) && (!dev->leds))
         wanted &= ~XkbXI_IndicatorsMask;
 
+    if (dev->name && strlen(dev->name) > 0xffff)
+        return BadLength;
+
     nameLen = XkbSizeCountedString(dev->name);
 
     xkbGetDeviceInfoReply reply = {
