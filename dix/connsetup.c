@@ -31,6 +31,7 @@ typedef struct {
 
 static DevPrivateKeyRec ClientScreenViewPrivateKey;
 static DixClientScreenViewProc ClientScreenViewProc;
+static DixClientScreenSetupProc ClientScreenSetupProc;
 static Bool ClientScreenViewResolved;
 static Bool ClientScreenViewDestroyCallbackRegistered;
 
@@ -56,6 +57,18 @@ Bool dixSetClientScreenViewProc(DixClientScreenViewProc proc)
         return FALSE;
 
     ClientScreenViewProc = proc;
+    return TRUE;
+}
+
+Bool dixSetClientScreenSetupProc(DixClientScreenSetupProc proc)
+{
+    if (!proc || ClientScreenViewResolved)
+        return FALSE;
+
+    if (ClientScreenSetupProc && ClientScreenSetupProc != proc)
+        return FALSE;
+
+    ClientScreenSetupProc = proc;
     return TRUE;
 }
 
@@ -373,7 +386,10 @@ char *dixNewConnectionInfoBlock(ClientPtr pClient, size_t *sz, size_t *scrOffset
             return NULL;
 
         rpcbuf = dixBuildConnectionBlockForScreens(screens, (int) numScreens);
-        if (rpcbuf.error) {
+        if (rpcbuf.error ||
+            (ClientScreenSetupProc &&
+             !ClientScreenSetupProc(pClient, &rpcbuf, screens, numScreens)) ||
+            rpcbuf.error) {
             x_rpcbuf_clear(&rpcbuf);
             return NULL;
         }
