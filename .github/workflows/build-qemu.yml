@@ -104,7 +104,7 @@ jobs:
                       docker cp "$container:/rootfs.tar" /tmp/qemu-rootfs-cache-${{ matrix.name }}.tar
                       docker rm "$container"
                       echo "available=true" >> "$GITHUB_OUTPUT"
-                      echo "Restored armhf rootfs from $IMAGE"
+                      echo "Restored ${{ matrix.name }} rootfs from $IMAGE"
                   else
                       echo "available=false" >> "$GITHUB_OUTPUT"
                       echo "::warning::GHCR image unavailable; falling back to Actions cache or debootstrap"
