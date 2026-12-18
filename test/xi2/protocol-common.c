@@ -195,6 +195,8 @@ init_devices(void)
 ClientRec
 init_client(int len, void *data)
 {
+    /* All test clients share CLIENT_INDEX and therefore one resource table. */
+    static Bool resources_initialized;
     ClientRec client = { 0 };
 
     /* we store the privates now and reassign it after the memset. this way
@@ -207,6 +209,11 @@ init_client(int len, void *data)
     client.req_len = len;
 
     client.requestBuffer = data;
+    if (!resources_initialized) {
+        if (!InitClientResources(&client))
+            FatalError("init_client: InitClientResources failed\n");
+        resources_initialized = TRUE;
+    }
     dixAllocatePrivates(&client.devPrivates, PRIVATE_CLIENT);
     return client;
 }
