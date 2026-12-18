@@ -85,6 +85,21 @@ static DepthPtr PanoramiXDepths;
 static int PanoramiXNumVisuals;
 static VisualPtr PanoramiXVisuals;
 
+static void PanoramiXFreeCommonVisuals(void)
+{
+    if (PanoramiXDepths) {
+        for (int i = 0; i < PanoramiXNumDepths; i++)
+            free(PanoramiXDepths[i].vids);
+        free(PanoramiXDepths);
+    }
+
+    free(PanoramiXVisuals);
+    PanoramiXDepths = NULL;
+    PanoramiXVisuals = NULL;
+    PanoramiXNumDepths = 0;
+    PanoramiXNumVisuals = 0;
+}
+
 RESTYPE XRC_DRAWABLE;
 RESTYPE XRT_WINDOW;
 RESTYPE XRT_PIXMAP;
@@ -622,11 +637,6 @@ x_rpcbuf_t PanoramiXCreateConnectionBlock(void)
         length += (depth->nVisuals * sizeof(xVisualType));
     }
 
-    for (unsigned int walkScreenIdx = 0; walkScreenIdx < PanoramiXNumDepths; walkScreenIdx++)
-        free(PanoramiXDepths[walkScreenIdx].vids);
-    free(PanoramiXDepths);
-    PanoramiXDepths = NULL;
-
     /*
      *  OK, change some dimensions so it looks as if it were one big screen
      */
@@ -742,6 +752,8 @@ PanoramiXConsolidate(void)
     if (!PanoramiXIsEnabled())
         return;
 
+    PanoramiXFreeCommonVisuals();
+
     ScreenPtr masterScreen = dixGetMasterScreen();
     DepthPtr pDepth = masterScreen->allowedDepths;
     VisualPtr pVisual = masterScreen->visuals;
@@ -837,6 +849,7 @@ PanoramiXResetProc(ExtensionEntry * extEntry)
     PanoramiXFixesReset();
     PanoramiXDamageReset();
     PanoramiXCompositeReset ();
+    PanoramiXFreeCommonVisuals();
     screenInfo.numScreens = PanoramiXNumScreens;
     for (i = 256; i--;)
         ProcVector[i] = SavedProcVector[i];
