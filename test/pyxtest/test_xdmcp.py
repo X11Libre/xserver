@@ -299,3 +299,51 @@ class TestXdmcpRequest:
         assert not missing, (
             f"The REQUEST packet has {sent}, without the host addresses {missing}"
         )
+
+
+class TestXdmcpRouteAddress:
+    """Tests for the sequence of the connection addresses."""
+
+    @pytest.fixture(
+        params=[
+            pytest.param(0, id="first-address"),
+            pytest.param(-1, id="last-address"),
+        ]
+    )
+    def manager_address(self, request):
+        # The manager is on this host: the server reaches the address of
+        # an interface through that same address.
+        addresses = host_ipv4_addresses()
+        if not addresses:
+            pytest.skip("The host has no IPv4 address besides the loopback")
+        return addresses[request.param]
+
+    def test_route_address_is_first(self, xvfb, display_manager, manager_address):
+        """
+        xdm connects to the first address of the REQUEST packet. On a host
+        with more than one network interface (a VPN, virtual networks,
+        containers) the first address was frequently one that the manager
+        cannot reach, and the login screen did not come.
+
+        Start a server with -query and one of the addresses of the host as
+        the manager. The local address of the route to the manager is then
+        that address, and it must be the first one in the REQUEST packet.
+
+        On a host with only one address, the packet is the same with and
+        without the fix: the test then only checks the packet.
+
+        Fixed by asking the kernel for the local address of the route to
+        the manager and sending that address first.
+        """
+        request = display_manager.wait_for_request()
+        assert xvfb.is_alive, "Server crashed"
+        assert request is not None, "The server sent no REQUEST packet"
+
+        sent = request.ipv4_addresses
+        assert manager_address in sent, (
+            f"The REQUEST packet has {sent}, without {manager_address}"
+        )
+        assert sent[0] == manager_address, (
+            f"The first address of the REQUEST packet is {sent[0]}, "
+            f"but the route to the manager uses {manager_address}: {sent}"
+        )
