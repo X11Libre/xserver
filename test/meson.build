@@ -253,6 +253,7 @@ if build_xorg
     unit_c_args = ['-DXORG_TESTS']
     unit_includes = [inc, xorg_inc]
     unit_deps = [x11_dep, pixman_dep, randrproto_dep, inputproto_dep, libxcvt_dep]
+    unit_link = [xorg_link]
 
     if build_res
         unit_sources += ['hashtabletest.c']
@@ -300,6 +301,23 @@ if build_xorg
             '-Wl,-wrap,XdmcpReallocARRAYofARRAY8',
            ]
        endif
+
+       if build_glx
+           unit_sources += ['glx.c']
+           unit_c_args += ['-DGLX_TESTS']
+           unit_link += [libxserver_glx]
+           unit_deps += [
+            dependency('glproto', version: '>= 1.4.17'),
+            dependency('gl', version: '>= 1.2'),
+            dl_dep,
+            dri_dep,
+           ]
+           ldwraps += [
+            '-Wl,-wrap,glxGetClient',
+            '-Wl,-wrap,GlxLookupContextTag',
+            '-Wl,-wrap,glFlush',
+           ]
+       endif
     else
        ldwraps = []
        message('ld -wrap required for xi1 & xi2 unit tests, skipping')
@@ -311,7 +329,7 @@ if build_xorg
          dependencies: unit_deps,
          include_directories: unit_includes,
          link_args: ldwraps,
-         link_with: xorg_link,
+         link_with: unit_link,
     )
 
     test('unit', unit)

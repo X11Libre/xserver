@@ -48,6 +48,9 @@ main(int argc, char **argv)
     run_test(protocol_xiwarppointer_test);
     run_test(protocol_eventconvert_test);
     run_test(xi2_test);
+#ifdef GLX_TESTS
+    run_test(glx_test);
+#endif
 #endif
 
 #endif /* XORG_TESTS */
