@@ -5,7 +5,6 @@ srcs_xorg_int10 = [
 ]
 
 int10_c_args = [xorg_c_args]
-int10_link = []
 
 if host_machine.cpu_family() in ['x86', 'x86_64']
     int10_c_args += '-D_PC'
@@ -34,11 +33,9 @@ if int10 == 'x86emu'
     if cc.has_argument('-Wno-format-nonliteral')
         int10_c_args += '-Wno-format-nonliteral'
     endif
-
-    int10_link += xorg_x86emu
 endif
 
-xorg_int10 = shared_module('int10',
+xorg_int10 = static_library('xorg_int10',
     srcs_xorg_int10,
     include_directories: [
         inc,
@@ -46,9 +43,5 @@ xorg_int10 = shared_module('int10',
         include_directories('../x86emu')
     ],
     dependencies: common_dep,
-    link_with: int10_link,
     c_args: int10_c_args,
-
-    install: true,
-    install_dir: module_abi_dir,
 )
