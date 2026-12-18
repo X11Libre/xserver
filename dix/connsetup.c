@@ -324,29 +324,17 @@ x_rpcbuf_t dixBuildConnectionBlock(int maxscreens)
     return dixBuildConnectionBlockForScreens(screenInfo.screens, maxscreens);
 }
 
-char *dixNewConnectionInfoBlock(ClientPtr pClient, size_t *sz, size_t *scrOffset)
+static void dixFillConnectionInfoInputMasks(char *connInfo,
+                                               ScreenPtr const *screens,
+                                               unsigned int numScreens)
 {
-    if (!ConnectionInfo)
-        return NULL;
+    xWindowRoot *root =
+        (xWindowRoot *) (connInfo + dixConnBlockScreenStart(connInfo));
 
-    char *newone = malloc(ConnectionInfoSize);
-    if (!newone)
-        return NULL;
-
-    memcpy(newone, ConnectionInfo, ConnectionInfoSize);
-
-    ((xConnSetup *)newone)->ridBase = pClient->clientAsMask;
-    ((xConnSetup *)newone)->ridMask = RESOURCE_ID_MASK;
-
-    /* fill in the "currentInputMask" */
-    /* attention: this still depends on setup block screens matching screenInfo.screens */
-    xWindowRoot *root = (xWindowRoot *) (newone + dixConnBlockScreenStart(newone));
-    int numScreens = ((xConnSetup *) newone)->numRoots;
-    for (unsigned int walkScreenIdx = 0; walkScreenIdx < numScreens; walkScreenIdx++) {
-        ScreenPtr walkScreen = screenInfo.screens[walkScreenIdx];
-        WindowPtr pRoot = walkScreen->root;
-
+    for (unsigned int i = 0; i < numScreens; i++) {
+        WindowPtr pRoot = screens[i]->root;
         root->currentInputMask = pRoot->eventMask | wOtherEventMasks(pRoot);
+
         xDepth *pDepth = (xDepth *) (root + 1);
         for (unsigned int j = 0; j < root->nDepths; j++) {
             pDepth = (xDepth *) (((char *) (pDepth + 1)) +
@@ -354,9 +342,55 @@ char *dixNewConnectionInfoBlock(ClientPtr pClient, size_t *sz, size_t *scrOffset
         }
         root = (xWindowRoot *) pDepth;
     }
+}
+
+char *dixNewConnectionInfoBlock(ClientPtr pClient, size_t *sz, size_t *scrOffset)
+{
+    ScreenPtr const *screens = NULL;
+    unsigned int numScreens = 0;
+    char *newone;
+    size_t blocksize;
+
+#ifdef XINERAMA
+    if (PanoramiXIsEnabled()) {
+        if (!ConnectionInfo)
+            return NULL;
+
+        screens = screenInfo.screens;
+        numScreens = 1;
+        blocksize = ConnectionInfoSize;
+        newone = malloc(blocksize);
+        if (!newone)
+            return NULL;
+        memcpy(newone, ConnectionInfo, blocksize);
+    }
+    else
+#endif /* XINERAMA */
+    {
+        x_rpcbuf_t rpcbuf = { 0 };
+
+        if (!dixGetClientScreenView(pClient, &screens, &numScreens))
+            return NULL;
+
+        rpcbuf = dixBuildConnectionBlockForScreens(screens, (int) numScreens);
+        if (rpcbuf.error) {
+            x_rpcbuf_clear(&rpcbuf);
+            return NULL;
+        }
+
+        newone = rpcbuf.buffer;
+        blocksize = rpcbuf.wpos;
+        rpcbuf.buffer = NULL;
+        x_rpcbuf_clear(&rpcbuf);
+    }
+
+    ((xConnSetup *)newone)->ridBase = pClient->clientAsMask;
+    ((xConnSetup *)newone)->ridMask = RESOURCE_ID_MASK;
+
+    dixFillConnectionInfoInputMasks(newone, screens, numScreens);
 
     if (sz)
-        *sz = ConnectionInfoSize;
+        *sz = blocksize;
     if (scrOffset)
         *scrOffset = dixConnBlockScreenStart(newone);
 
