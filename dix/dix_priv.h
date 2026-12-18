@@ -853,7 +853,7 @@ void dixSendConnAbort(ClientPtr pClient, const char *reason);
  * It must fill a duplicate-free subset/permutation and set num_visible.
  */
 typedef Bool (*DixClientScreenViewProc)(ClientPtr client,
-                                        ScreenPtr *available,
+                                        ScreenPtr const *available,
                                         unsigned int num_available,
                                         ScreenPtr *visible,
                                         unsigned int *num_visible);
@@ -904,7 +904,7 @@ void x_rpcbuf_write_xPixmapFormat(x_rpcbuf_t *rpcbuf, PixmapFormatPtr pPixmapFor
  * @param   numScreens      number of screens in the list
  * @return  x_rpcbuf_t holding the connection info data (caller has ownership)
  */
-x_rpcbuf_t dixBuildConnectionBlockForScreens(ScreenPtr *screens, int numScreens);
+x_rpcbuf_t dixBuildConnectionBlockForScreens(ScreenPtr const *screens, int numScreens);
 
 /*
  * build the connection info block for the first maxscreens physical screens
