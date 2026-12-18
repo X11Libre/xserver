@@ -100,7 +100,7 @@ jobs:
                   IMAGE: ghcr.io/x11libre/xserver-qemu-rootfs:${{ steps.cache-key.outputs.image_tag }}
               run: |
                   if docker pull "$IMAGE"; then
-                      container=$(docker create "$IMAGE")
+                      container=$(docker create "$IMAGE" /bin/true)
                       docker cp "$container:/rootfs.tar" /tmp/qemu-rootfs-cache-${{ matrix.name }}.tar
                       docker rm "$container"
                       echo "available=true" >> "$GITHUB_OUTPUT"
