@@ -44,6 +44,7 @@
 
 #include <xf86.h>
 #include <dri2.h>
+#include "Xext/iris/iris_priv.h"
 
 typedef struct __GLXDRIscreen __GLXDRIscreen;
 typedef struct __GLXDRIcontext __GLXDRIcontext;
@@ -251,6 +252,26 @@ __glXDRIcontextMakeCurrent(__GLXcontext * baseContext)
     __GLXDRIdrawable *draw = (__GLXDRIdrawable *) baseContext->drawPriv;
     __GLXDRIdrawable *read = (__GLXDRIdrawable *) baseContext->readPriv;
     __GLXDRIscreen *screen = (__GLXDRIscreen *) context->base.pGlxScreen;
+
+    bool pixmap_draw = draw && draw->base.pDraw &&
+        draw->base.pDraw->type == DRAWABLE_PIXMAP;
+    int ret;
+
+    if (pixmap_draw) {
+        ret = IrisPixmapCanExposeWritable((PixmapPtr) draw->base.pDraw);
+        if (ret != Success) {
+            return ret;
+        }
+
+        /*
+         * bindContext() may hand the FrontLeft buffer to the renderer before
+         * it reports a later MakeCurrent failure. Record exposure first.
+         */
+        ret = IrisPixmapMarkExposed((PixmapPtr) draw->base.pDraw);
+        if (ret != Success) {
+            return ret;
+        }
+    }
 
     return (*screen->core->bindContext) (context->driContext,
                                          draw->driDrawable, read->driDrawable);

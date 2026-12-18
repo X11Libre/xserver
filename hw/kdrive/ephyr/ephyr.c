@@ -47,6 +47,9 @@
 #include "xkbsrv.h"
 
 extern Bool ephyr_glamor;
+#ifdef IRIS_XEPHYR_HDR_INTEGRATION_TEST
+void IrisXephyrHDRIntegrationExtensionInit(void);
+#endif
 
 KdKeyboardInfo *ephyrKbd;
 KdPointerInfo *ephyrMouse;
@@ -792,6 +795,10 @@ ephyrInitScreen(ScreenPtr pScreen)
     }
     ephyrUpdateWindowTitle(screen, FALSE);
     pScreen->CreateColormap = ephyrCreateColormap;
+#ifdef IRIS_XEPHYR_HDR_INTEGRATION_TEST
+    if (pScreen->myNum == 0)
+        IrisXephyrHDRIntegrationExtensionInit();
+#endif
 
 #ifdef XV
     if (!ephyrNoXV) {

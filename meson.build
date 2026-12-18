@@ -805,6 +805,7 @@ if build_xserver
         libxserver_mi,
         libxserver_dix,
         libxserver_composite,
+        libxserver_iris,
         libxserver_damageext,
         libxserver_dbe,
         libxserver_randr,
