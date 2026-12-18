@@ -249,16 +249,22 @@ test_XIPassiveGrabDevice(void)
                                 XI2LASTEVENT + 1);
 
     ClearBit(mask, XI2LASTEVENT + 1);
+    request_init(request, XIPassiveGrabDevice);
+    request->grab_window = CLIENT_WINDOW_ID;
+    request->deviceid = XIAllDevices;
+    request->mask_len = 0;
+    request->num_modifiers = 0;
 
     /* tested all special cases now, test a few valid cases */
 
     /* no modifiers */
-    request->deviceid = XIAllDevices;
     request->grab_type = XIGrabtypeButton;
     request->detail = XIAnyButton;
     request_XIPassiveGrabDevice(&client_request, request, Success, 0);
 
     /* Set a few random masks to make sure we handle modifiers correctly */
+    request->mask_len = bytes_to_int32(XI2LASTEVENT + 1);
+    request->length += request->mask_len;
     SetBit(mask, XI_ButtonPress);
     SetBit(mask, XI_KeyPress);
     SetBit(mask, XI_Enter);
