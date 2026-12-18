@@ -34,8 +34,7 @@ static DixClientScreenViewProc ClientScreenViewProc;
 static Bool ClientScreenViewResolved;
 static Bool ClientScreenViewDestroyCallbackRegistered;
 
-static void
-dixDestroyClientScreenView(CallbackListPtr *pcbl, void *unused, void *calldata)
+static void dixDestroyClientScreenView(CallbackListPtr *pcbl, void *unused, void *calldata)
 {
     ClientPtr client = calldata;
     ClientScreenViewPtr view =
@@ -72,13 +71,13 @@ Bool dixGetClientScreenView(ClientPtr client,
         dixLookupPrivate(&client->devPrivates, &ClientScreenViewPrivateKey);
 
     if (!view) {
+        if (screenInfo.numScreens <= 0 || !screenInfo.screens)
+            return FALSE;
+
         unsigned int num_available = screenInfo.numScreens;
         unsigned int num_visible = 0;
 
-        if (!num_available || !screenInfo.screens)
-            return FALSE;
 
-        ClientScreenViewResolved = TRUE;
         view = calloc(1, sizeof(*view));
         if (!view)
             return FALSE;
@@ -125,6 +124,7 @@ Bool dixGetClientScreenView(ClientPtr client,
 
         view->numScreens = num_visible;
         dixSetPrivate(&client->devPrivates, &ClientScreenViewPrivateKey, view);
+        ClientScreenViewResolved = TRUE;
     }
 
     *screens = view->screens;
