@@ -137,8 +137,8 @@ void x_rpcbuf_write_xPixmapFormat(x_rpcbuf_t *rpcbuf, PixmapFormatPtr pPixmapFor
     x_rpcbuf_write_CARD8s(rpcbuf, (CARD8*)&format, sizeof(format));
 }
 
-x_rpcbuf_t
-dixBuildConnectionBlockForScreens(ScreenPtr *screens, int numScreens)
+x_rpcbuf_t dixBuildConnectionBlockForScreens(ScreenPtr *screens,
+                                             int numScreens)
 {
     const char VendorString[] = "XLibre";
     x_rpcbuf_t rpcbuf = { 0 };
