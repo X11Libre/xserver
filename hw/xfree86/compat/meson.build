@@ -1,48 +1,22 @@
-srcs_xorg_compat = [
-    'clientexception.c',
-    'log.c',
-    'mioverlay.c',
-    'nvidiabug.c',
-    'ones.c',
-    'xf86Helper.c',
-]
+/* SPDX-License-Identifier: MIT OR X11
+ *
+ * Copyright © 2024 Enrico Weigelt, metux IT consult <info@metux.net>
+ */
 
-if get_option('legacy_nvidia_340x')
-    srcs_xorg_compat += 'timercheck.c'
-    srcs_xorg_compat += 'geeventinit.c'
-endif
+#include <dix-config.h>
 
-xorg_compat = static_library('xorg_compat',
-    srcs_xorg_compat,
-    dependencies: common_dep,
-    include_directories: [inc, xorg_inc, top_dir_inc],
-)
+#include "fb/fb_priv.h"
 
-install_data('10-quirks.conf',
-             install_dir: join_paths(get_option('datadir'), 'X11/xorg.conf.d'))
-nvidia_conf = configuration_data()
-nvidia_conf.set('libdir', join_paths(get_option('prefix'),get_option('libdir')))
-configure_file(
-    input: '10-nvidia.conf.in',
-    output: '10-nvidia.conf',
-    configuration: nvidia_conf,
-    install_dir: join_paths(get_option('datadir'), 'X11/xorg.conf.d'),
-)
-configure_file(
-    input: '10-nvidia-modules.conf.in',
-    output: '10-nvidia-modules.conf',
-    configuration: nvidia_conf,
-    install_dir: join_paths(get_option('datadir'), 'X11/xorg.conf.d'),
-)
-configure_file(
-    input: '10-nvidia.conf.debian.in',
-    output: '10-nvidia.conf.debian',
-    configuration: nvidia_conf,
-    install_dir: join_paths(get_option('sysconfdir'), 'X11/xorg.conf.d'),
-)
-configure_file(
-    input: '10-nvidia-modules.conf.debian.in',
-    output: '10-nvidia-modules.conf.debian',
-    configuration: nvidia_conf,
-    install_dir: join_paths(get_option('sysconfdir'), 'X11/xorg.conf.d'),
-)
+/* Compatibility symbols required by the legacy NVIDIA 340 driver. */
+extern _X_EXPORT DevPrivateKey fbGetGCPrivateKey(GCPtr pGC);
+extern _X_EXPORT DevPrivateKey wfbGetGCPrivateKey(GCPtr pGC);
+
+DevPrivateKey fbGetGCPrivateKey(GCPtr pGC)
+{
+    return &fbGetScreenPrivate(pGC->pScreen)->gcPrivateKeyRec;
+}
+
+DevPrivateKey wfbGetGCPrivateKey(GCPtr pGC)
+{
+    return &fbGetScreenPrivate(pGC->pScreen)->gcPrivateKeyRec;
+}
