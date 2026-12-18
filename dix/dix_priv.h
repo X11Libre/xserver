@@ -873,10 +873,17 @@ void x_rpcbuf_write_xVisualInfo(x_rpcbuf_t *rpcbuf, VisualPtr pVisual);
 void x_rpcbuf_write_xPixmapFormat(x_rpcbuf_t *rpcbuf, PixmapFormatPtr pPixmapFormat);
 
 /*
- * build the connection info block and return it as x_rpcbuf_t
+ * build a connection info block for an explicit ordered screen list
  *
- * @param   maxscreens       only process so much screens (=0 -> do them all)
- * @return  x_rpcbuf_t holding the connection info data (caller has ownerhip)
+ * @param   screens         ordered screens to expose as roots
+ * @param   numScreens      number of screens in the list
+ * @return  x_rpcbuf_t holding the connection info data (caller has ownership)
+ */
+x_rpcbuf_t dixBuildConnectionBlockForScreens(ScreenPtr *screens, int numScreens);
+
+/*
+ * build the connection info block for the first maxscreens physical screens
+ * (maxscreens=0 -> all screens)
  */
 x_rpcbuf_t dixBuildConnectionBlock(int maxscreens);
 
