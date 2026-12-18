@@ -123,15 +123,21 @@ class QueryPictFormatsReply:
       numFormats(4) numScreens(4) numDepths(4) numVisuals(4)
       numSubpixel(4) pad(4)
 
-    Followed by numFormats xPictFormInfo entries (28 bytes each).
+    Followed by numFormats xPictFormInfo entries (28 bytes each), then for
+    each screen: nDepth(4) fallback(4), for each depth: depth(1) pad(1)
+    nPictVisuals(2) pad(4), for each visual: visual(4) format(4).
     """
 
     formats: list[PictFormInfo]
+    # visual ID -> PictFormat ID, for the visuals of all screens
+    visual_formats: dict[int, int] = field(default_factory=dict)
 
     @classmethod
     def from_reply(cls, data: bytes, byte_order: str = "<") -> "QueryPictFormatsReply":
         """Parse an X11Reply's raw data into a QueryPictFormatsReply."""
         num_formats = struct.unpack_from(f"{byte_order}I", data, 8)[0]
+
+        num_screens = struct.unpack_from(f"{byte_order}I", data, 12)[0]
 
         formats = []
         for i in range(num_formats):
@@ -140,7 +146,26 @@ class QueryPictFormatsReply:
                 break
             formats.append(PictFormInfo.from_bytes(data, off, byte_order))
 
-        return cls(formats=formats)
+        visual_formats = {}
+        off = 32 + num_formats * PictFormInfo.SIZE
+        for _ in range(num_screens):
+            if off + 8 > len(data):
+                break
+            num_depths = struct.unpack_from(f"{byte_order}I", data, off)[0]
+            off += 8
+            for _ in range(num_depths):
+                if off + 8 > len(data):
+                    break
+                num_visuals = struct.unpack_from(f"{byte_order}H", data, off + 2)[0]
+                off += 8
+                for _ in range(num_visuals):
+                    if off + 8 > len(data):
+                        break
+                    visual, fmt = struct.unpack_from(f"{byte_order}II", data, off)
+                    visual_formats[visual] = fmt
+                    off += 8
+
+        return cls(formats=formats, visual_formats=visual_formats)
 
 
 @dataclass
