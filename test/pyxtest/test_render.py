@@ -6,7 +6,7 @@ import time
 
 import pytest
 from proto import render
-from xclient import Extension, X11Error, X11Reply
+from xclient import Extension, RawX11Connection, X11Error, X11Reply
 
 
 @pytest.fixture
@@ -223,3 +223,65 @@ class TestRenderSetPictureFilter:
             f"SetPictureFilter returned error(s): {errors} - "
             "filter params not byte-swapped → BadMatch"
         )
+
+
+class TestRenderIndexedFormats:
+    """Tests for the picture formats of a visual with a colormap."""
+
+    @pytest.fixture
+    def xserver_args(self):
+        # A screen with 256 colours: the root visual is PseudoColor.
+        return ["-screen", "0", "320x240x8"]
+
+    def test_pseudocolor_screen_has_render(self, xvfb):
+        """
+        PictureInitIndexedFormat() passed 0 as the client to
+        dixCreateColormap(). That function takes a ClientPtr and returns
+        BadMatch for NULL, so the picture formats of a PseudoColor visual
+        were not set up: a screen with depth 8 had no RENDER extension.
+
+        Start Xvfb with a screen of depth 8. RENDER must be there, the
+        root visual must have an indexed picture format with a colormap,
+        and a picture of the root window in that format must work.
+
+        Fixed by passing serverClient to dixCreateColormap().
+        """
+        with RawX11Connection(xvfb.display_num) as conn:
+            if conn.root_depth != 8:
+                pytest.skip("The screen does not have depth 8")
+
+            ext = conn.query_extension(Extension.RENDER)
+            assert ext, "No RENDER extension on a screen with depth 8"
+
+            req = render.QueryVersionRequest(opcode=ext.opcode)
+            conn.send_request(req)
+            conn.recv_response(timeout=5.0)
+
+            req = render.QueryPictFormatsRequest(opcode=ext.opcode)
+            conn.send_request(req)
+            resp = conn.recv_response(timeout=5.0)
+            assert isinstance(resp, X11Reply), "QueryPictFormats failed"
+            reply = render.QueryPictFormatsReply.from_reply(resp.data)
+
+            format_id = reply.visual_formats.get(conn.root_visual)
+            assert format_id, "The root visual has no picture format"
+            fmt = next(f for f in reply.formats if f.id == format_id)
+            # type 0 is PictTypeIndexed
+            assert fmt.type == 0 and fmt.depth == 8, (
+                f"The root visual does not have an indexed format: {fmt}"
+            )
+            assert fmt.colormap != 0, "The indexed format has no colormap"
+
+            pic = conn.alloc_id()
+            req = render.CreatePictureRequest(
+                opcode=ext.opcode,
+                picture_id=pic,
+                drawable=conn.root_window,
+                format_id=format_id,
+            )
+            conn.send_request(req)
+            responses = conn.flush_responses(timeout=0.5)
+
+            assert xvfb.is_alive, "Server crashed"
+            errors = [r for r in responses if isinstance(r, X11Error)]
+            assert len(errors) == 0, f"CreatePicture failed: {errors}"
