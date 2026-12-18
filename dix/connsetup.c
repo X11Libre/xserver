@@ -96,7 +96,6 @@ Bool dixGetClientScreenView(ClientPtr client,
         unsigned int num_available = screenInfo.numScreens;
         unsigned int num_visible = 0;
 
-
         view = calloc(1, sizeof(*view));
         if (!view)
             return FALSE;
