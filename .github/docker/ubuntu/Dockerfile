@@ -36,7 +36,7 @@ WORKDIR /src
 
 # apt build dependencies (same list the ubuntu-install-pkg action uses)
 RUN apt-get update && \
-    ./.github/scripts/ubuntu/install-pkg.sh && \
+    bash ./.github/scripts/ubuntu/install-pkg.sh && \
     rm -rf /var/lib/apt/lists/*
 
 # from-source prereqs (rendercheck, libxcvt, xorgproto, xts, piglit,
