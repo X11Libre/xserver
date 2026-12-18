@@ -51,6 +51,7 @@
 
 #include "xf86.h"
 #include "xf86Priv.h"
+#include "xf86_priv.h"
 #include "xf86_OSproc.h"
 #include "compiler.h"
 #include "xf86Pci.h"
@@ -521,9 +522,14 @@ ms_platform_probe(DriverPtr driver,
 
     if (probe_hw(path, dev, NULL)) {
         scrn = xf86AllocateScreen(driver, scr_flags);
-        if (xf86IsEntitySharable(entity_num))
-            xf86SetEntityShared(entity_num);
+        if (!scrn)
+            return FALSE;
         xf86AddEntityToScreen(scrn, entity_num);
+        if (entity_num == -1 || !scrn->numEntities ||
+            scrn->entityList[0] != entity_num) {
+            xf86DeleteScreen(scrn);
+            return FALSE;
+        }
 
         ms_setup_scrn_hooks(scrn);
 

@@ -74,7 +74,7 @@ extern pmWait (*xf86PMConfirmEventToOs) (int fd, pmEvent event);
 
 /* xf86Helper.c */
 void xf86DeleteDriver(int drvIndex);
-void xf86DeleteScreen(ScrnInfoPtr pScrn);
+extern _X_EXPORT void xf86DeleteScreen(ScrnInfoPtr pScrn);
 void xf86LogInit(void);
 void xf86CloseLog(enum ExitCode error);
 
