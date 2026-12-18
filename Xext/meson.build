@@ -34,6 +34,7 @@ subdir('panoramiX')
 subdir('present')
 subdir('render')
 subdir('composite')
+subdir('iris')
 if build_xwin or build_xquartz
     subdir('pseudoramiX')
 endif

@@ -28,10 +28,766 @@
 #include <dix-config.h>
 
 #include <assert.h>
+#include <math.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #include "glamor/glamor_priv.h"
+#include "glamor/glamor_egl_priv.h"
+#include "glamor/glamor_hdr.h"
+#include "glamor/glamor_hdr_shader.h"
 #include "os/bug_priv.h"
+
+struct _GlamorHDRBufferRec {
+    glamor_screen_private *glamor_priv;
+    GLuint texture;
+    GLuint framebuffer;
+    int width;
+    int height;
+};
+
+
+/** Compile one HDR shader, logging the driver diagnostic on failure. */
+static GLuint glamor_hdr_compile_shader(GLenum type, const char *source)
+{
+    GLuint shader;
+    GLint compiled;
+    GLint log_length;
+
+    shader = glCreateShader(type);
+    if (!shader) {
+        return 0;
+    }
+
+    glShaderSource(shader, 1, &source, NULL);
+    glCompileShader(shader);
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &compiled);
+    if (compiled) {
+        return shader;
+    }
+
+    glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &log_length);
+    if (log_length > 1) {
+        char *log = calloc(1, log_length);
+
+        if (log) {
+            glGetShaderInfoLog(shader, log_length, NULL, log);
+            ErrorF("glamor HDR shader compilation failed: %s\n", log);
+            free(log);
+        }
+    }
+
+    glDeleteShader(shader);
+    return 0;
+}
+
+/** Build the HDR shader program and its private full-screen triangle state. */
+static bool glamor_hdr_program_create(glamor_screen_private *glamor_priv)
+{
+    static const GLfloat vertices[] = {
+        -1.0f, -1.0f, 0.0f, 0.0f,
+         1.0f, -1.0f, 1.0f, 0.0f,
+         1.0f,  1.0f, 1.0f, 1.0f,
+        -1.0f, -1.0f, 0.0f, 0.0f,
+         1.0f,  1.0f, 1.0f, 1.0f,
+        -1.0f,  1.0f, 0.0f, 1.0f,
+    };
+    const char *vertex_source;
+    const char *fragment_source;
+    GLuint vertex_shader = 0;
+    GLuint fragment_shader = 0;
+    GLint linked;
+    GLint old_vao;
+    GLint old_array_buffer;
+    GLuint program = 0;
+    GLuint vao = 0;
+    GLuint vbo = 0;
+    GLint source_texture_uniform;
+    GLint source_to_working_uniform;
+    GLint relative_scale_uniform;
+    GLint transfer_function_uniform;
+    GLint component_range_uniform;
+    GLint component_bits_uniform;
+    GLint alpha_mode_uniform;
+    bool success = false;
+
+    if (glamor_priv->hdr_program) {
+        return true;
+    }
+
+    glamor_make_current(glamor_priv);
+    if (epoxy_gl_version() < 30) {
+        return false;
+    }
+
+    vertex_source = glamor_priv->is_gles ?
+        glamor_hdr_vertex_shader_es : glamor_hdr_vertex_shader_gl;
+    fragment_source = glamor_priv->is_gles ?
+        glamor_hdr_fragment_shader_es : glamor_hdr_fragment_shader_gl;
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &old_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &old_array_buffer);
+
+    vertex_shader = glamor_hdr_compile_shader(GL_VERTEX_SHADER, vertex_source);
+    if (!vertex_shader) {
+        goto out;
+    }
+
+    fragment_shader = glamor_hdr_compile_shader(GL_FRAGMENT_SHADER,
+                                                 fragment_source);
+    if (!fragment_shader) {
+        goto out;
+    }
+
+    program = glCreateProgram();
+    if (!program) {
+        goto out;
+    }
+
+    glAttachShader(program, vertex_shader);
+    glAttachShader(program, fragment_shader);
+    glBindAttribLocation(program, 0, "position");
+    glBindAttribLocation(program, 1, "texcoord");
+    glLinkProgram(program);
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (!linked) {
+        GLint log_length;
+
+        glGetProgramiv(program, GL_INFO_LOG_LENGTH, &log_length);
+        if (log_length > 1) {
+            char *log = calloc(1, log_length);
+
+            if (log) {
+                glGetProgramInfoLog(program, log_length, NULL, log);
+                ErrorF("glamor HDR shader link failed: %s\n", log);
+                free(log);
+            }
+        }
+        goto out;
+    }
+
+    source_texture_uniform =
+        glGetUniformLocation(program, "source_texture");
+    source_to_working_uniform =
+        glGetUniformLocation(program, "source_to_working");
+    relative_scale_uniform =
+        glGetUniformLocation(program, "relative_scale");
+    transfer_function_uniform =
+        glGetUniformLocation(program, "transfer_function");
+    component_range_uniform =
+        glGetUniformLocation(program, "component_range");
+    component_bits_uniform =
+        glGetUniformLocation(program, "component_bits");
+    alpha_mode_uniform =
+        glGetUniformLocation(program, "alpha_mode");
+    if (source_texture_uniform < 0 ||
+        source_to_working_uniform < 0 ||
+        relative_scale_uniform < 0 ||
+        transfer_function_uniform < 0 ||
+        component_range_uniform < 0 ||
+        component_bits_uniform < 0 ||
+        alpha_mode_uniform < 0) {
+        goto out;
+    }
+
+    glGenVertexArrays(1, &vao);
+    glGenBuffers(1, &vbo);
+    if (!vao || !vbo) {
+        goto out;
+    }
+
+    glBindVertexArray(vao);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE,
+                          4 * sizeof(GLfloat), (const void *) 0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE,
+                          4 * sizeof(GLfloat),
+                          (const void *) (2 * sizeof(GLfloat)));
+    if (glGetError() != GL_NO_ERROR) {
+        goto out;
+    }
+    success = true;
+
+out:
+    glBindVertexArray(old_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, old_array_buffer);
+    if (vertex_shader) {
+        glDeleteShader(vertex_shader);
+    }
+    if (fragment_shader) {
+        glDeleteShader(fragment_shader);
+    }
+    if (!success) {
+        if (vbo) {
+            glDeleteBuffers(1, &vbo);
+        }
+        if (vao) {
+            glDeleteVertexArrays(1, &vao);
+        }
+        if (program) {
+            glDeleteProgram(program);
+        }
+        return false;
+    }
+
+    glamor_priv->hdr_program = program;
+    glamor_priv->hdr_vao = vao;
+    glamor_priv->hdr_vbo = vbo;
+    glamor_priv->hdr_source_texture_uniform = source_texture_uniform;
+    glamor_priv->hdr_source_to_working_uniform = source_to_working_uniform;
+    glamor_priv->hdr_relative_scale_uniform = relative_scale_uniform;
+    glamor_priv->hdr_transfer_function_uniform = transfer_function_uniform;
+    glamor_priv->hdr_component_range_uniform = component_range_uniform;
+    glamor_priv->hdr_component_bits_uniform = component_bits_uniform;
+    glamor_priv->hdr_alpha_mode_uniform = alpha_mode_uniform;
+    return true;
+}
+
+GlamorHDRBufferPtr glamor_hdr_buffer_create(ScreenPtr screen, int width, int height)
+{
+    glamor_screen_private *glamor_priv;
+    GlamorHDRBufferPtr buffer;
+    GLint old_draw_framebuffer;
+    GLint old_read_framebuffer;
+    GLint old_texture;
+    GLenum status;
+    GLenum error;
+    bool old_suppress_gl_out_of_memory_logging;
+
+    if (!screen || width <= 0 || height <= 0) {
+        return NULL;
+    }
+
+    glamor_priv = glamor_get_screen_private(screen);
+    if (!glamor_priv || width > glamor_priv->max_fbo_size ||
+        height > glamor_priv->max_fbo_size) {
+        return NULL;
+    }
+
+    glamor_make_current(glamor_priv);
+    if (epoxy_gl_version() < 30 ||
+        (glamor_priv->is_gles && epoxy_gl_version() < 32 &&
+         !epoxy_has_gl_extension("GL_EXT_color_buffer_float"))) {
+        return NULL;
+    }
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &old_draw_framebuffer);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &old_read_framebuffer);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_texture);
+
+    buffer = calloc(1, sizeof(*buffer));
+    if (!buffer) {
+        return NULL;
+    }
+
+    buffer->glamor_priv = glamor_priv;
+    buffer->width = width;
+    buffer->height = height;
+
+    glGenTextures(1, &buffer->texture);
+    if (!buffer->texture) {
+        goto failure;
+    }
+
+    glBindTexture(GL_TEXTURE_2D, buffer->texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    old_suppress_gl_out_of_memory_logging =
+        glamor_priv->suppress_gl_out_of_memory_logging;
+    glamor_priv->suppress_gl_out_of_memory_logging = true;
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, width, height, 0,
+                 GL_RGBA, GL_HALF_FLOAT, NULL);
+    glamor_priv->suppress_gl_out_of_memory_logging =
+        old_suppress_gl_out_of_memory_logging;
+    error = glGetError();
+    if (error != GL_NO_ERROR) {
+        goto failure;
+    }
+
+    glGenFramebuffers(1, &buffer->framebuffer);
+    if (!buffer->framebuffer) {
+        goto failure;
+    }
+
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, buffer->framebuffer);
+    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                           GL_TEXTURE_2D, buffer->texture, 0);
+    status = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
+    if (status != GL_FRAMEBUFFER_COMPLETE ||
+        !glamor_hdr_program_create(glamor_priv)) {
+        goto failure;
+    }
+
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, old_draw_framebuffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, old_read_framebuffer);
+    glBindTexture(GL_TEXTURE_2D, old_texture);
+    glamor_priv->hdr_buffer_count++;
+    return buffer;
+
+failure:
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, old_draw_framebuffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, old_read_framebuffer);
+    glBindTexture(GL_TEXTURE_2D, old_texture);
+    if (buffer->framebuffer) {
+        glDeleteFramebuffers(1, &buffer->framebuffer);
+    }
+    if (buffer->texture) {
+        glDeleteTextures(1, &buffer->texture);
+    }
+    free(buffer);
+    return NULL;
+}
+
+void glamor_hdr_buffer_destroy(void *data)
+{
+    GlamorHDRBufferPtr buffer = data;
+    glamor_screen_private *glamor_priv;
+    GLint old_draw_framebuffer;
+    GLint old_read_framebuffer;
+    GLint old_texture;
+
+    if (!buffer) {
+        return;
+    }
+
+    glamor_priv = buffer->glamor_priv;
+    glamor_make_current(glamor_priv);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &old_draw_framebuffer);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &old_read_framebuffer);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_texture);
+    if (old_draw_framebuffer == (GLint) buffer->framebuffer) {
+        old_draw_framebuffer = 0;
+    }
+    if (old_read_framebuffer == (GLint) buffer->framebuffer) {
+        old_read_framebuffer = 0;
+    }
+    if (old_texture == (GLint) buffer->texture) {
+        old_texture = 0;
+    }
+    glDeleteFramebuffers(1, &buffer->framebuffer);
+    glDeleteTextures(1, &buffer->texture);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, old_draw_framebuffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, old_read_framebuffer);
+    glBindTexture(GL_TEXTURE_2D, old_texture);
+    assert(glamor_priv->hdr_buffer_count > 0);
+    glamor_priv->hdr_buffer_count--;
+    free(buffer);
+}
+
+unsigned int glamor_hdr_buffer_texture(GlamorHDRBufferPtr buffer)
+{
+    return buffer ? buffer->texture : 0;
+}
+
+unsigned int glamor_hdr_buffer_framebuffer(GlamorHDRBufferPtr buffer)
+{
+    return buffer ? buffer->framebuffer : 0;
+}
+
+int glamor_hdr_buffer_width(GlamorHDRBufferPtr buffer)
+{
+    return buffer ? buffer->width : 0;
+}
+
+int glamor_hdr_buffer_height(GlamorHDRBufferPtr buffer)
+{
+    return buffer ? buffer->height : 0;
+}
+
+bool glamor_hdr_buffer_export(ScreenPtr screen, GlamorHDRBufferPtr buffer,
+                              GlamorHDRBufferExportRec *export)
+{
+    GlamorEGLBufferExportRec egl_export = { .fd = -1 };
+    int producer_fence_fd;
+
+    if (!screen || !buffer || !export ||
+        buffer->glamor_priv != glamor_get_screen_private(screen)) {
+        return false;
+    }
+
+    export->dma_buf_fd = -1;
+    export->producer_fence_fd = -1;
+    if (!glamor_egl_export_texture(screen, buffer->texture, &egl_export)) {
+        return false;
+    }
+
+    producer_fence_fd = glamor_egl_flush_fence_fd(screen);
+    if (producer_fence_fd < 0) {
+        close(egl_export.fd);
+        return false;
+    }
+
+    export->fourcc = egl_export.fourcc;
+    export->modifier = egl_export.modifier;
+    export->stride = egl_export.stride;
+    export->offset = egl_export.offset;
+    export->dma_buf_fd = egl_export.fd;
+    export->producer_fence_fd = producer_fence_fd;
+    return true;
+}
+
+bool glamor_hdr_buffer_queue_release_fence(ScreenPtr screen, int fd)
+{
+    return glamor_egl_queue_fence_wait(screen, fd);
+}
+
+
+/** Release the per-screen HDR shader resources before the GL context closes. */
+void glamor_hdr_fini(ScreenPtr screen)
+{
+    glamor_screen_private *glamor_priv;
+    GLint old_program;
+    GLint old_vao;
+    GLint old_array_buffer;
+
+    if (!screen) {
+        return;
+    }
+
+    glamor_priv = glamor_get_screen_private(screen);
+    if (!glamor_priv || !glamor_priv->hdr_program) {
+        return;
+    }
+
+    glamor_make_current(glamor_priv);
+    assert(glamor_priv->hdr_buffer_count == 0);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &old_program);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &old_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &old_array_buffer);
+    if (old_program == (GLint) glamor_priv->hdr_program) {
+        old_program = 0;
+    }
+    if (old_vao == (GLint) glamor_priv->hdr_vao) {
+        old_vao = 0;
+    }
+    if (old_array_buffer == (GLint) glamor_priv->hdr_vbo) {
+        old_array_buffer = 0;
+    }
+
+    glDeleteBuffers(1, &glamor_priv->hdr_vbo);
+    glDeleteVertexArrays(1, &glamor_priv->hdr_vao);
+    glDeleteProgram(glamor_priv->hdr_program);
+    glUseProgram(old_program);
+    glBindVertexArray(old_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, old_array_buffer);
+
+    glamor_priv->hdr_program = 0;
+    glamor_priv->hdr_vao = 0;
+    glamor_priv->hdr_vbo = 0;
+}
+
+/**
+ * Verify that GLAMOR's normalized texture channels match a packed RGB layout.
+ * Only native formats with a known GLAMOR upload mapping are accepted.
+ */
+bool glamor_hdr_pixmap_rgb_layout_supported(PixmapPtr source,
+                                             unsigned int bits_per_pixel,
+                                             const uint8_t offsets[4],
+                                             const uint8_t widths[4])
+{
+    glamor_screen_private *glamor_priv;
+    const struct glamor_format *format;
+    uint8_t expected_offsets[4];
+    uint8_t expected_widths[4];
+    CARD32 expected_render_format;
+    GLenum expected_internalformat;
+    GLenum expected_format;
+    GLenum expected_type;
+
+    if (!source || !offsets || !widths ||
+        source->drawable.bitsPerPixel != bits_per_pixel) {
+        return false;
+    }
+
+    glamor_priv = glamor_get_screen_private(source->drawable.pScreen);
+    format = glamor_format_for_pixmap(source);
+    if (!glamor_priv || !format) {
+        return false;
+    }
+
+    switch (source->drawable.depth) {
+    case 16:
+        expected_render_format = PIXMAN_r5g6b5;
+        expected_internalformat = GL_RGB;
+        expected_format = GL_RGB;
+        expected_type = GL_UNSIGNED_SHORT_5_6_5;
+        expected_offsets[0] = 11;
+        expected_offsets[1] = 5;
+        expected_offsets[2] = 0;
+        expected_offsets[3] = 0;
+        expected_widths[0] = 5;
+        expected_widths[1] = 6;
+        expected_widths[2] = 5;
+        expected_widths[3] = 0;
+        break;
+    case 24:
+        expected_render_format = PIXMAN_x8r8g8b8;
+        expected_internalformat = glamor_priv->is_gles ? GL_BGRA : GL_RGBA;
+        expected_format = GL_BGRA;
+        expected_type = glamor_priv->is_gles ?
+            GL_UNSIGNED_BYTE : GL_UNSIGNED_INT_8_8_8_8_REV;
+        expected_offsets[0] = 16;
+        expected_offsets[1] = 8;
+        expected_offsets[2] = 0;
+        expected_offsets[3] = 0;
+        expected_widths[0] = 8;
+        expected_widths[1] = 8;
+        expected_widths[2] = 8;
+        expected_widths[3] = 0;
+        break;
+    case 30:
+        expected_render_format = glamor_priv->is_gles ?
+            PIXMAN_x2b10g10r10 : PIXMAN_x2r10g10b10;
+        expected_internalformat = GL_RGB10_A2;
+        expected_format = glamor_priv->is_gles ? GL_RGBA : GL_BGRA;
+        expected_type = GL_UNSIGNED_INT_2_10_10_10_REV;
+        expected_offsets[0] = glamor_priv->is_gles ? 0 : 20;
+        expected_offsets[1] = 10;
+        expected_offsets[2] = glamor_priv->is_gles ? 20 : 0;
+        expected_offsets[3] = 0;
+        expected_widths[0] = 10;
+        expected_widths[1] = 10;
+        expected_widths[2] = 10;
+        expected_widths[3] = 0;
+        break;
+    case 32:
+        expected_render_format = PIXMAN_a8r8g8b8;
+        expected_internalformat = glamor_priv->is_gles ? GL_BGRA : GL_RGBA;
+        expected_format = GL_BGRA;
+        expected_type = glamor_priv->is_gles ?
+            GL_UNSIGNED_BYTE : GL_UNSIGNED_INT_8_8_8_8_REV;
+        expected_offsets[0] = 16;
+        expected_offsets[1] = 8;
+        expected_offsets[2] = 0;
+        expected_offsets[3] = 24;
+        expected_widths[0] = 8;
+        expected_widths[1] = 8;
+        expected_widths[2] = 8;
+        expected_widths[3] = 8;
+        break;
+    default:
+        return false;
+    }
+
+    if (format->render_format != expected_render_format ||
+        format->internalformat != expected_internalformat ||
+        format->format != expected_format || format->type != expected_type) {
+        return false;
+    }
+
+    for (unsigned int channel = 0; channel < 4; channel++) {
+        if (offsets[channel] != expected_offsets[channel] ||
+            widths[channel] != expected_widths[channel]) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/**
+ * Transform an RGB Pixmap into the buffer's linear BT.2020/D65 RGBA16F target.
+ * The source texture exposes normalized R/G/B components. Studio-Swing is
+ * supported for equal-width channels from 8 through 16 bits. The matrix is
+ * column-major. PQ relative_scale is 1/203; relative-light sources use their
+ * selected white level divided by 203. GPU work completes before return.
+ */
+bool glamor_hdr_buffer_transform_rgb(ScreenPtr screen,
+                                GlamorHDRBufferPtr buffer,
+                                PixmapPtr source,
+                                const float source_to_working[9],
+                                float relative_scale,
+                                enum GlamorHDRTransferFunction transfer,
+                                enum GlamorHDRComponentRange range,
+                                unsigned int component_bits,
+                                enum GlamorHDRAlphaMode alpha_mode)
+{
+    glamor_screen_private *glamor_priv;
+    GLuint source_texture;
+    GLint old_draw_framebuffer;
+    GLint old_read_framebuffer;
+    GLint old_program;
+    GLint old_vao;
+    GLint old_array_buffer;
+    GLint old_active_texture;
+    GLint old_texture0;
+    GLint old_viewport[4];
+    GLboolean old_blend;
+    GLboolean old_logic_op = GL_FALSE;
+    GLboolean old_scissor;
+    GLboolean old_depth;
+    GLboolean old_stencil;
+    GLboolean old_cull;
+    GLboolean old_dither;
+    GLboolean old_rasterizer_discard;
+    GLboolean old_sample_alpha_to_coverage;
+    GLboolean old_sample_coverage;
+    GLboolean old_color_mask[4];
+    GLenum error;
+    bool success = false;
+
+    if (!screen || !buffer || !source || !source_to_working ||
+        buffer->glamor_priv != glamor_get_screen_private(screen) ||
+        source->drawable.pScreen != screen ||
+        source->drawable.width != buffer->width ||
+        source->drawable.height != buffer->height ||
+        !isfinite(relative_scale) || relative_scale <= 0.0f ||
+        transfer < GLAMOR_HDR_TRANSFER_LINEAR ||
+        transfer > GLAMOR_HDR_TRANSFER_PQ ||
+        range < GLAMOR_HDR_COMPONENT_RANGE_FULL ||
+        range > GLAMOR_HDR_COMPONENT_RANGE_STUDIO_SWING ||
+        alpha_mode < GLAMOR_HDR_ALPHA_NONE ||
+        alpha_mode > GLAMOR_HDR_ALPHA_PREMULTIPLIED_LINEAR ||
+        (range == GLAMOR_HDR_COMPONENT_RANGE_STUDIO_SWING &&
+         (component_bits < 8 || component_bits > 16))) {
+        return false;
+    }
+
+    for (unsigned int i = 0; i < 9; i++) {
+        if (!isfinite(source_to_working[i])) {
+            return false;
+        }
+    }
+
+    source_texture = glamor_get_pixmap_texture(source);
+    if (!source_texture || source_texture == buffer->texture) {
+        return false;
+    }
+
+    glamor_priv = buffer->glamor_priv;
+    if (!glamor_priv->hdr_program || !glamor_priv->hdr_vao) {
+        return false;
+    }
+
+    glamor_make_current(glamor_priv);
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &old_draw_framebuffer);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &old_read_framebuffer);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &old_program);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &old_vao);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &old_array_buffer);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &old_active_texture);
+    glGetIntegerv(GL_VIEWPORT, old_viewport);
+    old_blend = glIsEnabled(GL_BLEND);
+    if (!glamor_priv->is_gles) {
+        old_logic_op = glIsEnabled(GL_COLOR_LOGIC_OP);
+    }
+    old_scissor = glIsEnabled(GL_SCISSOR_TEST);
+    old_depth = glIsEnabled(GL_DEPTH_TEST);
+    old_stencil = glIsEnabled(GL_STENCIL_TEST);
+    old_cull = glIsEnabled(GL_CULL_FACE);
+    old_dither = glIsEnabled(GL_DITHER);
+    old_rasterizer_discard = glIsEnabled(GL_RASTERIZER_DISCARD);
+    old_sample_alpha_to_coverage = glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    old_sample_coverage = glIsEnabled(GL_SAMPLE_COVERAGE);
+    glGetBooleanv(GL_COLOR_WRITEMASK, old_color_mask);
+
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &old_texture0);
+
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, buffer->framebuffer);
+    glViewport(0, 0, buffer->width, buffer->height);
+    glDisable(GL_BLEND);
+    if (!glamor_priv->is_gles) {
+        glDisable(GL_COLOR_LOGIC_OP);
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_DITHER);
+    glDisable(GL_RASTERIZER_DISCARD);
+    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    glDisable(GL_SAMPLE_COVERAGE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+
+    glUseProgram(glamor_priv->hdr_program);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, source_texture);
+    glUniform1i(glamor_priv->hdr_source_texture_uniform, 0);
+    glUniformMatrix3fv(glamor_priv->hdr_source_to_working_uniform, 1, GL_FALSE,
+                       source_to_working);
+    glUniform1f(glamor_priv->hdr_relative_scale_uniform, relative_scale);
+    glUniform1i(glamor_priv->hdr_transfer_function_uniform, transfer);
+    glUniform1i(glamor_priv->hdr_component_range_uniform, range);
+    glUniform1i(glamor_priv->hdr_component_bits_uniform, component_bits);
+    glUniform1i(glamor_priv->hdr_alpha_mode_uniform, alpha_mode);
+    glBindVertexArray(glamor_priv->hdr_vao);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glFinish();
+    error = glGetError();
+    success = error == GL_NO_ERROR;
+
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, old_draw_framebuffer);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, old_read_framebuffer);
+    glViewport(old_viewport[0], old_viewport[1],
+               old_viewport[2], old_viewport[3]);
+    glColorMask(old_color_mask[0], old_color_mask[1],
+                old_color_mask[2], old_color_mask[3]);
+    if (old_blend) {
+        glEnable(GL_BLEND);
+    } else {
+        glDisable(GL_BLEND);
+    }
+    if (!glamor_priv->is_gles) {
+        if (old_logic_op) {
+            glEnable(GL_COLOR_LOGIC_OP);
+        } else {
+            glDisable(GL_COLOR_LOGIC_OP);
+        }
+    }
+    if (old_scissor) {
+        glEnable(GL_SCISSOR_TEST);
+    } else {
+        glDisable(GL_SCISSOR_TEST);
+    }
+    if (old_depth) {
+        glEnable(GL_DEPTH_TEST);
+    } else {
+        glDisable(GL_DEPTH_TEST);
+    }
+    if (old_stencil) {
+        glEnable(GL_STENCIL_TEST);
+    } else {
+        glDisable(GL_STENCIL_TEST);
+    }
+    if (old_cull) {
+        glEnable(GL_CULL_FACE);
+    } else {
+        glDisable(GL_CULL_FACE);
+    }
+    if (old_dither) {
+        glEnable(GL_DITHER);
+    } else {
+        glDisable(GL_DITHER);
+    }
+    if (old_rasterizer_discard) {
+        glEnable(GL_RASTERIZER_DISCARD);
+    } else {
+        glDisable(GL_RASTERIZER_DISCARD);
+    }
+    if (old_sample_alpha_to_coverage) {
+        glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    } else {
+        glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    }
+    if (old_sample_coverage) {
+        glEnable(GL_SAMPLE_COVERAGE);
+    } else {
+        glDisable(GL_SAMPLE_COVERAGE);
+    }
+
+    glUseProgram(old_program);
+    glBindVertexArray(old_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, old_array_buffer);
+    glBindTexture(GL_TEXTURE_2D, old_texture0);
+    glActiveTexture(old_active_texture);
+
+    return success;
+}
 
 void
 glamor_destroy_fbo(glamor_screen_private *glamor_priv,
@@ -348,7 +1104,7 @@ glamor_pixmap_ensure_fbo(PixmapPtr pixmap, int flag)
         fbo = glamor_create_fbo(glamor_priv, pixmap, pixmap->drawable.width,
                                 pixmap->drawable.height, flag);
         if (fbo == NULL)
-            return FALSE;
+            return false;
 
         glamor_pixmap_attach_fbo(pixmap, fbo);
     }
@@ -361,7 +1117,7 @@ glamor_pixmap_ensure_fbo(PixmapPtr pixmap, int flag)
 
         if (flag != GLAMOR_CREATE_FBO_NO_FBO && pixmap_priv->fbo->fb == 0)
             if (glamor_pixmap_ensure_fb(glamor_priv, pixmap_priv->fbo) != 0)
-                return FALSE;
+                return false;
     }
 
     return TRUE;
