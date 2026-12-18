@@ -35,6 +35,10 @@ MakePredeclaredAtoms(void)
 {
 __END__
 
-( grep '@' < "$INPUT" ) | ( while IFS= read -r l ; do do_line $l ; done ) >> "$OUTPUT"
+while IFS= read -r l ; do
+    case "$l" in
+        *@*) do_line $l ;;
+    esac
+done < "$INPUT" >> "$OUTPUT"
 
 echo "}" >> "$OUTPUT"
