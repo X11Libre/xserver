@@ -619,6 +619,13 @@ AddSubResourceSizeSpec(void *value,
                        void *cdata)
 {
     ConstructResourceBytesCtx *ctx = cdata;
+    ClientPtr resClient = dixClientForXID(id);
+
+    if (!resClient ||
+        dixCallClientAccessCallback(ctx->sendClient, resClient,
+                                    DixReadAccess) != Success) {
+        return;
+    }
 
     if (ctx->status == Success) {
         xXResResourceSizeSpec **prevCrossRef =
@@ -681,6 +688,14 @@ static void
 AddResourceSizeValue(void *ptr, XID id, RESTYPE type, void *cdata)
 {
     ConstructResourceBytesCtx *ctx = cdata;
+    ClientPtr resClient = dixClientForXID(id);
+
+    if (!resClient ||
+        dixCallClientAccessCallback(ctx->sendClient, resClient,
+                                    DixReadAccess) != Success) {
+        return;
+    }
+
     if (ctx->status == Success &&
         !ht_find(ctx->visitedResources, &id)) {
         Bool ok = TRUE;
@@ -852,7 +867,9 @@ ConstructResourceBytes(XID aboutClient,
 {
     if (aboutClient) {
         ClientPtr client = dixClientForXID(aboutClient);
-        if (!client) {
+        if (!client ||
+            dixCallClientAccessCallback(ctx->sendClient, client,
+                                        DixReadAccess) != Success) {
             ctx->sendClient->errorValue = aboutClient;
             return BadValue;
         }
