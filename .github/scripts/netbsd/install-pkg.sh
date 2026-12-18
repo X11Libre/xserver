@@ -10,64 +10,76 @@ export PATH="$PATH:/usr/sbin:/sbin:/usr/local/sbin"
 
 NETBSD_RELEASE="11.0"
 NETBSD_ARCH="amd64"
-PKGSRC_ARCH="x86_64"
-
-# Install pkgin if not present
-if ! command -v pkgin >/dev/null 2>&1; then
-    echo "Installing pkgin..."
-    MIRRORS="
-    https://ftp.netbsd.org/pub/pkgsrc/packages/NetBSD/${PKGSRC_ARCH}/${NETBSD_RELEASE}/All
-    https://cdn.netbsd.org/pub/pkgsrc/packages/NetBSD/${PKGSRC_ARCH}/${NETBSD_RELEASE}/All
-    "
-    for mirror in $MIRRORS; do
-        echo "Trying pkgin from $mirror"
-        export PKG_PATH="$mirror"
-        if pkg_add -v pkgin; then
-            echo "pkgin installed from $mirror"
-            break
-        fi
-    done
-    if ! command -v pkgin >/dev/null 2>&1; then
-        echo "Failed to install pkgin"
-        exit 1
-    fi
+# Keep the release, architecture and quarterly branch selected by the VM
+# image, but do not assume its CDN hostname is reachable from the runner.
+pkg_repos=$(sed -n 's/^PKG_PATH=//p' /etc/pkg_install.conf | tail -n 1)
+if [ -z "$pkg_repos" ]; then
+    echo "ERROR: no NetBSD package repository configured"
+    exit 1
 fi
 
-# Configure pkgin repositories (use .conf extension)
+# Strip the configured host and try the official pkgsrc mirrors with the
+# exact same package tree. A repository is usable only if its summary can
+# actually be fetched.
+pkg_repo=${pkg_repos%%;*}
+case "$pkg_repo" in
+    https://*) pkg_path=${pkg_repo#https://*/} ;;
+    *)
+        echo "ERROR: unexpected NetBSD PKG_PATH: $pkg_repo"
+        exit 1
+        ;;
+esac
+if [ -z "$pkg_path" ] || [ "$pkg_path" = "$pkg_repo" ]; then
+    echo "ERROR: cannot extract package path from PKG_PATH: $pkg_repo"
+    exit 1
+fi
+
+PKGSRC_MIRRORS="
+https://ftp.NetBSD.org
+https://mirrorservice.org/sites/ftp.netbsd.org
+https://ftp.jaist.ac.jp
+https://mirror.planetunix.net
+https://cdn.NetBSD.org
+"
+
+selected_repo=
+for base in $PKGSRC_MIRRORS; do
+    url="$base/$pkg_path"
+    echo "Checking NetBSD package repository $url"
+    if ! ftp -o /dev/null -q 30 "$url/pkg_summary.gz"; then
+        echo "Repository unavailable: $url"
+        continue
+    fi
+
+    if ! command -v pkgin >/dev/null 2>&1; then
+        echo "Installing pkgin from $url..."
+        if ! PKG_PATH="$url" pkg_add -v pkgin; then
+            echo "Could not install pkgin from $url"
+            continue
+        fi
+    fi
+
+    selected_repo=$url
+    break
+done
+
+if [ -z "$selected_repo" ]; then
+    echo "ERROR: no official NetBSD package mirror serves $pkg_path"
+    exit 1
+fi
+
+# pkgin must use one working repository; a single stale mirror makes
+# pkgin update fail even when another repository is healthy.
+unset PKG_PATH
 rm -f /usr/pkg/etc/pkgin/repositories.conf
 rm -f /etc/pkgin/repositories.conf
 mkdir -p /usr/pkg/etc/pkgin
 mkdir -p /etc/pkgin
-
-# pkgin fails as a whole when one repository's summary cannot be fetched,
-# so list only mirrors that serve it. Base ftp(1) speaks https.
-reachable_repos() {
-    for base in https://ftp.netbsd.org https://cdn.netbsd.org; do
-        url="$base/pub/pkgsrc/packages/NetBSD/${PKGSRC_ARCH}/$1/All"
-        if ftp -o /dev/null -q 30 "$url/pkg_summary.gz" >/dev/null 2>&1; then
-            echo "$url"
-        fi
-    done
-}
-
-repos=$(reachable_repos "$NETBSD_RELEASE")
-if [ -z "$repos" ]; then
-    echo "No NetBSD ${NETBSD_RELEASE} package mirror answered, falling back to NetBSD 10.0 repositories..."
-    repos=$(reachable_repos 10.0)
-fi
-if [ -z "$repos" ]; then
-    echo "ERROR: no NetBSD package mirror answered"
-    exit 1
-fi
-echo "$repos" > /usr/pkg/etc/pkgin/repositories.conf
+echo "$selected_repo" > /usr/pkg/etc/pkgin/repositories.conf
 cp /usr/pkg/etc/pkgin/repositories.conf /etc/pkgin/repositories.conf
-
-# Unset PKG_REPOS so pkgin reads repositories.conf (one URL per line)
 unset PKG_REPOS
 
-# Update package database
-echo "Updating pkgin from:"
-cat /usr/pkg/etc/pkgin/repositories.conf
+echo "Updating pkgin from $selected_repo"
 pkgin update
 
 # X11 binary sets
