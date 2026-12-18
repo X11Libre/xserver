@@ -865,6 +865,18 @@ typedef Bool (*DixClientScreenViewProc)(ClientPtr client,
 Bool dixSetClientScreenViewProc(DixClientScreenViewProc proc);
 
 /*
+ * Optionally project generic setup data for a resolved client screen view.
+ * The callback may adjust the per-client setup buffer, but must not mutate
+ * the supplied screen list or any physical ScreenRec fields.
+ */
+typedef Bool (*DixClientScreenSetupProc)(ClientPtr client,
+                                         x_rpcbuf_t *rpcbuf,
+                                         ScreenPtr const *screens,
+                                         unsigned int numScreens);
+
+Bool dixSetClientScreenSetupProc(DixClientScreenSetupProc proc);
+
+/*
  * Return the retained, read-only ordered screen view for a client.
  * The returned array remains owned by DIX and valid until client destruction.
  */
