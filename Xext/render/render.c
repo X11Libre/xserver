@@ -200,13 +200,22 @@ ProcRenderQueryPictFormats(ClientPtr client)
 
     X_REQUEST_HEAD_STRUCT(xRenderQueryPictFormatsReq);
 
-    /* that's the user-visible number of roots instead of number of actual
-       screens present in the server (eg. for Xinerama or NEXUS). */
-    int numScreens = screenInfo.numRoots;
+    ScreenPtr const *screens;
+    unsigned int numScreens;
+
+#ifdef XINERAMA
+    if (PanoramiXIsEnabled()) {
+        screens = screenInfo.screens;
+        numScreens = screenInfo.numRoots;
+    }
+    else
+#endif /* XINERAMA */
+    if (!dixGetClientScreenView(client, &screens, &numScreens))
+        return BadImplementation;
 
     ndepth = nformat = nvisual = 0;
     for (unsigned int walkScreenIdx = 0; walkScreenIdx < numScreens; walkScreenIdx++) {
-        ScreenPtr walkScreen = screenInfo.screens[walkScreenIdx];
+        ScreenPtr walkScreen = screens[walkScreenIdx];
         for (d = 0; d < walkScreen->numDepths; d++) {
             pDepth = walkScreen->allowedDepths + d;
             ++ndepth;
@@ -239,7 +248,7 @@ ProcRenderQueryPictFormats(ClientPtr client)
         return BadAlloc;
 
     for (unsigned int walkScreenIdx = 0; walkScreenIdx < numScreens; walkScreenIdx++) {
-        ScreenPtr walkScreen = screenInfo.screens[walkScreenIdx];
+        ScreenPtr walkScreen = screens[walkScreenIdx];
         PictureScreenPtr ps = GetPictureScreenIfSet(walkScreen);
         if (ps) {
             size_t idx;
@@ -281,7 +290,7 @@ ProcRenderQueryPictFormats(ClientPtr client)
 
     pictScreen = (xPictScreen *) pictForm;
     for (unsigned int walkScreenIdx = 0; walkScreenIdx < numScreens; walkScreenIdx++) {
-        ScreenPtr walkScreen = screenInfo.screens[walkScreenIdx];
+        ScreenPtr walkScreen = screens[walkScreenIdx];
         pictDepth = (xPictDepth *) (pictScreen + 1);
         pictScreen->nDepth = 0; /* counting in here */
         for (d = 0; d < walkScreen->numDepths; d++) {
@@ -326,7 +335,7 @@ ProcRenderQueryPictFormats(ClientPtr client)
     pictSubpixel = (CARD32 *) pictScreen;
 
     for (unsigned int walkScreenIdx = 0; walkScreenIdx < numSubpixel; walkScreenIdx++) {
-        ScreenPtr walkScreen = screenInfo.screens[walkScreenIdx];
+        ScreenPtr walkScreen = screens[walkScreenIdx];
         PictureScreenPtr ps = GetPictureScreenIfSet(walkScreen);
         if (ps)
             *pictSubpixel = ps->subpixel;
