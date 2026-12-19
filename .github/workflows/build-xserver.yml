@@ -483,6 +483,7 @@ jobs:
                             .github/scripts/conf.sh \
                             .github/scripts/util.sh \
                             .github/scripts/git-smart-checkout.sh \
+                        ; printf 'refresh-month=%s\n' "$(date -u +%Y-%m)" \
                         | sha256sum | cut -c1-16)
                   echo "tag=$tag" >> "$GITHUB_OUTPUT"
             - name: Log in to GHCR
@@ -719,6 +720,7 @@ jobs:
                       sha256sum .github/docker/mingw32/Dockerfile \
                           .github/actions/build-container-image/action.yml \
                           .github/actions/build-mingw32-image/action.yml
+                      printf 'refresh-month=%s\n' "$(date -u +%Y-%m)"
                   } | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/tag"
                   echo "tag=$(cat "$RUNNER_TEMP/tag")" >> "$GITHUB_OUTPUT"
             - name: Log in to GHCR
@@ -1256,6 +1258,7 @@ jobs:
                           .github/scripts/alpine/install-pkg.sh \
                           .github/actions/build-container-image/action.yml \
                           .github/actions/build-alpine-image/action.yml
+                      printf 'refresh-month=%s\n' "$(date -u +%Y-%m)"
                   } | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/tag"
                   echo "tag=$(cat "$RUNNER_TEMP/tag")" >> "$GITHUB_OUTPUT"
             - name: Log in to GHCR
@@ -1322,7 +1325,12 @@ jobs:
         steps:
             - uses: actions/checkout@v6
             - id: tag
-              run: echo "tag=$(sha256sum .github/docker/gentoo/Dockerfile .github/actions/build-container-image/action.yml .github/actions/build-gentoo-image/action.yml | sha256sum | awk '{print $1}')" >> "$GITHUB_OUTPUT"
+              run: |
+                  tag=$({
+                      printf 'refresh-month=%s\n' "$(date -u +%Y-%m)"
+                      sha256sum .github/docker/gentoo/Dockerfile .github/actions/build-container-image/action.yml .github/actions/build-gentoo-image/action.yml
+                  } | sha256sum | awk '{print $1}')
+                  echo "tag=$tag" >> "$GITHUB_OUTPUT"
             - name: Log in to GHCR
               run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
             - name: Build, publish and verify Gentoo image
