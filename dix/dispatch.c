@@ -3430,7 +3430,7 @@ ProcForceScreenSaver(ClientPtr client)
 int
 ProcNoOperation(ClientPtr client)
 {
-    REQUEST_AT_LEAST_SIZE(xReq);
+    X_REQUEST_HEAD_AT_LEAST(xReq);
 
     /* noop -- don't do anything */
     return Success;
