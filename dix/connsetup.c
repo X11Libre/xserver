@@ -137,15 +137,14 @@ void x_rpcbuf_write_xPixmapFormat(x_rpcbuf_t *rpcbuf, PixmapFormatPtr pPixmapFor
     x_rpcbuf_write_CARD8s(rpcbuf, (CARD8*)&format, sizeof(format));
 }
 
-x_rpcbuf_t dixBuildConnectionBlock(int maxscreens)
+x_rpcbuf_t dixBuildConnectionBlockForScreens(ScreenPtr const *screens,
+                                             int numScreens)
 {
     const char VendorString[] = "XLibre";
-
-    if (!maxscreens) {
-        maxscreens = screenInfo.numScreens;
-    }
-
     x_rpcbuf_t rpcbuf = { 0 };
+
+    if (!screens || numScreens <= 0)
+        return (x_rpcbuf_t) { .error = true };
 
     xConnSetup setup = {
         /* Leave off the ridBase and ridMask, these must be sent with
@@ -161,7 +160,7 @@ x_rpcbuf_t dixBuildConnectionBlock(int maxscreens)
 
         .bitmapBitOrder = screenInfo.bitmapBitOrder,
         .motionBufferSize = NumMotionEvents(),
-        .numRoots = maxscreens,
+        .numRoots = numScreens,
         .nbytesVendor = strlen(VendorString),
         .numFormats = screenInfo.numPixmapFormats,
         .maxRequestSize = MAX_REQUEST_SIZE,
@@ -175,7 +174,9 @@ x_rpcbuf_t dixBuildConnectionBlock(int maxscreens)
         x_rpcbuf_write_xPixmapFormat(&rpcbuf, &(screenInfo.formats[i]));
     }
 
-    DIX_FOR_N_SCREENS(0, maxscreens, {
+    for (int i = 0; i < numScreens; i++) {
+        ScreenPtr walkScreen = screens[i];
+
         x_rpcbuf_write_xWindowRoot(&rpcbuf, walkScreen);
 
         DepthPtr pDepth = walkScreen->allowedDepths;
@@ -189,9 +190,21 @@ x_rpcbuf_t dixBuildConnectionBlock(int maxscreens)
                 x_rpcbuf_write_xVisualInfo(&rpcbuf, pVisual);
             }
         }
-    });
+    }
 
     return rpcbuf;
+}
+
+x_rpcbuf_t dixBuildConnectionBlock(int maxscreens)
+{
+    if (maxscreens <= 0) {
+        maxscreens = screenInfo.numScreens;
+    }
+    else if (maxscreens > screenInfo.numScreens) {
+        maxscreens = screenInfo.numScreens;
+    }
+
+    return dixBuildConnectionBlockForScreens(screenInfo.screens, maxscreens);
 }
 
 char *dixNewConnectionInfoBlock(ClientPtr pClient, size_t *sz, size_t *scrOffset)
