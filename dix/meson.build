@@ -10,6 +10,7 @@ srcs_dix = [
     'display.c',
     'dixfonts.c',
     'main.c',
+    '../nexus/nexus-mapping.c',
     'dixutils.c',
     'enterleave.c',
     'events.c',
