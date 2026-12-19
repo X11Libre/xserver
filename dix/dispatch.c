@@ -1526,7 +1526,10 @@ ProcSetDashes(ClientPtr client)
     X_REQUEST_FIELD_CARD16(dashOffset);
     X_REQUEST_FIELD_CARD16(nDashes);
 
-    REQUEST_FIXED_SIZE(xSetDashesReq, stuff->nDashes);
+    char *dashes;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(dashes, stuff->nDashes);
+    X_REQUEST_VAR_END();
     if (stuff->nDashes == 0) {
         client->errorValue = 0;
         return BadValue;
@@ -1540,7 +1543,7 @@ ProcSetDashes(ClientPtr client)
      * or there was a dash segment of 0. */
     client->errorValue = 0;
     return SetDashes(pGC, stuff->dashOffset, stuff->nDashes,
-                     (unsigned char *) &stuff[1]);
+                     (unsigned char *) dashes);
 }
 
 int
