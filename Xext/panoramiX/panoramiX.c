@@ -567,64 +567,64 @@ PanoramiXExtensionInit(void)
     PanoramiXCompositeInit();
 }
 
-x_rpcbuf_t PanoramiXCreateConnectionBlock(void)
+static Bool PanoramiXProjectConnectionBlock(x_rpcbuf_t *rpcbuf,
+                                              ScreenPtr masterScreen)
 {
-    /*
-     *  Do normal CreateConnectionBlock but faking it for only one screen
-     */
-
-    if (!PanoramiXNumDepths) {
+    if (!PanoramiXNumDepths || !PanoramiXDepths) {
         ErrorF("Xinerama error: No common visuals\n");
-        return (x_rpcbuf_t) { .error = true };
+        return FALSE;
     }
 
     bool disable_backing_store = FALSE;
-
-    ScreenPtr masterScreen = dixGetMasterScreen();
     DIX_FOR_EACH_SCREEN({
-        if (!walkScreenIdx)
-            continue;  /* skip the first one */
+        if (walkScreen == masterScreen)
+            continue;
 
         if (walkScreen->rootDepth != masterScreen->rootDepth) {
             ErrorF("Xinerama error: Root window depths differ\n");
-            return (x_rpcbuf_t) { .error = true };
+            return FALSE;
         }
         if (walkScreen->backingStoreSupport !=
             masterScreen->backingStoreSupport)
             disable_backing_store = TRUE;
     });
 
-    if (disable_backing_store) {
-        DIX_FOR_EACH_SCREEN({
-            walkScreen->backingStoreSupport = NotUseful;
-        });
-    }
+    if (rpcbuf->error || !rpcbuf->buffer)
+        return FALSE;
 
-    x_rpcbuf_t rpcbuf = dixBuildConnectionBlock(1);
-    if (rpcbuf.error)
-        return rpcbuf;
+    size_t screenDataOffset = dixConnBlockScreenStart(rpcbuf->buffer);
+    xWindowRoot *root = (xWindowRoot *) (rpcbuf->buffer + screenDataOffset);
+    size_t length = screenDataOffset + sizeof(xWindowRoot);
 
-    size_t screenDataOffset = dixConnBlockScreenStart(rpcbuf.buffer);
-
-    xWindowRoot *root = (xWindowRoot *) (rpcbuf.buffer + screenDataOffset);
-    int length = screenDataOffset + sizeof(xWindowRoot);
-
-    /* overwrite the connection block */
     root->nDepths = PanoramiXNumDepths;
+    for (int i = 0; i < PanoramiXNumDepths; i++) {
+        DepthPtr commonDepth = &PanoramiXDepths[i];
+        size_t visualBytes = commonDepth->numVids * sizeof(xVisualType);
 
-    for (unsigned int walkScreenIdx = 0; walkScreenIdx < PanoramiXNumDepths; walkScreenIdx++) {
-        xDepth *depth = (xDepth *) (rpcbuf.buffer + length);
-        depth->depth = PanoramiXDepths[walkScreenIdx].depth;
-        depth->nVisuals = PanoramiXDepths[walkScreenIdx].numVids;
+        if (commonDepth->numVids && (!commonDepth->vids || !PanoramiXVisuals ||
+                                     !PanoramiXNumVisuals))
+            return FALSE;
+
+        if (length + sizeof(xDepth) + visualBytes > rpcbuf->wpos)
+            return FALSE;
+
+        xDepth *depth = (xDepth *) (rpcbuf->buffer + length);
+        depth->depth = commonDepth->depth;
+        depth->nVisuals = commonDepth->numVids;
         length += sizeof(xDepth);
-        xVisualType *visual = (xVisualType *) (rpcbuf.buffer + length);
+        xVisualType *visual = (xVisualType *) (rpcbuf->buffer + length);
 
         for (int j = 0; j < depth->nVisuals; j++, visual++) {
-            visual->visualID = PanoramiXDepths[walkScreenIdx].vids[j];
+            visual->visualID = commonDepth->vids[j];
 
             VisualPtr pVisual;
             for (pVisual = PanoramiXVisuals;
-                 pVisual->vid != visual->visualID; pVisual++);
+                 pVisual < PanoramiXVisuals + PanoramiXNumVisuals; pVisual++) {
+                if (pVisual->vid == visual->visualID)
+                    break;
+            }
+            if (pVisual == PanoramiXVisuals + PanoramiXNumVisuals)
+                return FALSE;
 
             visual->class = pVisual->class;
             visual->bitsPerRGB = pVisual->bitsPerRGBValue;
@@ -634,12 +634,11 @@ x_rpcbuf_t PanoramiXCreateConnectionBlock(void)
             visual->blueMask = pVisual->blueMask;
         }
 
-        length += (depth->nVisuals * sizeof(xVisualType));
+        length += visualBytes;
     }
 
-    /*
-     *  OK, change some dimensions so it looks as if it were one big screen
-     */
+    if (disable_backing_store)
+        root->backingStore = NotUseful;
 
     int old_width = root->pixWidth;
     int old_height = root->pixHeight;
@@ -650,6 +649,52 @@ x_rpcbuf_t PanoramiXCreateConnectionBlock(void)
     float height_mult = (1.0 * root->pixHeight) / old_height;
     root->mmWidth *= width_mult;
     root->mmHeight *= height_mult;
+
+    return TRUE;
+}
+
+static Bool PanoramiXClientScreenView(ClientPtr client,
+                                      ScreenPtr const *available,
+                                      unsigned int num_available,
+                                      ScreenPtr *visible,
+                                      unsigned int *num_visible)
+{
+    ScreenPtr masterScreen = dixGetMasterScreen();
+
+    for (unsigned int i = 0; i < num_available; i++) {
+        if (available[i] == masterScreen) {
+            visible[0] = masterScreen;
+            *num_visible = 1;
+            return TRUE;
+        }
+    }
+
+    return FALSE;
+}
+
+static Bool PanoramiXClientSetupProjection(ClientPtr client,
+                                           x_rpcbuf_t *rpcbuf,
+                                           ScreenPtr const *screens,
+                                           unsigned int numScreens)
+{
+    if (numScreens != 1 || screens[0] != dixGetMasterScreen())
+        return FALSE;
+
+    return PanoramiXProjectConnectionBlock(rpcbuf, screens[0]);
+}
+
+x_rpcbuf_t PanoramiXCreateConnectionBlock(void)
+{
+    ScreenPtr masterScreen = dixGetMasterScreen();
+    x_rpcbuf_t rpcbuf = dixBuildConnectionBlockForScreens(&masterScreen, 1);
+
+    if (rpcbuf.error)
+        return rpcbuf;
+
+    if (!PanoramiXProjectConnectionBlock(&rpcbuf, masterScreen)) {
+        x_rpcbuf_clear(&rpcbuf);
+        return (x_rpcbuf_t) { .error = true };
+    }
 
     return rpcbuf;
 }
@@ -767,6 +812,10 @@ PanoramiXConsolidate(void)
     for (int i = 0; i < masterScreen->numVisuals; i++)
         PanoramiXMaybeAddVisual(pVisual++);
 
+    if (!dixSetClientScreenViewProc(PanoramiXClientScreenView) ||
+        !dixSetClientScreenSetupProc(PanoramiXClientSetupProjection))
+        FatalError("PanoramiX cannot register its client screen view: another virtual-screen provider may already be active, or client views were resolved too early");
+
     PanoramiXRes *root = calloc(1, sizeof(PanoramiXRes));
     if (!root)
         return;
@@ -801,6 +850,7 @@ PanoramiXConsolidate(void)
     AddResource(defmap->info[0].id, XRT_COLORMAP, defmap);
 
     CallCallbacks(&PanoramiXConsolidateCallback, NULL);
+
 }
 
 VisualID
