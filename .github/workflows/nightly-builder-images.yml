@@ -33,7 +33,7 @@ jobs:
                             .github/scripts/conf.sh \
                             .github/scripts/util.sh \
                             .github/scripts/git-smart-checkout.sh; \
-                        printf 'refresh-month=%s\\n' "$(date -u +%Y-%m)"; \
+                        printf 'refresh-month=%s\n' "$(date -u +%Y-%m)"; \
                         } | sha256sum | cut -c1-16)
                   echo "tag=$tag" >> "$GITHUB_OUTPUT"
             - name: Log in to GHCR
@@ -60,7 +60,7 @@ jobs:
             - id: tag
               run: |
                   tag=$({
-                      printf 'refresh-month=%s\\n' "$(date -u +%Y-%m)"
+                      printf 'refresh-month=%s\n' "$(date -u +%Y-%m)"
                       sha256sum .github/docker/gentoo/Dockerfile .github/actions/build-container-image/action.yml .github/actions/build-gentoo-image/action.yml
                   } | sha256sum | awk '{print $1}')
                   echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -90,7 +90,7 @@ jobs:
               run: |
                   tag=$({
                       sha256sum .github/docker/alpine/Dockerfile .github/scripts/alpine/install-pkg.sh .github/actions/build-container-image/action.yml .github/actions/build-alpine-image/action.yml
-                      printf 'refresh-month=%s\\n' "$(date -u +%Y-%m)"
+                      printf 'refresh-month=%s\n' "$(date -u +%Y-%m)"
                   } | sha256sum | awk '{print $1}')
                   echo "tag=$tag" >> "$GITHUB_OUTPUT"
             - name: Log in to GHCR
@@ -115,7 +115,7 @@ jobs:
                   tag=$({
                       git ls-files -z .github/scripts | sort -z | xargs -0 sha256sum
                       sha256sum .github/docker/mingw32/Dockerfile .github/actions/build-container-image/action.yml .github/actions/build-mingw32-image/action.yml
-                      printf 'refresh-month=%s\\n' "$(date -u +%Y-%m)"
+                      printf 'refresh-month=%s\n' "$(date -u +%Y-%m)"
                   } | sha256sum | awk '{print $1}')
                   echo "tag=$tag" >> "$GITHUB_OUTPUT"
             - name: Log in to GHCR
