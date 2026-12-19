@@ -1359,6 +1359,19 @@ jobs:
         steps:
             - uses: actions/checkout@v6
             - uses: ./.github/actions/ubuntu-pkg-cache
+            - name: Probe upstream DragonFlyBSD image on this runner
+              id: dragonflybsd-base-probe
+              continue-on-error: true
+              uses: vmactions/dragonflybsd-vm@ed222d3c8318756aed312e4b587895fd5e7a5ce1
+              with:
+                  release: "6.4.2"
+                  data-dir: ${{ runner.temp }}/vmactions-data-dragonflybsd-base-probe
+                  disable-cache: true
+                  debug: true
+                  run: uname -a
+            - name: Report upstream DragonFlyBSD image probe
+              if: always()
+              run: echo "DragonFlyBSD upstream image probe: ${{ steps.dragonflybsd-base-probe.outcome }}" >> "$GITHUB_STEP_SUMMARY"
             - name: Log in to GHCR
               run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
             - name: Pull prepared dragonflybsd VM image
@@ -1491,6 +1504,19 @@ jobs:
         steps:
             - uses: actions/checkout@v6
             - uses: ./.github/actions/ubuntu-pkg-cache
+            - name: Probe upstream NetBSD image on this runner
+              id: netbsd-base-probe
+              continue-on-error: true
+              uses: vmactions/netbsd-vm@23095856822c813685ced0d03995f48c3eda7816
+              with:
+                  release: "11.0"
+                  data-dir: ${{ runner.temp }}/vmactions-data-netbsd-base-probe
+                  disable-cache: true
+                  debug: true
+                  run: uname -a
+            - name: Report upstream NetBSD image probe
+              if: always()
+              run: echo "NetBSD upstream image probe: ${{ steps.netbsd-base-probe.outcome }}" >> "$GITHUB_STEP_SUMMARY"
             - name: Log in to GHCR
               run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
             - name: Pull prepared netbsd VM image
@@ -1626,6 +1652,19 @@ jobs:
         steps:
             - uses: actions/checkout@v6
             - uses: ./.github/actions/ubuntu-pkg-cache
+            - name: Probe upstream OpenIndiana image on this runner
+              id: openindiana-base-probe
+              continue-on-error: true
+              uses: vmactions/openindiana-vm@f99553f834551ab768a42a60c18f49e470a3c05e
+              with:
+                  release: "202604-build"
+                  data-dir: ${{ runner.temp }}/vmactions-data-openindiana-base-probe
+                  disable-cache: true
+                  debug: true
+                  run: uname -a
+            - name: Report upstream OpenIndiana image probe
+              if: always()
+              run: echo "OpenIndiana upstream image probe: ${{ steps.openindiana-base-probe.outcome }}" >> "$GITHUB_STEP_SUMMARY"
             - name: Log in to GHCR
               run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
             - name: Pull prepared openindiana VM image
@@ -1677,6 +1716,19 @@ jobs:
         steps:
             - uses: actions/checkout@v6
             - uses: ./.github/actions/ubuntu-pkg-cache
+            - name: Probe upstream OpenBSD image on this runner
+              id: openbsd-base-probe
+              continue-on-error: true
+              uses: vmactions/openbsd-vm@8d9d17bf45996ae21f866a5fff65eae1fe9e694c
+              with:
+                  release: "7.8"
+                  data-dir: ${{ runner.temp }}/vmactions-data-openbsd-base-probe
+                  disable-cache: true
+                  debug: true
+                  run: uname -a
+            - name: Report upstream OpenBSD image probe
+              if: always()
+              run: echo "OpenBSD upstream image probe: ${{ steps.openbsd-base-probe.outcome }}" >> "$GITHUB_STEP_SUMMARY"
             - name: Log in to GHCR
               run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
             - name: Pull prepared openbsd VM image
