@@ -1,0 +1,130 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+name: Nightly builder image refresh
+
+on:
+    schedule:
+        - cron: '23 3 * * *'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+    packages: write
+
+# Do not cancel a running refresh: it checks whether upstream package
+# repositories and base images can still produce usable builder environments.
+concurrency:
+    group: nightly-builder-images
+    cancel-in-progress: false
+
+jobs:
+    ubuntu:
+        if: github.repository == 'X11Libre/xserver' && github.ref == 'refs/heads/master'
+        runs-on: ubuntu-latest
+        timeout-minutes: 90
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: |
+                  tag=$({ git ls-files -s -- \
+                            .github/docker/ubuntu/Dockerfile \
+                            .github/scripts/ubuntu/install-pkg.sh \
+                            .github/scripts/ubuntu/install-prereq.sh \
+                            .github/scripts/conf.sh \
+                            .github/scripts/util.sh \
+                            .github/scripts/git-smart-checkout.sh; \
+                        printf 'refresh-month=%s\\n' "$(date -u +%Y-%m)"; \
+                        } | sha256sum | cut -c1-16)
+                  echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Rebuild, publish and verify Ubuntu image
+              env:
+                  IMAGE: ghcr.io/x11libre/xserver-ubuntu-build
+                  TAG: ${{ steps.tag.outputs.tag }}
+              run: |
+                  set -euo pipefail
+                  docker build --pull --no-cache -f .github/docker/ubuntu/Dockerfile -t "$IMAGE:$TAG" .
+                  docker push "$IMAGE:$TAG"
+                  docker pull "$IMAGE:$TAG"
+                  docker run --rm "$IMAGE:$TAG" sh -ec 'command -v meson && command -v ninja && command -v git && test -d /opt/x11 && test -d /opt/x11-build'
+                  docker tag "$IMAGE:$TAG" "$IMAGE:latest"
+                  docker push "$IMAGE:latest"
+
+    gentoo:
+        if: github.repository == 'X11Libre/xserver' && github.ref == 'refs/heads/master'
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: |
+                  tag=$({
+                      printf 'refresh-month=%s\\n' "$(date -u +%Y-%m)"
+                      sha256sum .github/docker/gentoo/Dockerfile .github/actions/build-container-image/action.yml .github/actions/build-gentoo-image/action.yml
+                  } | sha256sum | awk '{print $1}')
+                  echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Rebuild, publish and verify Gentoo image
+              uses: ./.github/actions/build-gentoo-image
+              with:
+                  image: ghcr.io/x11libre/xserver-gentoo-deps
+                  tag: ${{ steps.tag.outputs.tag }}
+                  rebuild: "true"
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v git
+            - name: Update Gentoo latest tag
+              run: |
+                  image=ghcr.io/x11libre/xserver-gentoo-deps
+                  docker tag "$image:${{ steps.tag.outputs.tag }}" "$image:latest"
+                  docker push "$image:latest"
+
+    alpine:
+        if: github.repository == 'X11Libre/xserver' && github.ref == 'refs/heads/master'
+        runs-on: ubuntu-latest
+        timeout-minutes: 60
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: |
+                  tag=$({
+                      sha256sum .github/docker/alpine/Dockerfile .github/scripts/alpine/install-pkg.sh .github/actions/build-container-image/action.yml .github/actions/build-alpine-image/action.yml
+                      printf 'refresh-month=%s\\n' "$(date -u +%Y-%m)"
+                  } | sha256sum | awk '{print $1}')
+                  echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Rebuild, publish and verify Alpine image
+              uses: ./.github/actions/build-alpine-image
+              with:
+                  image: ghcr.io/x11libre/xserver-alpine-build
+                  tag: ${{ steps.tag.outputs.tag }}
+                  rebuild: "true"
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v node && command -v git && test -x /usr/local/src/install-pkg.sh
+
+    mingw32:
+        if: github.repository == 'X11Libre/xserver' && github.ref == 'refs/heads/master'
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: |
+                  tag=$({
+                      git ls-files -z .github/scripts | sort -z | xargs -0 sha256sum
+                      sha256sum .github/docker/mingw32/Dockerfile .github/actions/build-container-image/action.yml .github/actions/build-mingw32-image/action.yml
+                      printf 'refresh-month=%s\\n' "$(date -u +%Y-%m)"
+                  } | sha256sum | awk '{print $1}')
+                  echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Rebuild, publish and verify MinGW32 image
+              uses: ./.github/actions/build-mingw32-image
+              with:
+                  image: ghcr.io/x11libre/xserver-mingw32-build
+                  tag: ${{ steps.tag.outputs.tag }}
+                  rebuild: "true"
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v flex && command -v bison && command -v i686-w64-mingw32-gcc && test -d /usr/i686-w64-mingw32/lib
