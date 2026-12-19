@@ -2218,9 +2218,9 @@ glamor_egl_set_glvnd_vendor(ScreenPtr screen)
     renderer = (const char*)glGetString(GL_RENDERER);
 
     if (!glamor_egl->glvnd_vendor) {
-        if (renderer && strstr(renderer, "NVIDIA")) {
+        if (renderer && (strstr(renderer, "NVIDIA") && strstr(renderer, "zink Vulkan") == NULL ) ) {
             glamor_set_glvnd_vendor(screen, "nvidia");
-        } else if (vendor && strstr(vendor, "NVIDIA")) {
+        } else if (vendor && (strstr(vendor, "NVIDIA") && strstr(renderer, "Mesa") == NULL )) {
             glamor_set_glvnd_vendor(screen, "nvidia");
         } else {
             glamor_set_glvnd_vendor(screen, "mesa");
@@ -2461,11 +2461,11 @@ glamor_egl_device_get_name(EGLDeviceEXT device)
     if (epoxy_extension_in_string(dev_ext, "EGL_EXT_device_query_name")) {
         const char *egl_renderer = eglQueryDeviceStringEXT(device, EGL_RENDERER_EXT);
         if (egl_renderer) {
-            return strstr(egl_renderer, "NVIDIA") ? "nvidia" : "mesa";
+            return (strstr(egl_renderer, "NVIDIA") && strstr(egl_renderer,"zink Vulkan") == NULL) ? "nvidia" : "mesa";
         }
         const char *egl_vendor = eglQueryDeviceStringEXT(device, EGL_VENDOR);
         if (egl_vendor) {
-            return strstr(egl_vendor, "NVIDIA") ? "nvidia" : "mesa";
+            return (strstr(egl_vendor, "NVIDIA") && strstr(egl_vendor, "Mesa") == NULL ) ? "nvidia" : "mesa";
         }
     }
 #endif
