@@ -202,13 +202,6 @@ static int ProcRenderQueryPictFormats(ClientPtr client)
     ScreenPtr const *screens;
     unsigned int numScreens;
 
-#ifdef XINERAMA
-    if (PanoramiXIsEnabled()) {
-        screens = screenInfo.screens;
-        numScreens = screenInfo.numRoots;
-    }
-    else
-#endif /* XINERAMA */
     if (!dixGetClientScreenView(client, &screens, &numScreens))
         return BadImplementation;
 
