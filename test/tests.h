@@ -30,6 +30,8 @@ const testfunc_t* input_test(void);
 const testfunc_t* list_test(void);
 const testfunc_t* list_zeroinit_test(void);
 const testfunc_t* misc_test(void);
+/** Return the NEXUS mapping unit-test cases. */
+const testfunc_t* nexus_mapping_test(void);
 const testfunc_t* sha1_test(void);
 const testfunc_t* signal_logging_test(void);
 const testfunc_t* string_test(void);
