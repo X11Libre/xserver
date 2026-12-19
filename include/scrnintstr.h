@@ -557,8 +557,11 @@ typedef struct _Screen {
     RestackWindowProcPtr RestackWindow;
     PaintWindowProcPtr PaintWindow;
 
-    /* Pixmap procedures */
-
+    /*
+     * DDX callbacks: drivers provide these procedures. Callers must use
+     * dixDestroyPixmap() to release a pixmap so DIX can manage its references
+     * and invoke the DestroyPixmap callback when the pixmap is really freed.
+     */
     CreatePixmapProcPtr CreatePixmap;
     DestroyPixmapProcPtr DestroyPixmap;
 
