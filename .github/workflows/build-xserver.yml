@@ -2164,3 +2164,5 @@ jobs:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   tag: ${{ github.ref_name }}
               run: .github/scripts/github/make-release
+
+# Temporary push trigger for validating PR 4726's prepared BSD VM images.
