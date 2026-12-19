@@ -2307,20 +2307,23 @@ ProcImageText16(ClientPtr client)
     DrawablePtr pDraw;
     GCPtr pGC;
 
-    X_REQUEST_HEAD_NO_CHECK(xImageTextReq);
+    X_REQUEST_HEAD_AT_LEAST(xImageTextReq);
     X_REQUEST_FIELD_CARD32(drawable);
     X_REQUEST_FIELD_CARD32(gc);
     X_REQUEST_FIELD_CARD16(x);
     X_REQUEST_FIELD_CARD16(y);
 
-    REQUEST_FIXED_SIZE(xImageTextReq, stuff->nChars << 1);
+    char *chars;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(chars, stuff->nChars << 1);
+    X_REQUEST_VAR_END();
     VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
 
     return ImageText(client,
                     pDraw,
                     pGC,
                     stuff->nChars,
-                    (unsigned char *) &stuff[1],
+                    (unsigned char *) chars,
                     stuff->x, stuff->y, stuff->reqType, stuff->drawable);
 }
 
