@@ -50,6 +50,7 @@
 #include "os/osdep.h"
 
 #include "os.h"
+#include "os/xrealloc_priv.h"
 #include "servermd.h"
 #include "pixmapstr.h"
 #include "windowstr.h"
@@ -81,9 +82,15 @@ xf86AddDriver(DriverPtr driver, void *module, int flags)
     if (xf86DriverList == NULL)
         xf86NumDrivers = 0;
 
+    xrealloc_result result =
+        xreallocarrayzero(xf86DriverList, xf86NumDrivers,
+                          xf86NumDrivers + 1, sizeof(DriverPtr));
+    if (!result.success) {
+        ErrorF("xf86AddDriver: out of memory\n");
+        return;
+    }
+    xf86DriverList = result.ptr;
     xf86NumDrivers++;
-    xf86DriverList = XNFreallocarray(xf86DriverList,
-                                     xf86NumDrivers, sizeof(DriverPtr));
     xf86DriverList[xf86NumDrivers - 1] = XNFalloc(sizeof(DriverRec));
     *xf86DriverList[xf86NumDrivers - 1] = *driver;
     xf86DriverList[xf86NumDrivers - 1]->module = module;
@@ -114,10 +121,15 @@ xf86AddInputDriver(InputDriverPtr driver, void *module, int flags)
     if (xf86InputDriverList == NULL)
         xf86NumInputDrivers = 0;
 
+    xrealloc_result result =
+        xreallocarrayzero(xf86InputDriverList, xf86NumInputDrivers,
+                          xf86NumInputDrivers + 1, sizeof(InputDriverPtr));
+    if (!result.success) {
+        ErrorF("xf86AddInputDriver: out of memory\n");
+        return;
+    }
+    xf86InputDriverList = result.ptr;
     xf86NumInputDrivers++;
-    xf86InputDriverList = XNFreallocarray(xf86InputDriverList,
-                                          xf86NumInputDrivers,
-                                          sizeof(InputDriverPtr));
     xf86InputDriverList[xf86NumInputDrivers - 1] =
         XNFalloc(sizeof(InputDriverRec));
     *xf86InputDriverList[xf86NumInputDrivers - 1] = *driver;
@@ -161,9 +173,13 @@ xf86AllocateScreen(DriverPtr drv, int flags)
     if (flags & XF86_ALLOCATE_GPU_SCREEN) {
         if (xf86GPUScreens == NULL)
             xf86NumGPUScreens = 0;
-        i = xf86NumGPUScreens++;
-        xf86GPUScreens = XNFreallocarray(xf86GPUScreens, xf86NumGPUScreens,
-                                         sizeof(ScrnInfoPtr));
+        i = xf86NumGPUScreens;
+        xrealloc_result result =
+            xreallocarrayzero(xf86GPUScreens, i, i + 1, sizeof(ScrnInfoPtr));
+        if (!result.success)
+            return NULL;
+        xf86GPUScreens = result.ptr;
+        xf86NumGPUScreens++;
         xf86GPUScreens[i] = XNFcallocarray(1, sizeof(ScrnInfoRec));
         pScrn = xf86GPUScreens[i];
         pScrn->scrnIndex = i + GPU_SCREEN_OFFSET;      /* Changes when a screen is removed */
@@ -172,9 +188,13 @@ xf86AllocateScreen(DriverPtr drv, int flags)
         if (xf86Screens == NULL)
             xf86NumScreens = 0;
 
-        i = xf86NumScreens++;
-        xf86Screens = XNFreallocarray(xf86Screens, xf86NumScreens,
-                                      sizeof(ScrnInfoPtr));
+        i = xf86NumScreens;
+        xrealloc_result result =
+            xreallocarrayzero(xf86Screens, i, i + 1, sizeof(ScrnInfoPtr));
+        if (!result.success)
+            return NULL;
+        xf86Screens = result.ptr;
+        xf86NumScreens++;
         xf86Screens[i] = XNFcallocarray(1, sizeof(ScrnInfoRec));
         pScrn = xf86Screens[i];
 
@@ -405,14 +425,14 @@ xf86SetDepthBpp(ScrnInfoPtr scrp, int depth, int dummy, int fbbpp,
                         scrp->depth = xf86SetIntOption(device->options,
                                                        "DefaultDepth", -1);
                         scrp->depthFrom = X_CONFIG;
-                        found = TRUE;
+                        found = true;
                     }
                     if (xf86FindOption(device->options, "DefaultFbBpp")) {
                         scrp->bitsPerPixel = xf86SetIntOption(device->options,
                                                               "DefaultFbBpp",
                                                               -1);
                         scrp->bitsPerPixelFrom = X_CONFIG;
-                        found = TRUE;
+                        found = true;
                     }
                 }
                 if (found)
@@ -550,10 +570,14 @@ xf86SetDepthBpp(ScrnInfoPtr scrp, int depth, int dummy, int fbbpp,
      * If all else fails, create a default one.
      */
     if (i == scrp->confScreen->numdisplays) {
+        xrealloc_result result =
+            xreallocarrayzero(scrp->confScreen->displays,
+                              scrp->confScreen->numdisplays,
+                              scrp->confScreen->numdisplays + 1, sizeof(DispPtr));
+        if (!result.success)
+            return FALSE;
+        scrp->confScreen->displays = result.ptr;
         scrp->confScreen->numdisplays++;
-        scrp->confScreen->displays =
-            XNFreallocarray(scrp->confScreen->displays,
-                            scrp->confScreen->numdisplays, sizeof(DispPtr));
         xf86DrvMsg(scrp->scrnIndex, X_INFO,
                    "Creating default Display subsection in Screen section\n"
                    "\t\"%s\" for depth/fbbpp %d/%d\n",
@@ -1310,7 +1334,14 @@ xf86MatchDevice(const char *drivername, GDevPtr ** sectlist)
             /*
              * we have a matching driver that wasn't claimed, yet
              */
-            pgdp = XNFreallocarray(pgdp, i + 2, sizeof(GDevPtr));
+            xrealloc_result result =
+                xreallocarrayzero(pgdp, pgdp ? i + 1 : 0, i + 2,
+                                  sizeof(GDevPtr));
+            if (!result.success) {
+                free(pgdp);
+                return -1;
+            }
+            pgdp = result.ptr;
             pgdp[i++] = screensecptr->device;
         }
         for (k = 0; k < screensecptr->num_gpu_devices; k++) {
@@ -1320,7 +1351,14 @@ xf86MatchDevice(const char *drivername, GDevPtr ** sectlist)
                 /*
                  * we have a matching driver that wasn't claimed, yet
                  */
-                pgdp = XNFrealloc(pgdp, (i + 2) * sizeof(GDevPtr));
+                xrealloc_result result =
+                    xreallocarrayzero(pgdp, pgdp ? i + 1 : 0, i + 2,
+                                      sizeof(GDevPtr));
+                if (!result.success) {
+                    free(pgdp);
+                    return -1;
+                }
+                pgdp = result.ptr;
                 pgdp[i++] = screensecptr->gpu_devices[k];
             }
         }
@@ -1333,7 +1371,14 @@ xf86MatchDevice(const char *drivername, GDevPtr ** sectlist)
         if (gdp->driver && !gdp->claimed &&
             !xf86NameCmp(gdp->driver, drivername)) {
             /* we have a matching driver that wasn't claimed yet */
-            pgdp = XNFreallocarray(pgdp, i + 2, sizeof(GDevPtr));
+            xrealloc_result result =
+                xreallocarrayzero(pgdp, pgdp ? i + 1 : 0, i + 2,
+                                  sizeof(GDevPtr));
+            if (!result.success) {
+                free(pgdp);
+                return -1;
+            }
+            pgdp = result.ptr;
             pgdp[i++] = gdp;
         }
         j++;
@@ -1570,6 +1615,7 @@ xf86ConfigFbEntity(ScrnInfoPtr pScrn, int scrnFlag, int entityIndex,
                    void *private)
 {
     EntityInfoPtr pEnt = xf86GetEntityInfo(entityIndex);
+    bool allocatedScrn = false;
 
     if (init || enter || leave)
         FatalError("Legacy entity access functions are unsupported\n");
@@ -1588,9 +1634,34 @@ xf86ConfigFbEntity(ScrnInfoPtr pScrn, int scrnFlag, int entityIndex,
         return pScrn;
     }
 
-    if (!pScrn)
+    if (!pScrn) {
         pScrn = xf86AllocateScreen(pEnt->driver, scrnFlag);
-    xf86AddEntityToScreen(pScrn, entityIndex);
+        if (!pScrn) {
+            free(pEnt);
+            return NULL;
+        }
+        allocatedScrn = TRUE;
+    }
+    if (entityIndex != -1) {
+        bool found = false;
+
+        for (int i = 0; i < pScrn->numEntities; i++) {
+            if (pScrn->entityList[i] == entityIndex) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            xf86AddEntityToScreen(pScrn, entityIndex);
+            if (!pScrn->numEntities ||
+                pScrn->entityList[pScrn->numEntities - 1] != entityIndex) {
+                if (allocatedScrn)
+                    xf86DeleteScreen(pScrn);
+                free(pEnt);
+                return NULL;
+            }
+        }
+    }
 
     free(pEnt);
     return pScrn;
