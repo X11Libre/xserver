@@ -646,6 +646,12 @@ xorgGlxMakeCurrent(ClientPtr client, GLXContextTag tag, XID drawId, XID readId,
         if (prevglxc->releaseBehavior == GLX_CONTEXT_RELEASE_BEHAVIOR_NONE_ARB)
             need_flush = GL_FALSE;
 #endif
+        /* The window of the previous context is gone: all its commands are
+         * done, so there is nothing to flush. Without this, a client that
+         * destroys its window and then releases the context gets
+         * GLXBadCurrentWindow from __glXForceCurrent(). */
+        if (!prevglxc->isDirect && prevglxc->drawPriv == NULL)
+            need_flush = GL_FALSE;
         if (need_flush) {
             if (!__glXForceCurrent(cl, tag, (int *) &error))
                 return error;
