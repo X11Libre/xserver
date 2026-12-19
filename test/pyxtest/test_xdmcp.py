@@ -347,3 +347,18 @@ class TestXdmcpRouteAddress:
             f"The first address of the REQUEST packet is {sent[0]}, "
             f"but the route to the manager uses {manager_address}: {sent}"
         )
+
+
+class TestXdmcpRouteFallback:
+    """Tests the fallback when the manager route uses no registered address."""
+
+    def test_unregistered_route_keeps_address_order(self, xvfb, display_manager):
+        """A loopback manager address is not advertised as a connection address."""
+        addresses = host_ipv4_addresses()
+        if not addresses:
+            pytest.skip("The host has no IPv4 address besides the loopback")
+
+        request = display_manager.wait_for_request()
+        assert xvfb.is_alive, "Server crashed"
+        assert request is not None, "The server sent no REQUEST packet"
+        assert request.ipv4_addresses == addresses
