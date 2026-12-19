@@ -12,7 +12,7 @@ WORKDIR /src
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         bison flex mingw-w64-tools gcc-mingw-w64 gcc-mingw-w64-i686 libz-mingw-w64-dev \
-    && .github/scripts/ubuntu/install-pkg.sh \
+    && bash .github/scripts/ubuntu/install-pkg.sh \
     && rm -rf /var/lib/apt/lists/*
 
 RUN .github/scripts/mingw32/cross-prereqs-build.sh i686-w64-mingw32
