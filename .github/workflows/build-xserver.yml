@@ -1370,24 +1370,53 @@ jobs:
             - name: build
               run: ./.github/scripts/gentoo/run-xserver-build.sh
 
+    rhel-deps-image:
+        if: github.repository == 'X11Libre/xserver'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: |
+                  tag=$({
+                      printf 'almalinux=10\\nrefresh-month=%s\\n' "$(date -u +%Y-%m)"
+                      sha256sum .github/docker/rhel/Dockerfile .github/scripts/rhel/install-pkg.sh .github/actions/build-container-image/action.yml
+                  } | sha256sum | awk '{print $1}')
+                  echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Build, publish and verify RHEL dependency image
+              uses: ./.github/actions/build-container-image
+              with:
+                  image: ghcr.io/x11libre/xserver-rhel-build
+                  tag: ${{ steps.tag.outputs.tag }}
+                  dockerfile: .github/docker/rhel/Dockerfile
+                  context: .
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v git
+
     xserver-build-rhel:
         runs-on: ubuntu-latest
-        strategy:
-            fail-fast: false
-            matrix:
-                rhelver: ['10']
+        needs: rhel-deps-image
+        permissions:
+            contents: read
+            packages: read
         container:
-            # AlmaLinux is an ABI-identical RHEL rebuild; it stands in for
-            # RHEL here since the real UBI images can't enable CRB without
-            # an entitlement on public runners.
-            image: almalinux:${{ matrix.rhelver }}
+            image: ghcr.io/x11libre/xserver-rhel-build:${{ needs.rhel-deps-image.outputs.tag }}
+            credentials:
+                username: ${{ github.actor }}
+                password: ${{ secrets.GITHUB_TOKEN }}
         env:
             MESON_ARGS: -Dprefix=/usr -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxephyr=true -Dxvfb=true -Dxnest=true -Dxfbdev=false -Dsystemd_logind=false
         steps:
             - name: Check out repository code
               uses: actions/checkout@v6
             - name: build
-              run: ./.github/scripts/rhel/run-xserver-build.sh
+              run: .github/scripts/rhel/run-xserver-build.sh
 
     xserver-build-cygwin:
         runs-on: windows-latest
