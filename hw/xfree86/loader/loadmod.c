@@ -775,11 +775,15 @@ typedef struct {
     XF86ModuleData *data;
 } BuiltinModule;
 
-/*
- * Modules linked into the server can register their module data here.
- * Keep the list empty unless a module is explicitly built into Xorg.
- */
+/* Modules linked into the server can register their module data here. */
+#ifdef WITH_INT10
+extern XF86ModuleData int10ModuleData;
+#endif
+
 static const BuiltinModule builtin_modules[] = {
+#ifdef WITH_INT10
+    { "int10", &int10ModuleData },
+#endif
     { NULL, NULL }
 };
 
