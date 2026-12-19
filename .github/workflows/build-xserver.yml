@@ -934,7 +934,7 @@ jobs:
             - name: Compute prepared VM image fingerprint
               id: tag
               shell: bash
-              run: echo "tag=$(./.github/scripts/vm-image/image-fingerprint.sh dragonflybsd 6.4.2 ed222d3c8318756aed312e4b587895fd5e7a5ce1 2.0.8 .github/scripts/vm-image/image-fingerprint.sh .github/scripts/vm-image/prepare-vm-image.sh .github/scripts/DragonFlyBSD/install-pkg.sh .github/docker/prepared-vm-image/Dockerfile)" >> "$GITHUB_OUTPUT"
+              run: echo "tag=$(./.github/scripts/vm-image/image-fingerprint.sh dragonflybsd 6.4.2 4ab776fa9f914fbea72f13715b451e77e7ef5c41 2.0.7 .github/scripts/vm-image/image-fingerprint.sh .github/scripts/vm-image/prepare-vm-image.sh .github/scripts/DragonFlyBSD/install-pkg.sh .github/docker/prepared-vm-image/Dockerfile)" >> "$GITHUB_OUTPUT"
             - name: Check whether the prepared VM image already exists
               id: image
               shell: bash
@@ -948,7 +948,7 @@ jobs:
                   fi
             - name: Prepare dragonflybsd VM image
               if: steps.image.outputs.hit != 'true'
-              uses: vmactions/dragonflybsd-vm@ed222d3c8318756aed312e4b587895fd5e7a5ce1
+              uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
               with:
                   release: "6.4.2"
                   data-dir: ${{ runner.temp }}/vmactions-data
@@ -961,7 +961,7 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  src="$RUNNER_TEMP/vmactions-data/dragonflybsd/v2.0.8/dragonflybsd-6.4.2.qcow2"
+                  src="$RUNNER_TEMP/vmactions-data/dragonflybsd/v2.0.7/dragonflybsd-6.4.2.qcow2"
                   test -s "$src"
                   context="$RUNNER_TEMP/vm-image-context"
                   mkdir -p "$context"
@@ -1008,7 +1008,7 @@ jobs:
             - name: Compute prepared VM image fingerprint
               id: tag
               shell: bash
-              run: echo "tag=$(./.github/scripts/vm-image/image-fingerprint.sh netbsd 11.0 23095856822c813685ced0d03995f48c3eda7816 2.3.2 .github/scripts/vm-image/image-fingerprint.sh .github/scripts/vm-image/prepare-vm-image.sh .github/scripts/netbsd/install-pkg.sh .github/scripts/util.sh .github/scripts/conf.sh .github/scripts/git-smart-checkout.sh .github/docker/prepared-vm-image/Dockerfile)" >> "$GITHUB_OUTPUT"
+              run: echo "tag=$(./.github/scripts/vm-image/image-fingerprint.sh netbsd 11.0 20ee93a005c9fc78743e6e05269f4cb023b87413 2.2.6 .github/scripts/vm-image/image-fingerprint.sh .github/scripts/vm-image/prepare-vm-image.sh .github/scripts/netbsd/install-pkg.sh .github/scripts/util.sh .github/scripts/conf.sh .github/scripts/git-smart-checkout.sh .github/docker/prepared-vm-image/Dockerfile)" >> "$GITHUB_OUTPUT"
             - name: Check whether the prepared VM image already exists
               id: image
               shell: bash
@@ -1022,7 +1022,7 @@ jobs:
                   fi
             - name: Prepare netbsd VM image
               if: steps.image.outputs.hit != 'true'
-              uses: vmactions/netbsd-vm@23095856822c813685ced0d03995f48c3eda7816
+              uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
               with:
                   release: "11.0"
                   data-dir: ${{ runner.temp }}/vmactions-data
@@ -1035,7 +1035,7 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  src="$RUNNER_TEMP/vmactions-data/netbsd/v2.3.2/netbsd-11.0.qcow2"
+                  src="$RUNNER_TEMP/vmactions-data/netbsd/v2.2.6/netbsd-11.0.qcow2"
                   test -s "$src"
                   context="$RUNNER_TEMP/vm-image-context"
                   mkdir -p "$context"
@@ -1082,7 +1082,7 @@ jobs:
             - name: Compute prepared VM image fingerprint
               id: tag
               shell: bash
-              run: echo "tag=$(./.github/scripts/vm-image/image-fingerprint.sh openbsd 7.8 8d9d17bf45996ae21f866a5fff65eae1fe9e694c 2.1.1 .github/scripts/vm-image/image-fingerprint.sh .github/scripts/vm-image/prepare-vm-image.sh .github/scripts/openbsd/install-pkg.sh .github/docker/prepared-vm-image/Dockerfile)" >> "$GITHUB_OUTPUT"
+              run: echo "tag=$(./.github/scripts/vm-image/image-fingerprint.sh openbsd 8.0 f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 2.1.1 .github/scripts/vm-image/image-fingerprint.sh .github/scripts/vm-image/prepare-vm-image.sh .github/scripts/openbsd/install-pkg.sh .github/docker/prepared-vm-image/Dockerfile)" >> "$GITHUB_OUTPUT"
             - name: Check whether the prepared VM image already exists
               id: image
               shell: bash
@@ -1096,9 +1096,9 @@ jobs:
                   fi
             - name: Prepare openbsd VM image
               if: steps.image.outputs.hit != 'true'
-              uses: vmactions/openbsd-vm@8d9d17bf45996ae21f866a5fff65eae1fe9e694c
+              uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
               with:
-                  release: "7.8"
+                  release: "8.0"
                   data-dir: ${{ runner.temp }}/vmactions-data
                   cache-after-prepare: true
                   cache-after-prepare-key-suffix: ${{ steps.tag.outputs.tag }}
@@ -1109,7 +1109,7 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  src="$RUNNER_TEMP/vmactions-data/openbsd/v2.1.1/openbsd-7.8.qcow2"
+                  src="$RUNNER_TEMP/vmactions-data/openbsd/v2.1.1/openbsd-8.0.qcow2"
                   test -s "$src"
                   context="$RUNNER_TEMP/vm-image-context"
                   mkdir -p "$context"
@@ -1156,7 +1156,7 @@ jobs:
             - name: Compute prepared VM image fingerprint
               id: tag
               shell: bash
-              run: echo "tag=$(./.github/scripts/vm-image/image-fingerprint.sh openindiana 202604-build f99553f834551ab768a42a60c18f49e470a3c05e 2.1.6 .github/scripts/vm-image/image-fingerprint.sh .github/scripts/vm-image/prepare-vm-image.sh .github/scripts/solaris/install-pkg.sh .github/docker/prepared-vm-image/Dockerfile)" >> "$GITHUB_OUTPUT"
+              run: echo "tag=$(./.github/scripts/vm-image/image-fingerprint.sh openindiana 202604-build b0669479e0325a25198dc7ed2a4b6089e98f91b3 2.1.5 .github/scripts/vm-image/image-fingerprint.sh .github/scripts/vm-image/prepare-vm-image.sh .github/scripts/solaris/install-pkg.sh .github/docker/prepared-vm-image/Dockerfile)" >> "$GITHUB_OUTPUT"
             - name: Check whether the prepared VM image already exists
               id: image
               shell: bash
@@ -1170,7 +1170,7 @@ jobs:
                   fi
             - name: Prepare openindiana VM image
               if: steps.image.outputs.hit != 'true'
-              uses: vmactions/openindiana-vm@f99553f834551ab768a42a60c18f49e470a3c05e
+              uses: vmactions/openindiana-vm@b0669479e0325a25198dc7ed2a4b6089e98f91b3
               with:
                   release: "202604-build"
                   data-dir: ${{ runner.temp }}/vmactions-data
@@ -1183,7 +1183,7 @@ jobs:
               shell: bash
               run: |
                   set -euo pipefail
-                  src="$RUNNER_TEMP/vmactions-data/openindiana/v2.1.6/openindiana-202604-build.qcow2"
+                  src="$RUNNER_TEMP/vmactions-data/openindiana/v2.1.5/openindiana-202604-build.qcow2"
                   test -s "$src"
                   context="$RUNNER_TEMP/vm-image-context"
                   mkdir -p "$context"
@@ -1362,7 +1362,7 @@ jobs:
             - name: Probe upstream DragonFlyBSD image on this runner
               id: dragonflybsd-base-probe
               continue-on-error: true
-              uses: vmactions/dragonflybsd-vm@ed222d3c8318756aed312e4b587895fd5e7a5ce1
+              uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
               with:
                   release: "6.4.2"
                   data-dir: ${{ runner.temp }}/vmactions-data-dragonflybsd-base-probe
@@ -1377,13 +1377,13 @@ jobs:
             - name: Pull prepared dragonflybsd VM image
               run: docker pull "ghcr.io/x11libre/xserver-dragonflybsd-vm-image:${{ needs.dragonflybsd-deps-vm-image.outputs.tag }}"
             - name: Seed prepared dragonflybsd VM image for all attempts
-              run: ./.github/scripts/vm-image/seed-prepared-image.sh "ghcr.io/x11libre/xserver-dragonflybsd-vm-image" "${{ needs.dragonflybsd-deps-vm-image.outputs.tag }}" dragonflybsd 2.0.8 6.4.2 3
+              run: ./.github/scripts/vm-image/seed-prepared-image.sh "ghcr.io/x11libre/xserver-dragonflybsd-vm-image" "${{ needs.dragonflybsd-deps-vm-image.outputs.tag }}" dragonflybsd 2.0.7 6.4.2 3
             - name: Clear dragonflybsd build marker before attempt 1
               run: rm -f .ci-vm-build-success
             - name: Run dragonflybsd VM build (attempt 1)
               id: dfly-1
               continue-on-error: true
-              uses: vmactions/dragonflybsd-vm@ed222d3c8318756aed312e4b587895fd5e7a5ce1
+              uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
               with:
                   envs: 'MESON_ARGS'
                   release: "6.4.2"
@@ -1409,7 +1409,7 @@ jobs:
               id: dfly-2
               if: always() && (steps.dfly-1.outcome == 'failure' || steps.dfly-1-verify.outcome == 'failure')
               continue-on-error: true
-              uses: vmactions/dragonflybsd-vm@ed222d3c8318756aed312e4b587895fd5e7a5ce1
+              uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
               with:
                   envs: 'MESON_ARGS'
                   release: "6.4.2"
@@ -1434,7 +1434,7 @@ jobs:
             - name: Run dragonflybsd VM build (attempt 3)
               id: dfly-3
               if: always() && (steps.dfly-1.outcome == 'failure' || steps.dfly-1-verify.outcome == 'failure') && (steps.dfly-2.outcome == 'failure' || steps.dfly-2-verify.outcome == 'failure')
-              uses: vmactions/dragonflybsd-vm@ed222d3c8318756aed312e4b587895fd5e7a5ce1
+              uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
               with:
                   envs: 'MESON_ARGS'
                   release: "6.4.2"
@@ -1451,7 +1451,7 @@ jobs:
               shell: bash
               run: |
                   for attempt in 1 2 3; do
-                      dir="$RUNNER_TEMP/vmactions-data-dragonflybsd-$attempt/dragonflybsd/v2.0.8"
+                      dir="$RUNNER_TEMP/vmactions-data-dragonflybsd-$attempt/dragonflybsd/v2.0.7"
                       image="$dir/dragonflybsd-6.4.2.qcow2"
                       serial="$dir/dragonflybsd-6.4.2.serial.log"
                       if [ -s "$image" ]; then
@@ -1507,7 +1507,7 @@ jobs:
             - name: Probe upstream NetBSD image on this runner
               id: netbsd-base-probe
               continue-on-error: true
-              uses: vmactions/netbsd-vm@23095856822c813685ced0d03995f48c3eda7816
+              uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
               with:
                   release: "11.0"
                   data-dir: ${{ runner.temp }}/vmactions-data-netbsd-base-probe
@@ -1522,13 +1522,13 @@ jobs:
             - name: Pull prepared netbsd VM image
               run: docker pull "ghcr.io/x11libre/xserver-netbsd-vm-image-v2:${{ needs.netbsd-deps-vm-image.outputs.tag }}"
             - name: Seed prepared netbsd VM image for all attempts
-              run: ./.github/scripts/vm-image/seed-prepared-image.sh "ghcr.io/x11libre/xserver-netbsd-vm-image-v2" "${{ needs.netbsd-deps-vm-image.outputs.tag }}" netbsd 2.3.2 11.0 3
+              run: ./.github/scripts/vm-image/seed-prepared-image.sh "ghcr.io/x11libre/xserver-netbsd-vm-image-v2" "${{ needs.netbsd-deps-vm-image.outputs.tag }}" netbsd 2.2.6 11.0 3
             - name: Clear netbsd build marker before attempt 1
               run: rm -f .ci-vm-build-success
             - name: Run netbsd VM build (attempt 1)
               id: netbsd-1
               continue-on-error: true
-              uses: vmactions/netbsd-vm@23095856822c813685ced0d03995f48c3eda7816
+              uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
               with:
                   envs: 'MESON_ARGS LDFLAGS'
                   release: "11.0"
@@ -1554,7 +1554,7 @@ jobs:
               id: netbsd-2
               if: always() && (steps.netbsd-1.outcome == 'failure' || steps.netbsd-1-verify.outcome == 'failure')
               continue-on-error: true
-              uses: vmactions/netbsd-vm@23095856822c813685ced0d03995f48c3eda7816
+              uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
               with:
                   envs: 'MESON_ARGS LDFLAGS'
                   release: "11.0"
@@ -1579,7 +1579,7 @@ jobs:
             - name: Run netbsd VM build (attempt 3)
               id: netbsd-3
               if: always() && (steps.netbsd-1.outcome == 'failure' || steps.netbsd-1-verify.outcome == 'failure') && (steps.netbsd-2.outcome == 'failure' || steps.netbsd-2-verify.outcome == 'failure')
-              uses: vmactions/netbsd-vm@23095856822c813685ced0d03995f48c3eda7816
+              uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
               with:
                   envs: 'MESON_ARGS LDFLAGS'
                   release: "11.0"
@@ -1596,7 +1596,7 @@ jobs:
               shell: bash
               run: |
                   for attempt in 1 2 3; do
-                      dir="$RUNNER_TEMP/vmactions-data-netbsd-$attempt/netbsd/v2.3.2"
+                      dir="$RUNNER_TEMP/vmactions-data-netbsd-$attempt/netbsd/v2.2.6"
                       image="$dir/netbsd-11.0.qcow2"
                       serial="$dir/netbsd-11.0.serial.log"
                       if [ -s "$image" ]; then
@@ -1655,7 +1655,7 @@ jobs:
             - name: Probe upstream OpenIndiana image on this runner
               id: openindiana-base-probe
               continue-on-error: true
-              uses: vmactions/openindiana-vm@f99553f834551ab768a42a60c18f49e470a3c05e
+              uses: vmactions/openindiana-vm@b0669479e0325a25198dc7ed2a4b6089e98f91b3
               with:
                   release: "202604-build"
                   data-dir: ${{ runner.temp }}/vmactions-data-openindiana-base-probe
@@ -1670,12 +1670,12 @@ jobs:
             - name: Pull prepared openindiana VM image
               run: docker pull "ghcr.io/x11libre/xserver-openindiana-vm-image-v2:${{ needs.openindiana-deps-vm-image.outputs.tag }}"
             - name: Seed prepared openindiana VM image for all attempts
-              run: ./.github/scripts/vm-image/seed-prepared-image.sh "ghcr.io/x11libre/xserver-openindiana-vm-image-v2" "${{ needs.openindiana-deps-vm-image.outputs.tag }}" openindiana 2.1.6 202604-build 1
+              run: ./.github/scripts/vm-image/seed-prepared-image.sh "ghcr.io/x11libre/xserver-openindiana-vm-image-v2" "${{ needs.openindiana-deps-vm-image.outputs.tag }}" openindiana 2.1.5 202604-build 1
             - name: Clear openindiana build marker before attempt 1
               run: rm -f .ci-vm-build-success
             - name: Run openindiana VM build (attempt 1)
               id: solaris-1
-              uses: vmactions/openindiana-vm@f99553f834551ab768a42a60c18f49e470a3c05e
+              uses: vmactions/openindiana-vm@b0669479e0325a25198dc7ed2a4b6089e98f91b3
               with:
                   envs: 'MESON_ARGS'
                   release: "202604-build"
@@ -1719,9 +1719,9 @@ jobs:
             - name: Probe upstream OpenBSD image on this runner
               id: openbsd-base-probe
               continue-on-error: true
-              uses: vmactions/openbsd-vm@8d9d17bf45996ae21f866a5fff65eae1fe9e694c
+              uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
               with:
-                  release: "7.8"
+                  release: "8.0"
                   data-dir: ${{ runner.temp }}/vmactions-data-openbsd-base-probe
                   disable-cache: true
                   debug: true
@@ -1734,16 +1734,16 @@ jobs:
             - name: Pull prepared openbsd VM image
               run: docker pull "ghcr.io/x11libre/xserver-openbsd-vm-image:${{ needs.openbsd-deps-vm-image.outputs.tag }}"
             - name: Seed prepared openbsd VM image for all attempts
-              run: ./.github/scripts/vm-image/seed-prepared-image.sh "ghcr.io/x11libre/xserver-openbsd-vm-image" "${{ needs.openbsd-deps-vm-image.outputs.tag }}" openbsd 2.1.1 7.8 3
+              run: ./.github/scripts/vm-image/seed-prepared-image.sh "ghcr.io/x11libre/xserver-openbsd-vm-image" "${{ needs.openbsd-deps-vm-image.outputs.tag }}" openbsd 2.1.1 8.0 3
             - name: Clear openbsd build marker before attempt 1
               run: rm -f .ci-vm-build-success
             - name: Run openbsd VM build (attempt 1)
               id: openbsd-1
               continue-on-error: true
-              uses: vmactions/openbsd-vm@8d9d17bf45996ae21f866a5fff65eae1fe9e694c
+              uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
               with:
                   envs: 'MESON_ARGS'
-                  release: "7.8"
+                  release: "8.0"
                   data-dir: ${{ runner.temp }}/vmactions-data-openbsd-1
                   disable-cache: true
                   debug: true
@@ -1766,10 +1766,10 @@ jobs:
               id: openbsd-2
               if: always() && (steps.openbsd-1.outcome == 'failure' || steps.openbsd-1-verify.outcome == 'failure')
               continue-on-error: true
-              uses: vmactions/openbsd-vm@8d9d17bf45996ae21f866a5fff65eae1fe9e694c
+              uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
               with:
                   envs: 'MESON_ARGS'
-                  release: "7.8"
+                  release: "8.0"
                   data-dir: ${{ runner.temp }}/vmactions-data-openbsd-2
                   disable-cache: true
                   debug: true
@@ -1791,10 +1791,10 @@ jobs:
             - name: Run openbsd VM build (attempt 3)
               id: openbsd-3
               if: always() && (steps.openbsd-1.outcome == 'failure' || steps.openbsd-1-verify.outcome == 'failure') && (steps.openbsd-2.outcome == 'failure' || steps.openbsd-2-verify.outcome == 'failure')
-              uses: vmactions/openbsd-vm@8d9d17bf45996ae21f866a5fff65eae1fe9e694c
+              uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
               with:
                   envs: 'MESON_ARGS'
-                  release: "7.8"
+                  release: "8.0"
                   data-dir: ${{ runner.temp }}/vmactions-data-openbsd-3
                   disable-cache: true
                   debug: true
@@ -1809,8 +1809,8 @@ jobs:
               run: |
                   for attempt in 1 2 3; do
                       dir="$RUNNER_TEMP/vmactions-data-openbsd-$attempt/openbsd/v2.1.1"
-                      image="$dir/openbsd-7.8.qcow2"
-                      serial="$dir/openbsd-7.8.serial.log"
+                      image="$dir/openbsd-8.0.qcow2"
+                      serial="$dir/openbsd-8.0.serial.log"
                       if [ -s "$image" ]; then
                           echo "=== OpenBSD attempt $attempt image ==="
                           sha256sum "$image"
