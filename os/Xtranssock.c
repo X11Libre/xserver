@@ -631,6 +631,24 @@ set_sun_path(const char *port, const char *upath, char *path, int abstract)
 	return -1;
     return 0;
 }
+
+/*
+ * A leftover socket file may be stale, or belong to a server that is still
+ * running.  Only connect() can tell: if it succeeds, someone is listening.
+ */
+static Bool
+unix_socket_is_live(const struct sockaddr_un *addr)
+{
+    Bool live;
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+
+    if (fd < 0)
+	return FALSE;
+
+    live = connect(fd, (const struct sockaddr *) addr, sizeof(*addr)) == 0;
+    ossock_close(fd);
+    return live;
+}
 #endif
 
 static int _XSERVTransSocketCreateListener (XtransConnInfo ciptr,
@@ -885,8 +903,16 @@ static int _XSERVTransSocketUNIXCreateListener (
 	sockname.sun_path[0] = '\0';
 	namelen = offsetof(struct sockaddr_un, sun_path) + 1 + strlen(&sockname.sun_path[1]);
     }
-    else
+    else {
+	/* Don't take the socket away from a server that is still running */
+	if (unix_socket_is_live(&sockname)) {
+	    prmsg (1, "SocketUNIXCreateListener: %s already in use\n",
+		   sockname.sun_path);
+	    (void) umask (oldUmask);
+	    return TRANS_ADDR_IN_USE;
+	}
 	unlink (sockname.sun_path);
+    }
 
     if ((status = _XSERVTransSocketCreateListener (ciptr,
 	(struct sockaddr *) &sockname, namelen, flags)) < 0)
