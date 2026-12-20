@@ -202,6 +202,7 @@ if build_xorg
      'fixes.c',
      'input.c',
      'list.c',
+     'listener.c',
      'misc.c',
      'signal-logging.c',
      'string.c',
