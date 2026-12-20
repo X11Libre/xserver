@@ -317,10 +317,10 @@ override_GrabKey(ClientPtr client, DeviceIntPtr dev,
 
 /* Ignore an empty reply payload after a successful header. */
 static void
-reply_key_modes(ClientPtr client, int len, void *data)
+reply_key_modes(ClientPtr client, int len, void *reply)
 {
     if (len != 0)
-        reply_XIPassiveGrabDevice(client, len, data);
+        reply_XIPassiveGrabDevice(client, len, reply);
 }
 
 static void
