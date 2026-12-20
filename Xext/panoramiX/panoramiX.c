@@ -113,8 +113,8 @@ NULL,};
 
 static int (*SavedSwappedReparentWindowProc)(ClientPtr client);
 
-static int
-PanoramiXSwappedReparentWindow(ClientPtr client)
+/* SwappedProcVector bypasses ProcVector, so preserve the Xinerama wrapper. */
+static int PanoramiXSwappedReparentWindow(ClientPtr client)
 {
     X_REQUEST_HEAD_STRUCT(xReparentWindowReq);
     X_REQUEST_FIELD_CARD32(window);
