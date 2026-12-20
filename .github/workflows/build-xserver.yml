@@ -1397,7 +1397,7 @@ jobs:
             - name: Build, publish and verify RHEL dependency image
               uses: ./.github/actions/build-container-image
               with:
-                  image: ghcr.io/x11libre/xserver-rhel-build
+                  image: ghcr.io/x11libre/xserver-rhel-deps
                   tag: ${{ steps.tag.outputs.tag }}
                   dockerfile: .github/docker/rhel/Dockerfile
                   context: .
@@ -1413,7 +1413,7 @@ jobs:
             contents: read
             packages: read
         container:
-            image: ghcr.io/x11libre/xserver-rhel-build:${{ needs.rhel-deps-image.outputs.tag }}
+            image: ghcr.io/x11libre/xserver-rhel-deps:${{ needs.rhel-deps-image.outputs.tag }}
             credentials:
                 username: ${{ github.actor }}
                 password: ${{ secrets.GITHUB_TOKEN }}
