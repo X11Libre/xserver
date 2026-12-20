@@ -41,6 +41,7 @@
 #include <xf86str.h>
 
 #include "driver.h"
+#include "drmmode_bo.h"
 #include "drmmode_display.h"
 
 #if 0
@@ -302,7 +303,7 @@ ms_present_check_unflip(RRCrtcPtr crtc,
      * the kms driver is atomic_modeset_capable.
      */
     if (!ms->atomic_modeset_capable &&
-        pixmap->devKind != gbm_bo_get_stride(ms->drmmode.front_bo))
+        pixmap->devKind != drmmode_bo_get_stride(ms->drmmode.front_bo))
         return FALSE;
 
     if (!ms->drmmode.glamor)

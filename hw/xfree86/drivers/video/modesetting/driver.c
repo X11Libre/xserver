@@ -1616,7 +1616,7 @@ msShadowWindow(ScreenPtr screen, CARD32 row, CARD32 offset, int mode,
     stride = (pScrn->displayWidth * ms->drmmode.kbpp) / 8;
     *size = stride;
 
-    return ((uint8_t *) gbm_bo_get_map(ms->drmmode.front_bo) + row * stride + offset);
+    return ((uint8_t *) drmmode_bo_get_map(ms->drmmode.front_bo) + row * stride + offset);
 }
 
 /* somewhat arbitrary tile size, in pixels */
@@ -1864,7 +1864,7 @@ modesetCreateScreenResources(ScreenPtr pScreen)
     drmmode_uevent_init(pScrn, &ms->drmmode);
 
     if (!ms->drmmode.glamor_gbm) {
-        pixels = gbm_bo_get_map(ms->drmmode.front_bo);
+        pixels = drmmode_bo_get_map(ms->drmmode.front_bo);
     }
 
     rootPixmap = pScreen->GetScreenPixmap(pScreen);
@@ -2107,20 +2107,6 @@ modesetting_get_cursor_interleave(int fd)
     return ret;
 }
 
-static struct gbm_device*
-gbm_create_device_by_name(int fd, const char* name)
-{
-    struct gbm_device* ret = NULL;
-    const char* old_backend = getenv("GBM_BACKEND");
-    setenv("GBM_BACKEND", name, 1);
-    ret = gbm_create_device(fd);
-    unsetenv("GBM_BACKEND");
-    if (old_backend) {
-        setenv("GBM_BACKEND", old_backend, 1);
-    }
-    return ret;
-}
-
 static Bool
 ScreenInit(ScreenPtr pScreen, int argc, char **argv)
 {
@@ -2133,23 +2119,14 @@ ScreenInit(ScreenPtr pScreen, int argc, char **argv)
     if (!SetMaster(pScrn))
         return FALSE;
 
+    /* Without a GBM device from glamor, all buffers are dumb buffers */
+    ms->drmmode.gbm = NULL;
 #ifdef GLAMOR
-    if (ms->drmmode.glamor) {
-        ms->drmmode.glamor_gbm_device = TRUE;
+    if (ms->drmmode.glamor)
         ms->drmmode.gbm = ms->glamor.egl_get_gbm_device(pScreen);
-    }
 #endif
-    if (!ms->drmmode.gbm) {
-        ms->drmmode.glamor_gbm_device = FALSE;
-        ms->drmmode.gbm = gbm_create_device(ms->drmmode.fd);
-        if (!ms->drmmode.gbm) {
-            ms->drmmode.gbm = gbm_create_device_by_name(ms->drmmode.fd, "dumb");
-        }
-    }
-
-    if (!ms->drmmode.gbm) {
+    if (ms->drmmode.glamor_gbm && !ms->drmmode.gbm)
         return FALSE;
-    }
 
     /* HW dependent - FIXME */
     pScrn->displayWidth = pScrn->virtualX;
@@ -2478,14 +2455,8 @@ CloseScreen(ScreenPtr pScreen)
 
     drmmode_free_bos(pScrn, &ms->drmmode);
 
-#ifdef GLAMOR
-    /* If we didn't get the gbm device from glamor, we have to free it ourserves */
-    if (!ms->drmmode.glamor_gbm_device)
-#endif
-    {
-        gbm_device_destroy(ms->drmmode.gbm);
-        ms->drmmode.gbm = NULL;
-    }
+    /* The GBM device belongs to glamor */
+    ms->drmmode.gbm = NULL;
 
     if (ms->drmmode.pageflip) {
         miPointerScreenPtr PointPriv =
