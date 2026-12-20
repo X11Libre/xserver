@@ -4,7 +4,8 @@
 
 import pytest
 from proto import xinerama
-from xclient import Extension, X11Reply
+from proto.x11 import ChangeWindowAttributesRequest, CreateWindowRequest
+from xclient import Extension, RawX11Connection, X11Reply
 
 
 class TestPseudoramiXGetState:
@@ -97,3 +98,59 @@ class TestPseudoramiXGetScreenSize:
             f"Expected reply from GetScreenSize, got {resp} - "
             "window/screen fields not swapped"
         )
+
+
+class TestPanoramiXChangeWindowAttributes:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_change_window_attributes_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            ext = native.query_extension(Extension.XINERAMA)
+            if not ext:
+                pytest.skip("XINERAMA extension not available")
+
+            wid = native.alloc_id()
+            native.send_request(
+                CreateWindowRequest(
+                    wid=wid,
+                    parent=native.root_window,
+                    x=10,
+                    y=10,
+                    width=100,
+                    height=100,
+                    depth=native.root_depth,
+                    value_mask=0x0200,
+                )
+            )
+            native.send_request(bytes((43, 0, 1, 0)))
+            assert isinstance(native.recv_response(timeout=5.0), X11Reply)
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            swapped.send_request(
+                ChangeWindowAttributesRequest(window=wid, values={0x0200: 1})
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            response = swapped.recv_response(timeout=5.0)
+
+            assert isinstance(response, X11Reply), (
+                f"ChangeWindowAttributes failed for swapped client: {response}"
+            )
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
