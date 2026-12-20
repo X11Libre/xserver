@@ -3126,9 +3126,9 @@ glamor_egl_check_renderer(glamor_egl_priv_t* glamor_egl, int platform,
     renderer = (const char*)glGetString(GL_RENDERER);
     vendor = (const char*)glGetString(GL_VENDOR);
 
-    if (renderer && strstr(renderer, "NVIDIA")) {
+    if (renderer && (strstr(renderer, "NVIDIA") && strstr(renderer,"zink Vulkan") == NULL) ) {
         is_nvidia = TRUE;
-    } else if (vendor && strstr(vendor, "NVIDIA")) {
+    } else if (vendor && ( strstr(vendor, "NVIDIA") && strstr(vendor, "Mesa") == NULL)) {
         is_nvidia = TRUE;
     } else {
         is_nvidia = FALSE;
