@@ -1094,14 +1094,16 @@ static int preferred_connection_index(void)
 {
     SOCKADDR_TYPE local;
 #ifdef WIN32
+    SOCKET fd;
     int locallen = sizeof(local);
 #else
+    int fd;
     socklen_t locallen = sizeof(local);
 #endif
     const void *addr = NULL;
     int addrlen = 0;
     CARD16 type = 0;
-    int fd, i;
+    int i;
 
     if (req_socklen == 0) {
         return -1;
@@ -1110,9 +1112,15 @@ static int preferred_connection_index(void)
     /* connect() on a datagram socket sends nothing: it only makes the
        kernel select the route and thus the local address */
     fd = socket(SOCKADDR_FAMILY(req_sockaddr), SOCK_DGRAM, 0);
+#ifdef WIN32
+    if (fd == INVALID_SOCKET) {
+        return -1;
+    }
+#else
     if (fd < 0) {
         return -1;
     }
+#endif
     if (connect(fd, (struct sockaddr *) &req_sockaddr, req_socklen) == 0 &&
         getsockname(fd, (struct sockaddr *) &local, &locallen) == 0) {
         if (SOCKADDR_FAMILY(local) == AF_INET) {
