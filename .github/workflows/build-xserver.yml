@@ -1491,43 +1491,98 @@ jobs:
             - name: test
               run: bash -c 'ninja -C build test'
 
+    arch-deps-image:
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
+        runs-on: ubuntu-latest
+        concurrency:
+            group: arch-deps-image-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref_name }}
+            cancel-in-progress: false
+        permissions:
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+            - id: tag
+              run: |
+                  tag=$({
+                      printf 'archlinux=rolling\nrefresh-month=%s\n' "$(date -u +%Y-%m)"
+                      sha256sum .github/docker/arch/Dockerfile .github/arch/PKGBUILD
+                  } | sha256sum | awk '{print $1}')
+                  echo "tag=$tag" >> "$GITHUB_OUTPUT"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Build, publish and verify Arch dependency image
+              uses: ./.github/actions/build-container-image
+              with:
+                  image: ghcr.io/x11libre/xserver-arch-build
+                  tag: ${{ steps.tag.outputs.tag }}
+                  dockerfile: .github/docker/arch/Dockerfile
+                  context: .
+                  push: "true"
+                  verify-command: command -v meson && command -v ninja && command -v git && command -v makepkg
+
     xserver-build-arch:
         runs-on: ubuntu-latest
+        needs: arch-deps-image
+        if: >-
+            !cancelled() &&
+            (
+              needs.arch-deps-image.result == 'success' ||
+              (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)
+            )
+        permissions:
+            contents: read
+            packages: read
         steps:
-          - uses: actions/checkout@v6
-            with: # needed for `git describe` to work
-                fetch-tags: true
-                fetch-depth: 0
-          - name: determine pkg version from git
-            run:  git describe | sed -e 's~^xlibre-xserver-~~; s~-[0-9a-z]*$~~' | tr '-' '.' > .github/arch/GIT_VERSION
-          # Arch mirrors can briefly disagree while the rolling repositories
-          # are being synchronized (extra.db may return 404). Retry the whole
-          # action so its Docker build starts with a fresh mirror/database view.
-          - name: build arch package (attempt 1)
-            id: arch-build-1
-            continue-on-error: true
-            uses: callmetango/archlinux-build-package-action@v0.6.0
-            with:
-                path: .github/arch
-                makepkg-opts: -cfse --noconfirm
-          - name: build arch package (retry)
-            id: arch-build-2
-            if: steps.arch-build-1.outcome == 'failure'
-            continue-on-error: true
-            uses: callmetango/archlinux-build-package-action@v0.6.0
-            with:
-                path: .github/arch
-                makepkg-opts: -cfse --noconfirm
-          - name: fail if Arch package build failed twice
-            if: always() && steps.arch-build-1.outcome == 'failure' && steps.arch-build-2.outcome == 'failure'
-            run: exit 1
-          - name: upload-artifacts
-            if: always() && (steps.arch-build-1.outcome == 'success' || steps.arch-build-2.outcome == 'success')
-            uses: actions/upload-artifact@v7
-            with:
-                name: arch-binpkg
-                path: |
-                    ./.github/arch/xlibre-xserver-*.tar.zst
+            - uses: actions/checkout@v6
+              with: # needed for `git describe` to work
+                  fetch-tags: true
+                  fetch-depth: 0
+            - name: determine pkg version from git
+              run: git describe | sed -e 's~^xlibre-xserver-~~; s~-[0-9a-z]*$~~' | tr '-' '.' > .github/arch/GIT_VERSION
+            - name: Log in to GHCR
+              if: needs.arch-deps-image.result == 'success'
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            # The packaging action builds its own runner container FROM this
+            # image; its Dockerfile adds only the action's small helper layer.
+            - name: build arch package (attempt 1)
+              id: arch-build-1
+              continue-on-error: true
+              uses: callmetango/archlinux-build-package-action@v0.6.0
+              with:
+                  path: .github/arch
+                  docker-image: ${{ needs.arch-deps-image.outputs.tag && format('ghcr.io/x11libre/xserver-arch-build:{0}', needs.arch-deps-image.outputs.tag) || 'docker.io/library/archlinux:multilib-devel' }}
+                  makepkg-opts: -cfse --noconfirm
+            - name: build arch package (retry)
+              id: arch-build-2
+              if: steps.arch-build-1.outcome == 'failure'
+              continue-on-error: true
+              uses: callmetango/archlinux-build-package-action@v0.6.0
+              with:
+                  path: .github/arch
+                  docker-image: ${{ needs.arch-deps-image.outputs.tag && format('ghcr.io/x11libre/xserver-arch-build:{0}', needs.arch-deps-image.outputs.tag) || 'docker.io/library/archlinux:multilib-devel' }}
+                  makepkg-opts: -cfse --noconfirm
+            - name: fail if Arch package build failed twice
+              if: always() && steps.arch-build-1.outcome == 'failure' && steps.arch-build-2.outcome == 'failure'
+              run: exit 1
+            - name: upload-artifacts
+              if: always() && (steps.arch-build-1.outcome == 'success' || steps.arch-build-2.outcome == 'success')
+              uses: actions/upload-artifact@v7
+              with:
+                  name: arch-binpkg
+                  path: ./.github/arch/xlibre-xserver-*.tar.zst
 
     check-sign-off:
         name: Check Signed-Off-By
