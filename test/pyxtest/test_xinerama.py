@@ -7,6 +7,7 @@ import struct
 import pytest
 from proto import xinerama
 from proto.x11 import (
+    CirculateWindowRequest,
     CreatePixmapRequest,
     FreePixmapRequest,
     ChangeSaveSetRequest,
@@ -17,6 +18,7 @@ from proto.x11 import (
     DestroySubwindowsRequest,
     DestroyWindowRequest,
     MapWindowRequest,
+    TranslateCoordsRequest,
     UnmapWindowRequest,
 )
 from xclient import Extension, RawX11Connection, X11Error, X11Reply
@@ -565,3 +567,89 @@ class TestPanoramiXCreateWindow:
             conn.close()
 
 
+class TestPanoramiXGeometryAndCirculate:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_geometry_translate_and_circulate_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            ext = native.query_extension(Extension.XINERAMA)
+            if not ext:
+                pytest.skip("XINERAMA extension not available")
+
+            parent = native.alloc_id()
+            child = native.alloc_id()
+            native.send_request(
+                CreateWindowRequest(
+                    wid=parent,
+                    parent=native.root_window,
+                    x=10,
+                    y=20,
+                    width=200,
+                    height=200,
+                    depth=native.root_depth,
+                    value_mask=0x0200,
+                )
+            )
+            native.send_request(
+                CreateWindowRequest(
+                    wid=child,
+                    parent=parent,
+                    x=5,
+                    y=5,
+                    width=50,
+                    height=50,
+                    depth=native.root_depth,
+                    value_mask=0x0200,
+                )
+            )
+            native.send_request(MapWindowRequest(window=parent))
+            native.send_request(MapWindowRequest(window=child))
+            native.send_request(bytes((43, 0, 1, 0)))
+            assert isinstance(native.recv_response(timeout=5.0), X11Reply)
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            swapped.send_request(GetGeometryRequest(drawable=parent))
+            geometry = swapped.recv_response(timeout=5.0)
+            assert isinstance(geometry, X11Reply)
+            _, x, y, width, height, _ = struct.unpack_from(
+                ">IhhHHH", geometry.data, 8
+            )
+            assert (x, y, width, height) == (10, 20, 200, 200)
+
+            swapped.send_request(
+                TranslateCoordsRequest(
+                    src_window=native.root_window,
+                    dst_window=parent,
+                    src_x=20,
+                    src_y=30,
+                )
+            )
+            translated = swapped.recv_response(timeout=5.0)
+            assert isinstance(translated, X11Reply)
+            translated_child, dst_x, dst_y = struct.unpack_from(
+                ">Ihh", translated.data, 8
+            )
+            assert (translated_child, dst_x, dst_y) == (child, 10, 10)
+
+            swapped.send_request(CirculateWindowRequest(window=parent, direction=0))
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()

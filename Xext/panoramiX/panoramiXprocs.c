@@ -662,6 +662,13 @@ PanoramiXCirculateWindow(ClientPtr client)
     int result;
 
     X_REQUEST_HEAD_STRUCT(xCirculateWindowReq);
+    X_REQUEST_FIELD_CARD32(window);
+
+    if ((stuff->direction != RaiseLowest) &&
+        (stuff->direction != LowerHighest)) {
+        client->errorValue = stuff->direction;
+        return BadValue;
+    }
 
     result = dixLookupResourceByType((void **) &win, stuff->window,
                                      XRT_WINDOW, client, DixWriteAccess);
@@ -669,10 +676,13 @@ PanoramiXCirculateWindow(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_FORWARD({
-        stuff->window = win->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_CirculateWindow]) (client);
+        WindowPtr pWin;
+
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id, client,
+                                 DixManageAccess);
         if (result != Success)
             break;
+        CirculateWindow(pWin, (int) stuff->direction, client);
     });
 
     return result;
@@ -684,6 +694,7 @@ PanoramiXGetGeometry(ClientPtr client)
     DrawablePtr pDraw;
 
     X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
 
     X_CALL_CHECK_ERR(dixLookupDrawable(&pDraw, stuff->id, client, M_ANY, DixGetAttrAccess));
 
@@ -732,6 +743,10 @@ PanoramiXTranslateCoords(ClientPtr client)
     INT16 x, y;
 
     X_REQUEST_HEAD_STRUCT(xTranslateCoordsReq);
+    X_REQUEST_FIELD_CARD32(srcWid);
+    X_REQUEST_FIELD_CARD32(dstWid);
+    X_REQUEST_FIELD_CARD16(srcX);
+    X_REQUEST_FIELD_CARD16(srcY);
     WindowPtr pWin, pDst;
 
     X_CALL_CHECK_ERR(dixLookupWindow(&pWin, stuff->srcWid, client, DixReadAccess));
