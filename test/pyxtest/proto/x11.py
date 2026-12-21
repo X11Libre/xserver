@@ -826,6 +826,94 @@ class SetClipRectanglesRequest:
 
 
 @dataclass
+class CopyAreaRequest:
+    """X11 CopyArea request (opcode 62)."""
+
+    src_drawable: int
+    dst_drawable: int
+    gc: int
+    src_x: int
+    src_y: int
+    dst_x: int
+    dst_y: int
+    width: int
+    height: int
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBHIIIhhhhHH",
+            62, 0, 7,
+            self.src_drawable, self.dst_drawable, self.gc,
+            self.src_x, self.src_y, self.dst_x, self.dst_y,
+            self.width, self.height,
+        )
+
+
+@dataclass
+class CopyPlaneRequest:
+    """X11 CopyPlane request (opcode 63)."""
+
+    src_drawable: int
+    dst_drawable: int
+    gc: int
+    src_x: int
+    src_y: int
+    dst_x: int
+    dst_y: int
+    width: int
+    height: int
+    bit_plane: int
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBHIIIhhhhHHI",
+            63, 0, 8,
+            self.src_drawable, self.dst_drawable, self.gc,
+            self.src_x, self.src_y, self.dst_x, self.dst_y,
+            self.width, self.height, self.bit_plane,
+        )
+
+
+@dataclass
+class PolyFillRectangleRequest:
+    """X11 PolyFillRectangle request (opcode 70)."""
+
+    drawable: int
+    gc: int
+    rectangles: list[tuple[int, int, int, int]]
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        payload = b"".join(
+            struct.pack(f"{byte_order}hhHH", x, y, width, height)
+            for x, y, width, height in self.rectangles
+        )
+        req_len = (12 + len(payload)) // 4
+        return struct.pack(
+            f"{byte_order}BBHII", 70, 0, req_len, self.drawable, self.gc
+        ) + payload
+
+
+@dataclass
+class GetImageRequest:
+    """X11 GetImage request (opcode 73)."""
+
+    drawable: int
+    x: int
+    y: int
+    width: int = 1
+    height: int = 1
+    plane_mask: int = 0xFFFFFFFF
+    format: int = 2
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBHIhhHHI",
+            73, self.format, 5, self.drawable,
+            self.x, self.y, self.width, self.height, self.plane_mask,
+        )
+
+
+@dataclass
 class FreePixmapRequest:
     """X11 FreePixmap request (opcode 54)."""
 
