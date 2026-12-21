@@ -701,6 +701,32 @@ class ForceScreenSaver:
 
 
 @dataclass
+class ClearAreaRequest:
+    """X11 ClearArea request (opcode 61)."""
+
+    window: int
+    x: int
+    y: int
+    width: int
+    height: int
+    exposures: bool = False
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBHIhhHH",
+            61,
+            int(self.exposures),
+            4,
+            self.window,
+            self.x,
+            self.y,
+            self.width,
+            self.height,
+        )
+
+
+
+@dataclass
 class ChangeGCRequest:
     """X11 ChangeGC request (opcode 56)."""
 
