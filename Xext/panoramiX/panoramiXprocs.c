@@ -1195,9 +1195,16 @@ PanoramiXSetDashes(ClientPtr client)
     PanoramiXRes *gc;
     int result;
 
-    X_REQUEST_HEAD_NO_CHECK(xSetDashesReq);
+    X_REQUEST_HEAD_AT_LEAST(xSetDashesReq);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(dashOffset);
+    X_REQUEST_FIELD_CARD16(nDashes);
 
     REQUEST_FIXED_SIZE(xSetDashesReq, stuff->nDashes);
+    if (stuff->nDashes == 0) {
+        client->errorValue = 0;
+        return BadValue;
+    }
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixWriteAccess);
@@ -1205,10 +1212,20 @@ PanoramiXSetDashes(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->gc = gc->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_SetDashes]) (client);
-        if (result != Success)
+        GCPtr pGC;
+
+        result = dixLookupGC(&pGC, gc->info[walkScreenIdx].id, client,
+                             DixSetAttrAccess);
+        if (result != Success) {
             break;
+        }
+
+        client->errorValue = 0;
+        result = SetDashes(pGC, stuff->dashOffset, stuff->nDashes,
+                           (unsigned char *) &stuff[1]);
+        if (result != Success) {
+            break;
+        }
     });
 
     return result;
@@ -1221,17 +1238,41 @@ PanoramiXSetClipRectangles(ClientPtr client)
     int result;
 
     X_REQUEST_HEAD_AT_LEAST(xSetClipRectanglesReq);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(xOrigin);
+    X_REQUEST_FIELD_CARD16(yOrigin);
+    X_REQUEST_REST_CARD16();
+
+    if ((stuff->ordering != Unsorted) && (stuff->ordering != YSorted) &&
+        (stuff->ordering != YXSorted) && (stuff->ordering != YXBanded)) {
+        client->errorValue = stuff->ordering;
+        return BadValue;
+    }
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixWriteAccess);
     if (result != Success)
         return result;
 
+    size_t nr = (client->req_len << 2) - sizeof(xSetClipRectanglesReq);
+    if (nr & 4) {
+        return BadLength;
+    }
+    nr >>= 3;
+
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->gc = gc->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_SetClipRectangles]) (client);
-        if (result != Success)
+        GCPtr pGC;
+
+        result = dixLookupGC(&pGC, gc->info[walkScreenIdx].id, client,
+                             DixSetAttrAccess);
+        if (result != Success) {
             break;
+        }
+        result = SetClipRects(pGC, stuff->xOrigin, stuff->yOrigin, nr,
+                              (xRectangle *) &stuff[1], stuff->ordering);
+        if (result != Success) {
+            break;
+        }
     });
 
     return result;
