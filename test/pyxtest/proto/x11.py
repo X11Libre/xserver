@@ -681,3 +681,21 @@ class ForceScreenSaver:
             self.mode,
             1,  # length = 1 word
         )
+
+
+@dataclass
+class FreePixmapRequest:
+    """X11 FreePixmap request (opcode 54)."""
+
+    pixmap: int
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBHI",
+            54,
+            0,
+            2,
+            self.pixmap,
+        )
+
+

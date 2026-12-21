@@ -7,6 +7,8 @@ import struct
 import pytest
 from proto import xinerama
 from proto.x11 import (
+    CreatePixmapRequest,
+    FreePixmapRequest,
     ChangeSaveSetRequest,
     ChangeWindowAttributesRequest,
     ConfigureWindowRequest,
@@ -378,6 +380,68 @@ class TestPanoramiXConfigureWindow:
 
 
 
+class TestPanoramiXPixmapRequests:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_create_and_free_pixmap_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            ext = native.query_extension(Extension.XINERAMA)
+            if not ext:
+                pytest.skip("XINERAMA extension not available")
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            pixmap = swapped.alloc_id()
+            swapped.send_request(
+                CreatePixmapRequest(
+                    pid=pixmap,
+                    drawable=native.root_window,
+                    depth=native.root_depth,
+                    width=32,
+                    height=32,
+                )
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            native.send_request(GetGeometryRequest(drawable=pixmap))
+            geometry = native.recv_response(timeout=5.0)
+            assert isinstance(geometry, X11Reply)
+            width, height = struct.unpack_from(
+                f"{native._byte_order}HH", geometry.data, 16
+            )
+            assert (width, height) == (32, 32)
+
+            swapped.send_request(FreePixmapRequest(pixmap=pixmap))
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            native.send_request(GetGeometryRequest(drawable=pixmap))
+            response = native.recv_response(timeout=5.0)
+            assert isinstance(response, X11Error) and response.error_code == 9, (
+                f"FreePixmap did not remove the pixmap: {response}"
+            )
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
+
+
+
 class TestPanoramiXCreateWindow:
     @pytest.fixture
     def xserver_args(self):
@@ -438,3 +502,5 @@ class TestPanoramiXCreateWindow:
             assert xvfb.is_alive, "Server crashed"
         finally:
             conn.close()
+
+
