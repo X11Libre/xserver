@@ -2,11 +2,15 @@
 #
 # Tests for XINERAMA (PanoramiX / pseudoramiX) extension.
 
+import struct
+
 import pytest
 from proto import xinerama
 from proto.x11 import (
     ChangeSaveSetRequest,
     ChangeWindowAttributesRequest,
+    ConfigureWindowRequest,
+    GetGeometryRequest,
     CreateWindowRequest,
     DestroySubwindowsRequest,
     DestroyWindowRequest,
@@ -303,6 +307,69 @@ class TestPanoramiXChangeSaveSet:
             swapped.send_request(ChangeSaveSetRequest(window=wid, mode=1))
             swapped.send_request(bytes((43, 0, 0, 1)))
             assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
+
+
+class TestPanoramiXConfigureWindow:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_configure_window_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            ext = native.query_extension(Extension.XINERAMA)
+            if not ext:
+                pytest.skip("XINERAMA extension not available")
+
+            wid = native.alloc_id()
+            native.send_request(
+                CreateWindowRequest(
+                    wid=wid,
+                    parent=native.root_window,
+                    x=10,
+                    y=10,
+                    width=100,
+                    height=100,
+                    depth=native.root_depth,
+                    value_mask=0x0200,
+                )
+            )
+            native.send_request(bytes((43, 0, 1, 0)))
+            assert isinstance(native.recv_response(timeout=5.0), X11Reply)
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            swapped.send_request(
+                ConfigureWindowRequest(
+                    window=wid,
+                    values={0x0001: 50, 0x0002: 60, 0x0004: 120, 0x0008: 130},
+                )
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            native.send_request(GetGeometryRequest(drawable=wid))
+            geometry = native.recv_response(timeout=5.0)
+            assert isinstance(geometry, X11Reply)
+            x, y, width, height = struct.unpack_from(
+                f"{native._byte_order}hhHH", geometry.data, 12
+            )
+            assert (x, y, width, height) == (50, 60, 120, 130)
             assert xvfb.is_alive, "Server crashed"
         finally:
             if swapped:

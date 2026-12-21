@@ -511,19 +511,22 @@ PanoramiXConfigureWindow(ClientPtr client)
 {
     PanoramiXRes *win;
     PanoramiXRes *sib = NULL;
-    WindowPtr pWin;
+    WindowPtr masterWin;
     int result, len, sib_offset = 0, x = 0, y = 0;
     int x_offset = -1;
     int y_offset = -1;
+    XID *screen_values = NULL;
 
     X_REQUEST_HEAD_AT_LEAST(xConfigureWindowReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD16(mask);
+    X_REQUEST_REST_CARD32();
 
     len = client->req_len - bytes_to_int32(sizeof(xConfigureWindowReq));
     if (Ones(stuff->mask) != len)
         return BadLength;
 
-    /* because we need the parent */
-    result = dixLookupResourceByType((void **) &pWin, stuff->window,
+    result = dixLookupResourceByType((void **) &masterWin, stuff->window,
                                      X11_RESTYPE_WINDOW, client, DixWriteAccess);
     if (result != Success)
         return result;
@@ -547,33 +550,54 @@ PanoramiXConfigureWindow(ClientPtr client)
 
     ScreenPtr masterScreen = dixGetMasterScreen();
 
-    if (pWin->parent && ((pWin->parent == masterScreen->root) ||
-                         (pWin->parent->drawable.id == masterScreen->screensaver.wid))) {
+    if (masterWin->parent &&
+        ((masterWin->parent == masterScreen->root) ||
+         (masterWin->parent->drawable.id == masterScreen->screensaver.wid))) {
         if ((Mask) stuff->mask & CWX) {
-            x_offset = 0;
-            x = *((CARD32 *) &stuff[1]);
+            x_offset = Ones((Mask) stuff->mask & (CWX - 1));
+            x = *((CARD32 *) &stuff[1] + x_offset);
         }
         if ((Mask) stuff->mask & CWY) {
-            y_offset = (x_offset == -1) ? 0 : 1;
+            y_offset = Ones((Mask) stuff->mask & (CWY - 1));
             y = *((CARD32 *) &stuff[1] + y_offset);
         }
+    }
+
+    if (len) {
+        screen_values = malloc((size_t)len * sizeof(*screen_values));
+        if (!screen_values)
+            return BadAlloc;
     }
 
     /* have to go forward or you get expose events before
        ConfigureNotify events */
     XINERAMA_FOR_EACH_SCREEN_FORWARD({
-        stuff->window = win->info[walkScreenIdx].id;
-        if (sib)
-            *((CARD32 *) &stuff[1] + sib_offset) = sib->info[walkScreenIdx].id;
-        if (x_offset >= 0)
-            *((CARD32 *) &stuff[1] + x_offset) = x - walkScreen->x;
-        if (y_offset >= 0)
-            *((CARD32 *) &stuff[1] + y_offset) = y - walkScreen->y;
-        result = (*SavedProcVector[X_ConfigureWindow]) (client);
+        WindowPtr pWin;
+
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id, client,
+                                 DixManageAccess | DixSetAttrAccess);
+        if (result != Success)
+            break;
+
+        if (len) {
+            memcpy(screen_values, &stuff[1],
+                   (size_t)len * sizeof(*screen_values));
+        }
+        if (sib) {
+            screen_values[sib_offset] = sib->info[walkScreenIdx].id;
+        }
+        if (x_offset >= 0) {
+            screen_values[x_offset] = x - walkScreen->x;
+        }
+        if (y_offset >= 0) {
+            screen_values[y_offset] = y - walkScreen->y;
+        }
+        result = ConfigureWindow(pWin, (Mask) stuff->mask, screen_values, client);
         if (result != Success)
             break;
     });
 
+    free(screen_values);
     return result;
 }
 
