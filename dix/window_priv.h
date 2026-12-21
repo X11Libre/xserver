@@ -82,6 +82,9 @@ Bool MakeWindowOptional(WindowPtr pWin);
  */
 Bool dixWindowIsRoot(Window window);
 
+/* Lower part of the DestroyWindow request handler for a looked-up window. */
+int DoDestroyWindowReq(ClientPtr client, WindowPtr pWin);
+
 /*
  * @brief lower part of X_CreateWindow request handler.
  * Called by ProcCreateWindow() as well as PanoramiXCreateWindow()

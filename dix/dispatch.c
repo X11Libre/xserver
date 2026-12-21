@@ -671,27 +671,31 @@ ProcChangeWindowAttributes(ClientPtr client)
 }
 
 int
+DoDestroyWindowReq(ClientPtr client, WindowPtr pWin)
+{
+    if (pWin->parent) {
+        WindowPtr pParent;
+        int rc = dixLookupWindow(&pParent, pWin->parent->drawable.id, client,
+                                 DixRemoveAccess);
+        if (rc != Success)
+            return rc;
+        FreeResource(pWin->drawable.id, X11_RESTYPE_NONE);
+    }
+    return Success;
+}
+
+int
 ProcDestroyWindow(ClientPtr client)
 {
     WindowPtr pWin;
 
     X_REQUEST_HEAD_STRUCT(xResourceReq);
-
     X_REQUEST_FIELD_CARD32(id);
 
-    int rc;
-
-    rc = dixLookupWindow(&pWin, stuff->id, client, DixDestroyAccess);
+    int rc = dixLookupWindow(&pWin, stuff->id, client, DixDestroyAccess);
     if (rc != Success)
         return rc;
-    if (pWin->parent) {
-        rc = dixLookupWindow(&pWin, pWin->parent->drawable.id, client,
-                             DixRemoveAccess);
-        if (rc != Success)
-            return rc;
-        FreeResource(stuff->id, X11_RESTYPE_NONE);
-    }
-    return Success;
+    return DoDestroyWindowReq(client, pWin);
 }
 
 int
