@@ -599,6 +599,13 @@ ProcessCommandLine(int argc, char *argv[])
         }
         else if (strcmp(argv[i], "-nolisten") == 0) {
             if (++i < argc) {
+#ifdef __linux__
+                if (strcmp(argv[i], "local") == 0) {
+                    ErrorF("Warning: ignoring -nolisten local on Linux for compatibility; "
+                           "use -nolisten unix to disable the Unix-domain socket.\n");
+                }
+                else
+#endif
                 if (_XSERVTransNoListen(argv[i]))
                     ErrorF("Failed to disable listen for %s transport",
                            argv[i]);
