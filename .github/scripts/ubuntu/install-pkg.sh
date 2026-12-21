@@ -24,6 +24,7 @@ EPHEMERAL="
 apt-get update
 apt-get install -y \
 	$EPHEMERAL \
+	abigail-tools \
 	autoconf \
 	automake \
 	build-essential \

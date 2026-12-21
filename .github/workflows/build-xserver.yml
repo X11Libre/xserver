@@ -226,9 +226,6 @@ jobs:
                 MACHINE=`gcc -dumpmachine`
                 echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
 
-            - name: install libabigail
-              run: apt-get update && apt-get install -y abigail-tools
-
             # A stage is cached as one tar file at a fixed path (the cache
             # version includes the path), packed and unpacked here so that
             # no stored permissions are applied.
