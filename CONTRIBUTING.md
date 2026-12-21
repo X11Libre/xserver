@@ -21,5 +21,8 @@
    Their title must start with the target branch name or release name in
    parentheses, for example `(release/25.5) ...` or `(25.5) ...`.
 
-7. Pull requests that fix bugs must carry the `bug-fix` label. A bug-fix
-   backport must carry both `bug-fix` and `backport`.
+7. Pull requests that fix bugs must carry exactly one of the `bug-fix` or
+   `security-fix` labels: use `security-fix` for security fixes and `bug-fix`
+   for other bug fixes. These labels are mutually exclusive and must never be
+   applied together (XOR). A backport of either kind must carry its applicable
+   classification label and the `backport` label.
