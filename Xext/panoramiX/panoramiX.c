@@ -114,6 +114,8 @@ NULL,};
 static int (*SavedSwappedCreateWindowProc)(ClientPtr client);
 static int (*SavedSwappedCreatePixmapProc)(ClientPtr client);
 static int (*SavedSwappedFreePixmapProc)(ClientPtr client);
+static int (*SavedSwappedCopyAreaProc)(ClientPtr client);
+static int (*SavedSwappedCopyPlaneProc)(ClientPtr client);
 static int (*SavedSwappedClearAreaProc)(ClientPtr client);
 static int (*SavedSwappedSetDashesProc)(ClientPtr client);
 static int (*SavedSwappedSetClipRectanglesProc)(ClientPtr client);
@@ -524,6 +526,10 @@ PanoramiXExtensionInit(void)
     SwappedProcVector[X_CreatePixmap] = PanoramiXCreatePixmap;
     SavedSwappedFreePixmapProc = SwappedProcVector[X_FreePixmap];
     SwappedProcVector[X_FreePixmap] = PanoramiXFreePixmap;
+    SavedSwappedCopyAreaProc = SwappedProcVector[X_CopyArea];
+    SwappedProcVector[X_CopyArea] = PanoramiXCopyArea;
+    SavedSwappedCopyPlaneProc = SwappedProcVector[X_CopyPlane];
+    SwappedProcVector[X_CopyPlane] = PanoramiXCopyPlane;
     SavedSwappedClearAreaProc = SwappedProcVector[X_ClearArea];
     SwappedProcVector[X_ClearArea] = PanoramiXClearToBackground;
     SavedSwappedSetDashesProc = SwappedProcVector[X_SetDashes];
@@ -916,6 +922,8 @@ PanoramiXResetProc(ExtensionEntry * extEntry)
     SwappedProcVector[X_CreateWindow] = SavedSwappedCreateWindowProc;
     SwappedProcVector[X_CreatePixmap] = SavedSwappedCreatePixmapProc;
     SwappedProcVector[X_FreePixmap] = SavedSwappedFreePixmapProc;
+    SwappedProcVector[X_CopyArea] = SavedSwappedCopyAreaProc;
+    SwappedProcVector[X_CopyPlane] = SavedSwappedCopyPlaneProc;
     SwappedProcVector[X_ClearArea] = SavedSwappedClearAreaProc;
     SwappedProcVector[X_SetDashes] = SavedSwappedSetDashesProc;
     SwappedProcVector[X_SetClipRectangles] = SavedSwappedSetClipRectanglesProc;
