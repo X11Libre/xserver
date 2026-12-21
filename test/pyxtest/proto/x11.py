@@ -36,6 +36,7 @@ SetFontPath = 51
 GetFontPath = 52
 CreateGC = 55
 ChangeGC = 56
+CopyGC = 57
 PolyText8 = 74
 ImageText8 = 76
 QueryExtension = 98
@@ -717,6 +718,26 @@ class ChangeGCRequest:
         return struct.pack(
             f"{byte_order}BBHII", ChangeGC, 0, req_len, self.gc, value_mask
         ) + value_data
+
+
+@dataclass
+class CopyGCRequest:
+    """X11 CopyGC request (opcode 57)."""
+
+    src_gc: int
+    dst_gc: int
+    mask: int
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBHIII",
+            CopyGC,
+            0,
+            4,
+            self.src_gc,
+            self.dst_gc,
+            self.mask,
+        )
 
 
 @dataclass
