@@ -41,6 +41,7 @@ Equipment Corporation.
 #include "dix/server_priv.h"
 #include "dix/window_priv.h"
 #include "dix/pixmap_priv.h"
+#include "dix/gc_priv.h"
 #include "include/misc.h"
 #include "os/osdep.h"
 #include "os/mathx_priv.h"
@@ -917,6 +918,10 @@ PanoramiXCreateGC(ClientPtr client)
     PanoramiXRes *clip = NULL;
 
     X_REQUEST_HEAD_AT_LEAST(xCreateGCReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD32(mask);
+    X_REQUEST_REST_CARD32();
     int tile_offset = 0, stip_offset = 0, clip_offset = 0;
     int result, len;
     XID tmp;
@@ -962,29 +967,81 @@ PanoramiXCreateGC(ClientPtr client)
     if (!(newGC = calloc(1, sizeof(PanoramiXRes))))
         return BadAlloc;
 
+    XID *screen_values = NULL;
+    if (len) {
+        screen_values = malloc((size_t) len * sizeof(*screen_values));
+        if (!screen_values) {
+            free(newGC);
+            return BadAlloc;
+        }
+    }
+
     newGC->type = XRT_GC;
     panoramix_setup_ids(newGC, client, stuff->gc);
 
+    int created = 0;
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->gc = newGC->info[walkScreenIdx].id;
-        stuff->drawable = refDraw->info[walkScreenIdx].id;
-        if (tile)
-            *((CARD32 *) &stuff[1] + tile_offset) = tile->info[walkScreenIdx].id;
-        if (stip)
-            *((CARD32 *) &stuff[1] + stip_offset) = stip->info[walkScreenIdx].id;
-        if (clip)
-            *((CARD32 *) &stuff[1] + clip_offset) = clip->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_CreateGC]) (client);
+        DrawablePtr pDraw;
+        GCPtr pGC;
+        XID gcid = newGC->info[walkScreenIdx].id;
+        int error;
+
+        client->errorValue = gcid;
+        if (!LegalNewID(gcid, client)) {
+            result = BadIDChoice;
+            break;
+        }
+        result = dixLookupDrawable(&pDraw, refDraw->info[walkScreenIdx].id,
+                                   client, 0, DixGetAttrAccess);
         if (result != Success)
             break;
+
+        if (len) {
+            memcpy(screen_values, &stuff[1],
+                   (size_t) len * sizeof(*screen_values));
+        }
+        if (tile)
+            screen_values[tile_offset] = tile->info[walkScreenIdx].id;
+        if (stip)
+            screen_values[stip_offset] = stip->info[walkScreenIdx].id;
+        if (clip)
+            screen_values[clip_offset] = clip->info[walkScreenIdx].id;
+
+        pGC = CreateGC(pDraw, stuff->mask, screen_values, &error, gcid, client);
+        if (error != Success) {
+            result = error;
+            break;
+        }
+        if (!AddResource(gcid, X11_RESTYPE_GC, pGC)) {
+            FreeGC(pGC, gcid);
+            result = BadAlloc;
+            break;
+        }
+        created++;
     });
 
-    if (result == Success)
-        AddResource(newGC->info[0].id, XRT_GC, newGC);
-    else
-        free(newGC);
+    free(screen_values);
+    if (result != Success) {
+        int remaining = created;
 
-    return result;
+        XINERAMA_FOR_EACH_SCREEN_BACKWARD({
+            if (remaining > 0) {
+                FreeResource(newGC->info[walkScreenIdx].id, X11_RESTYPE_NONE);
+                remaining--;
+            }
+        });
+        free(newGC);
+        return result;
+    }
+    if (!AddResource(newGC->info[0].id, XRT_GC, newGC)) {
+        XINERAMA_FOR_EACH_SCREEN_BACKWARD({
+            FreeResource(newGC->info[walkScreenIdx].id, X11_RESTYPE_NONE);
+        });
+        free(newGC);
+        return BadAlloc;
+    }
+
+    return Success;
 }
 
 int
@@ -1137,6 +1194,7 @@ PanoramiXFreeGC(ClientPtr client)
     int result;
 
     X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
 
     result = dixLookupResourceByType((void **) &gc, stuff->id, XRT_GC,
                                      client, DixDestroyAccess);
@@ -1144,14 +1202,14 @@ PanoramiXFreeGC(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->id = gc->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_FreeGC]) (client);
+        GCPtr pGC;
+
+        result = dixLookupGC(&pGC, gc->info[walkScreenIdx].id, client,
+                             DixDestroyAccess);
         if (result != Success)
             break;
+        FreeResource(gc->info[walkScreenIdx].id, X11_RESTYPE_NONE);
     });
-
-    /* Since ProcFreeGC is using FreeResource, it will free
-       our resource for us on the last pass through the loop above */
 
     return result;
 }

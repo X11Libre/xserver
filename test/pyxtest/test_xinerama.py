@@ -7,6 +7,9 @@ import struct
 import pytest
 from proto import xinerama
 from proto.x11 import (
+    ChangeGCRequest,
+    CreateGCRequest,
+    FreeGCRequest,
     CirculateWindowRequest,
     CreatePixmapRequest,
     FreePixmapRequest,
@@ -565,6 +568,58 @@ class TestPanoramiXCreateWindow:
             assert xvfb.is_alive, "Server crashed"
         finally:
             conn.close()
+
+
+class TestPanoramiXGCRequests:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_create_and_free_gc_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            ext = native.query_extension(Extension.XINERAMA)
+            if not ext:
+                pytest.skip("XINERAMA extension not available")
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            gc = swapped.alloc_id()
+            swapped.send_request(
+                CreateGCRequest(cid=gc, drawable=native.root_window)
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            native.send_request(ChangeGCRequest(gc=gc, values={0x0004: 0x123456}))
+            native.send_request(bytes((43, 0, 1, 0)))
+            assert isinstance(native.recv_response(timeout=5.0), X11Reply)
+
+            swapped.send_request(FreeGCRequest(gc=gc))
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            native.send_request(ChangeGCRequest(gc=gc, values={0x0004: 0x654321}))
+            native.send_request(bytes((43, 0, 1, 0)))
+            response = native.recv_response(timeout=5.0)
+            assert isinstance(response, X11Error) and response.error_code == 13, (
+                f"FreeGC did not remove the GC: {response}"
+            )
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
 
 
 class TestPanoramiXGeometryAndCirculate:
