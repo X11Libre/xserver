@@ -716,6 +716,17 @@ ProcDestroySubwindows(ClientPtr client)
 }
 
 int
+DoChangeSaveSetReq(ClientPtr client, WindowPtr pWin, CARD8 mode)
+{
+    if (client->clientAsMask == CLIENT_BITS(pWin->drawable.id))
+        return BadMatch;
+    if ((mode == SetModeInsert) || (mode == SetModeDelete))
+        return AlterSaveSetForClient(client, pWin, mode, FALSE, TRUE);
+    client->errorValue = mode;
+    return BadValue;
+}
+
+int
 ProcChangeSaveSet(ClientPtr client)
 {
     WindowPtr pWin;
@@ -729,12 +740,7 @@ ProcChangeSaveSet(ClientPtr client)
     rc = dixLookupWindow(&pWin, stuff->window, client, DixManageAccess);
     if (rc != Success)
         return rc;
-    if (client->clientAsMask == (CLIENT_BITS(pWin->drawable.id)))
-        return BadMatch;
-    if ((stuff->mode == SetModeInsert) || (stuff->mode == SetModeDelete))
-        return AlterSaveSetForClient(client, pWin, stuff->mode, FALSE, TRUE);
-    client->errorValue = stuff->mode;
-    return BadValue;
+    return DoChangeSaveSetReq(client, pWin, stuff->mode);
 }
 
 int
