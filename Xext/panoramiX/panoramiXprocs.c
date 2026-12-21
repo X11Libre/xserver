@@ -1309,29 +1309,51 @@ int
 PanoramiXClearToBackground(ClientPtr client)
 {
     PanoramiXRes *win;
-    int result, x, y;
+    int result;
     bool isRoot;
 
     X_REQUEST_HEAD_STRUCT(xClearAreaReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
 
-    result = dixLookupResourceByType((void **) &win, stuff->window,
-                                     XRT_WINDOW, client, DixWriteAccess);
+    result = dixLookupResourceByType((void **) &win, stuff->window, XRT_WINDOW,
+                                     client, DixWriteAccess);
     if (result != Success)
         return result;
 
-    x = stuff->x;
-    y = stuff->y;
     isRoot = win->u.win.root;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->window = win->info[walkScreenIdx].id;
-        if (isRoot) {
-            stuff->x = x - walkScreen->x;
-            stuff->y = y - walkScreen->y;
-        }
-        result = (*SavedProcVector[X_ClearArea]) (client);
-        if (result != Success)
+        WindowPtr pWin;
+        INT16 x = stuff->x;
+        INT16 y = stuff->y;
+
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id, client,
+                                 DixWriteAccess);
+        if (result != Success) {
             break;
+        }
+        if (pWin->drawable.class == InputOnly) {
+            client->errorValue = win->info[walkScreenIdx].id;
+            result = BadMatch;
+            break;
+        }
+        if ((stuff->exposures != xTrue) && (stuff->exposures != xFalse)) {
+            client->errorValue = stuff->exposures;
+            result = BadValue;
+            break;
+        }
+        if (isRoot) {
+            x -= walkScreen->x;
+            y -= walkScreen->y;
+        }
+        (*pWin->drawable.pScreen->ClearToBackground)
+            (pWin, x, y, stuff->width, stuff->height,
+             (Bool) stuff->exposures);
+        result = Success;
     });
 
     return result;
