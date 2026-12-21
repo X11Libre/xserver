@@ -1053,6 +1053,10 @@ PanoramiXChangeGC(ClientPtr client)
     PanoramiXRes *clip = NULL;
 
     X_REQUEST_HEAD_AT_LEAST(xChangeGCReq);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD32(mask);
+    X_REQUEST_REST_CARD32();
+
     int tile_offset = 0, stip_offset = 0, clip_offset = 0;
     int result, len;
     XID tmp;
@@ -1094,19 +1098,41 @@ PanoramiXChangeGC(ClientPtr client)
         }
     }
 
+    XID *screen_values = malloc((size_t)(len ? len : 1) * sizeof(*screen_values));
+    if (!screen_values)
+        return BadAlloc;
+
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->gc = gc->info[walkScreenIdx].id;
-        if (tile)
-            *((CARD32 *) &stuff[1] + tile_offset) = tile->info[walkScreenIdx].id;
-        if (stip)
-            *((CARD32 *) &stuff[1] + stip_offset) = stip->info[walkScreenIdx].id;
-        if (clip)
-            *((CARD32 *) &stuff[1] + clip_offset) = clip->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_ChangeGC]) (client);
-        if (result != Success)
+        GCPtr pGC;
+
+        result = dixLookupGC(&pGC, gc->info[walkScreenIdx].id, client,
+                             DixSetAttrAccess);
+        if (result != Success) {
             break;
+        }
+
+        if (len) {
+            memcpy(screen_values, &stuff[1],
+                   (size_t)len * sizeof(*screen_values));
+        }
+        if (tile) {
+            screen_values[tile_offset] = tile->info[walkScreenIdx].id;
+        }
+        if (stip) {
+            screen_values[stip_offset] = stip->info[walkScreenIdx].id;
+        }
+        if (clip) {
+            screen_values[clip_offset] = clip->info[walkScreenIdx].id;
+        }
+
+        result = ChangeGCXIDs(client, pGC, stuff->mask,
+                              (CARD32 *)screen_values);
+        if (result != Success) {
+            break;
+        }
     });
 
+    free(screen_values);
     return result;
 }
 
@@ -1117,6 +1143,9 @@ PanoramiXCopyGC(ClientPtr client)
     int result;
 
     X_REQUEST_HEAD_STRUCT(xCopyGCReq);
+    X_REQUEST_FIELD_CARD32(srcGC);
+    X_REQUEST_FIELD_CARD32(dstGC);
+    X_REQUEST_FIELD_CARD32(mask);
 
     result = dixLookupResourceByType((void **) &srcGC, stuff->srcGC, XRT_GC,
                                      client, DixReadAccess);
@@ -1129,11 +1158,32 @@ PanoramiXCopyGC(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->srcGC = srcGC->info[walkScreenIdx].id;
-        stuff->dstGC = dstGC->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_CopyGC]) (client);
-        if (result != Success)
+        GCPtr pSrcGC, pDstGC;
+
+        result = dixLookupGC(&pSrcGC, srcGC->info[walkScreenIdx].id, client,
+                             DixGetAttrAccess);
+        if (result != Success) {
             break;
+        }
+        result = dixLookupGC(&pDstGC, dstGC->info[walkScreenIdx].id, client,
+                             DixSetAttrAccess);
+        if (result != Success) {
+            break;
+        }
+        if ((pDstGC->pScreen != pSrcGC->pScreen) ||
+            (pDstGC->depth != pSrcGC->depth)) {
+            result = BadMatch;
+            break;
+        }
+        if (stuff->mask & ~((CARD32) GCAllBits)) {
+            client->errorValue = stuff->mask;
+            result = BadValue;
+            break;
+        }
+        result = CopyGC(pSrcGC, pDstGC, stuff->mask);
+        if (result != Success) {
+            break;
+        }
     });
 
     return result;
