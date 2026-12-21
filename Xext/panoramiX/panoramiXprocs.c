@@ -459,6 +459,7 @@ PanoramiXMapWindow(ClientPtr client)
     int result;
 
     X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
 
     result = dixLookupResourceByType((void **) &win, stuff->id,
                                      XRT_WINDOW, client, DixReadAccess);
@@ -466,10 +467,13 @@ PanoramiXMapWindow(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_FORWARD({
-        stuff->id = win->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_MapWindow]) (client);
+        WindowPtr pWin;
+
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id,
+                                 client, DixShowAccess);
         if (result != Success)
             break;
+        MapWindow(pWin, client);
     });
 
     return result;
@@ -482,6 +486,7 @@ PanoramiXMapSubwindows(ClientPtr client)
     int result;
 
     X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
 
     result = dixLookupResourceByType((void **) &win, stuff->id,
                                      XRT_WINDOW, client, DixReadAccess);
@@ -489,10 +494,13 @@ PanoramiXMapSubwindows(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_FORWARD({
-        stuff->id = win->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_MapSubwindows]) (client);
+        WindowPtr pWin;
+
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id,
+                                 client, DixListAccess);
         if (result != Success)
             break;
+        MapSubwindows(pWin, client);
     });
 
     return result;
@@ -505,6 +513,7 @@ PanoramiXUnmapWindow(ClientPtr client)
     int result;
 
     X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
 
     result = dixLookupResourceByType((void **) &win, stuff->id,
                                      XRT_WINDOW, client, DixReadAccess);
@@ -512,10 +521,13 @@ PanoramiXUnmapWindow(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_FORWARD({
-        stuff->id = win->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_UnmapWindow]) (client);
+        WindowPtr pWin;
+
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id,
+                                 client, DixHideAccess);
         if (result != Success)
             break;
+        UnmapWindow(pWin, FALSE);
     });
 
     return result;
@@ -528,6 +540,7 @@ PanoramiXUnmapSubwindows(ClientPtr client)
     int result;
 
     X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
 
     result = dixLookupResourceByType((void **) &win, stuff->id,
                                      XRT_WINDOW, client, DixReadAccess);
@@ -535,10 +548,13 @@ PanoramiXUnmapSubwindows(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_FORWARD({
-        stuff->id = win->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_UnmapSubwindows]) (client);
+        WindowPtr pWin;
+
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id,
+                                 client, DixListAccess);
         if (result != Success)
             break;
+        UnmapSubwindows(pWin);
     });
 
     return result;
