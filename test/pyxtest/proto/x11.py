@@ -523,6 +523,23 @@ class DestroyWindowRequest:
 
 
 @dataclass
+class ChangeSaveSetRequest:
+    """X11 ChangeSaveSet request (opcode 6)."""
+
+    window: int
+    mode: int
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBH I",
+            6,
+            self.mode,
+            2,
+            self.window,
+        )
+
+
+@dataclass
 class MapWindowRequest:
     """X11 MapWindow request (opcode 8).
 
