@@ -715,3 +715,40 @@ class FreePixmapRequest:
         )
 
 
+@dataclass
+class CirculateWindowRequest:
+    """X11 CirculateWindow request (opcode 13)."""
+
+    window: int
+    direction: int
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBHI",
+            13,
+            self.direction,
+            2,
+            self.window,
+        )
+
+
+@dataclass
+class TranslateCoordsRequest:
+    """X11 TranslateCoords request (opcode 40)."""
+
+    src_window: int
+    dst_window: int
+    src_x: int
+    src_y: int
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBHIIhh",
+            40,
+            0,
+            4,
+            self.src_window,
+            self.dst_window,
+            self.src_x,
+            self.src_y,
+        )
