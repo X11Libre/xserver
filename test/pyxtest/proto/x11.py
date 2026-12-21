@@ -544,6 +544,20 @@ class MapWindowRequest:
             self.window,
         )
 
+@dataclass
+class DestroySubwindowsRequest:
+    """X11 DestroySubwindows request (opcode 5)."""
+
+    window: int
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBH I",
+            5,
+            0,
+            2,
+            self.window,
+        )
 
 @dataclass
 class WarpPointerRequest:
