@@ -122,6 +122,7 @@ Equipment Corporation.
 #include "dix/server_priv.h"
 #include "dix/settings_priv.h"
 #include "dix/window_priv.h"
+#include "dix/pixmap_priv.h"
 #include "include/resource.h"
 #include "miext/extinit_priv.h"
 #include "os/auth.h"
@@ -1356,32 +1357,26 @@ dixDestroyPixmap(void *value, XID pid)
 }
 
 int
-ProcCreatePixmap(ClientPtr client)
+DoCreatePixmapReq(ClientPtr client, XID pid, XID drawable, CARD8 depth,
+                  CARD16 width, CARD16 height)
 {
     PixmapPtr pMap;
     DrawablePtr pDraw;
-
-    X_REQUEST_HEAD_STRUCT(xCreatePixmapReq);
-    X_REQUEST_FIELD_CARD32(pid);
-    X_REQUEST_FIELD_CARD32(drawable);
-    X_REQUEST_FIELD_CARD16(width);
-    X_REQUEST_FIELD_CARD16(height);
     DepthPtr pDepth;
     int rc;
 
-    client->errorValue = stuff->pid;
-    LEGAL_NEW_RESOURCE(stuff->pid, client);
+    client->errorValue = pid;
+    LEGAL_NEW_RESOURCE(pid, client);
 
-    rc = dixLookupDrawable(&pDraw, stuff->drawable, client, M_ANY,
-                           DixGetAttrAccess);
+    rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixGetAttrAccess);
     if (rc != Success)
         return rc;
 
-    if (!stuff->width || !stuff->height) {
+    if (!width || !height) {
         client->errorValue = 0;
         return BadValue;
     }
-    if (stuff->width > 32767 || stuff->height > 32767) {
+    if (width > 32767 || height > 32767) {
         /* It is allowed to try and allocate a pixmap which is larger than
          * 32767 in either dimension. However, all of the framebuffer code
          * is buggy and does not reliably draw to such big pixmaps, basically
@@ -1397,31 +1392,48 @@ ProcCreatePixmap(ClientPtr client)
          */
         return BadAlloc;
     }
-    if (stuff->depth != 1) {
+    if (depth != 1) {
         pDepth = pDraw->pScreen->allowedDepths;
-        for (int i = 0; i < pDraw->pScreen->numDepths; i++, pDepth++)
-            if (pDepth->depth == stuff->depth)
+        for (int i = 0; i < pDraw->pScreen->numDepths; i++, pDepth++) {
+            if (pDepth->depth == depth)
                 goto CreatePmap;
-        client->errorValue = stuff->depth;
+        }
+        client->errorValue = depth;
         return BadValue;
     }
  CreatePmap:
     pMap = (PixmapPtr) (*pDraw->pScreen->CreatePixmap)
-        (pDraw->pScreen, stuff->width, stuff->height, stuff->depth, 0);
+        (pDraw->pScreen, width, height, depth, 0);
     if (pMap) {
         pMap->drawable.serialNumber = NEXT_SERIAL_NUMBER;
-        pMap->drawable.id = stuff->pid;
+        pMap->drawable.id = pid;
         /* security creation/labeling check */
-        rc = XaceHookResourceAccess(client, stuff->pid, X11_RESTYPE_PIXMAP,
-                      pMap, X11_RESTYPE_NONE, NULL, DixCreateAccess);
+        rc = XaceHookResourceAccess(client, pid, X11_RESTYPE_PIXMAP,
+                                    pMap, X11_RESTYPE_NONE, NULL,
+                                    DixCreateAccess);
         if (rc != Success) {
             dixDestroyPixmap(pMap, 0);
             return rc;
         }
-        if (AddResource(stuff->pid, X11_RESTYPE_PIXMAP, (void *) pMap))
+        if (AddResource(pid, X11_RESTYPE_PIXMAP, (void *) pMap)) {
             return Success;
+        }
+        dixDestroyPixmap(pMap, 0);
     }
     return BadAlloc;
+}
+
+int
+ProcCreatePixmap(ClientPtr client)
+{
+    X_REQUEST_HEAD_STRUCT(xCreatePixmapReq);
+    X_REQUEST_FIELD_CARD32(pid);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
+
+    return DoCreatePixmapReq(client, stuff->pid, stuff->drawable, stuff->depth,
+                             stuff->width, stuff->height);
 }
 
 int
@@ -4083,3 +4095,5 @@ bool dixAnyOtherGrabbed(ClientPtr client)
             (grabClient != NULL) &&
             (grabClient != client));
 }
+
+
