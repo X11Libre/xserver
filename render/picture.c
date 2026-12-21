@@ -421,7 +421,7 @@ PictureInitIndexedFormat(ScreenPtr pScreen, PictFormatPtr format)
             return FALSE;
 
         if (dixCreateColormap(dixAllocServerXID(), pScreen, pVisual,
-                              &format->index.pColormap, AllocNone, 0)
+                              &format->index.pColormap, AllocNone, serverClient)
             != Success)
             return FALSE;
     }
