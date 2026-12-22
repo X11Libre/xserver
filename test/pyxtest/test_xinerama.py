@@ -432,3 +432,67 @@ class TestPanoramiXChangeSaveSet:
             if swapped:
                 swapped.close()
             native.close()
+
+
+
+class TestPanoramiXConfigureWindow:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_configure_window_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            ext = native.query_extension(Extension.XINERAMA)
+            if not ext:
+                pytest.skip("XINERAMA extension not available")
+
+            wid = native.alloc_id()
+            native.send_request(
+                CreateWindowRequest(
+                    wid=wid,
+                    parent=native.root_window,
+                    x=10,
+                    y=10,
+                    width=100,
+                    height=100,
+                    depth=native.root_depth,
+                    value_mask=0x0200,
+                )
+            )
+            native.send_request(bytes((43, 0, 1, 0)))
+            assert isinstance(native.recv_response(timeout=5.0), X11Reply)
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            values = b"".join(v.to_bytes(4, "big") for v in (50, 60, 120, 130))
+            request = bytes((12, 0, 0, 7)) + wid.to_bytes(4, "big") + (0x000F).to_bytes(2, "big") + bytes(2) + values
+            swapped.send_request(request)
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            native_order = "little" if native._byte_order == "<" else "big"
+            native.send_request(bytes((14, 0, 2, 0)) + wid.to_bytes(4, native_order))
+            geometry = native.recv_response(timeout=5.0)
+            assert isinstance(geometry, X11Reply)
+            data = geometry.data
+            x = int.from_bytes(data[12:14], native_order, signed=True)
+            y = int.from_bytes(data[14:16], native_order, signed=True)
+            width = int.from_bytes(data[16:18], native_order)
+            height = int.from_bytes(data[18:20], native_order)
+            assert (x, y, width, height) == (50, 60, 120, 130)
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
