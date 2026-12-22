@@ -34,7 +34,7 @@ COPY .github/scripts/util.sh /src/.github/scripts/util.sh
 COPY .github/scripts/git-smart-checkout.sh /src/.github/scripts/git-smart-checkout.sh
 WORKDIR /src
 
-# apt build dependencies (same list the ubuntu-install-pkg action uses)
+# Install the Ubuntu build dependencies listed in install-pkg.sh.
 RUN apt-get update && \
     bash ./.github/scripts/ubuntu/install-pkg.sh && \
     rm -rf /var/lib/apt/lists/*
