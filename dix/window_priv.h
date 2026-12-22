@@ -83,10 +83,13 @@ Bool MakeWindowOptional(WindowPtr pWin);
 Bool dixWindowIsRoot(Window window);
 
 /*
- * @brief lower part of X_CreateWindow request handler.
+ * @brief create a window from decoded X_CreateWindow request fields.
  * Called by ProcCreateWindow() as well as PanoramiXCreateWindow()
  */
-int DoCreateWindowReq(ClientPtr client, xCreateWindowReq *stuff, XID *xids);
+int DoCreateWindowReq(ClientPtr client, XID wid, XID parent, int x, int y,
+                      unsigned int width, unsigned int height,
+                      unsigned int borderWidth, unsigned int windowClass,
+                      Mask mask, XID *xids, int depth, VisualID visual);
 
 void PrintPassiveGrabs(void);
 void PrintWindowTree(void);

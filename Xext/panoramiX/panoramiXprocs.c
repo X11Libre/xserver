@@ -28,6 +28,8 @@ Equipment Corporation.
 #include <dix-config.h>
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <X11/X.h>
 #include <X11/Xproto.h>
 
@@ -65,13 +67,24 @@ PanoramiXCreateWindow(ClientPtr client)
     PanoramiXRes *bordPix = NULL;
     PanoramiXRes *cmap = NULL;
 
-    REQUEST(xCreateWindowReq);
+    X_REQUEST_HEAD_AT_LEAST(xCreateWindowReq);
+    X_REQUEST_FIELD_CARD32(wid);
+    X_REQUEST_FIELD_CARD32(parent);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
+    X_REQUEST_FIELD_CARD16(borderWidth);
+    X_REQUEST_FIELD_CARD16(class);
+    X_REQUEST_FIELD_CARD32(visual);
+    X_REQUEST_FIELD_CARD32(mask);
+    X_REQUEST_REST_CARD32();
+
     int pback_offset = 0, pbord_offset = 0, cmap_offset = 0;
     int result, len;
     int orig_x, orig_y;
     XID orig_visual, tmp;
-
-    REQUEST_AT_LEAST_SIZE(xCreateWindowReq);
+    CARD16 win_class = stuff->class;
 
     len = client->req_len - bytes_to_int32(sizeof(xCreateWindowReq));
     if (Ones(stuff->mask) != len)
@@ -82,10 +95,10 @@ PanoramiXCreateWindow(ClientPtr client)
     if (result != Success)
         return result;
 
-    if (stuff->class == CopyFromParent)
-        stuff->class = parent->u.win.class;
+    if (win_class == CopyFromParent)
+        win_class = parent->u.win.class;
 
-    if ((stuff->class == InputOnly) && (stuff->mask & (~INPUTONLY_LEGAL_MASK)))
+    if ((win_class == InputOnly) && (stuff->mask & (~INPUTONLY_LEGAL_MASK)))
         return BadMatch;
 
     if ((Mask) stuff->mask & CWBackPixmap) {
@@ -125,41 +138,57 @@ PanoramiXCreateWindow(ClientPtr client)
 
     newWin->type = XRT_WINDOW;
     newWin->u.win.visibility = VisibilityNotViewable;
-    newWin->u.win.class = stuff->class;
+    newWin->u.win.class = win_class;
     newWin->u.win.root = FALSE;
     panoramix_setup_ids(newWin, client, stuff->wid);
 
-    if (stuff->class == InputOnly)
-        stuff->visual = CopyFromParent;
-    orig_visual = stuff->visual;
+    orig_visual = win_class == InputOnly ? CopyFromParent : stuff->visual;
     orig_x = stuff->x;
     orig_y = stuff->y;
 
-    ScreenPtr masterScreen = dixGetMasterScreen();
+    XID *orig_xids = NULL;
+    XID *screen_xids = NULL;
+    if (len) {
+        orig_xids = malloc((size_t)len * sizeof(*orig_xids));
+        screen_xids = malloc((size_t)len * sizeof(*screen_xids));
+        if (!orig_xids || !screen_xids) {
+            free(orig_xids);
+            free(screen_xids);
+            free(newWin);
+            return BadAlloc;
+        }
+        memcpy(orig_xids, &stuff[1], (size_t)len * sizeof(*orig_xids));
+    }
 
+    ScreenPtr masterScreen = dixGetMasterScreen();
     Bool parentIsRoot = (stuff->parent == masterScreen->root->drawable.id)
                      || (stuff->parent == masterScreen->screensaver.wid);
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->wid = newWin->info[walkScreenIdx].id;
-        stuff->parent = parent->info[walkScreenIdx].id;
-        if (parentIsRoot) {
-            stuff->x = orig_x - walkScreen->x;
-            stuff->y = orig_y - walkScreen->y;
-        }
+        if (len)
+            memcpy(screen_xids, orig_xids, (size_t)len * sizeof(*screen_xids));
         if (backPix)
-            *((CARD32 *) &stuff[1] + pback_offset) = backPix->info[walkScreenIdx].id;
+            screen_xids[pback_offset] = backPix->info[walkScreenIdx].id;
         if (bordPix)
-            *((CARD32 *) &stuff[1] + pbord_offset) = bordPix->info[walkScreenIdx].id;
+            screen_xids[pbord_offset] = bordPix->info[walkScreenIdx].id;
         if (cmap)
-            *((CARD32 *) &stuff[1] + cmap_offset) = cmap->info[walkScreenIdx].id;
-        if (orig_visual != CopyFromParent)
-            stuff->visual = PanoramiXTranslateVisualID(walkScreenIdx, orig_visual);
-        result = DoCreateWindowReq(client, stuff, (XID*)&stuff[1]);
+            screen_xids[cmap_offset] = cmap->info[walkScreenIdx].id;
+
+        VisualID visual = orig_visual == CopyFromParent ? CopyFromParent :
+            PanoramiXTranslateVisualID(walkScreenIdx, orig_visual);
+        int x = parentIsRoot ? orig_x - walkScreen->x : orig_x;
+        int y = parentIsRoot ? orig_y - walkScreen->y : orig_y;
+        result = DoCreateWindowReq(client, newWin->info[walkScreenIdx].id,
+                                   parent->info[walkScreenIdx].id, x, y,
+                                   stuff->width, stuff->height,
+                                   stuff->borderWidth, win_class, stuff->mask,
+                                   screen_xids, stuff->depth, visual);
         if (result != Success)
             break;
     });
 
+    free(orig_xids);
+    free(screen_xids);
     if (result == Success)
         AddResource(newWin->info[0].id, XRT_WINDOW, newWin);
     else

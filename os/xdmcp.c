@@ -445,13 +445,8 @@ XdmcpRegisterConnection(int type, const char *address, int addrlen)
     int i;
     CARD8 *newAddress;
 
-    for (i = 0; i < (int) ConnectionAddresses.length; i++) {
-        if (ConnectionTypes.data[i] == (CARD16) type &&
-            ConnectionAddresses.data[i].length == addrlen &&
-            memcmp(ConnectionAddresses.data[i].data, address, addrlen) == 0) {
-            return;
-        }
-    }
+    XdmcpDisposeARRAY16(&ConnectionTypes);
+    XdmcpDisposeARRAYofARRAY8(&ConnectionAddresses);
 
     if (xdm_from != NULL) {     /* Only register the requested address */
         const void *regAddr = address;
@@ -503,7 +498,6 @@ XdmcpRegisterConnection(int type, const char *address, int addrlen)
     if (!XdmcpReallocARRAYofARRAY8(&ConnectionAddresses,
                                    ConnectionAddresses.length + 1)) {
         free(newAddress);
-        ConnectionTypes.length--;
         return;
     }
     ConnectionTypes.data[ConnectionTypes.length - 1] = (CARD16) type;
@@ -1057,88 +1051,12 @@ recv_willing_msg(struct sockaddr *from, int fromlen, unsigned length)
     XdmcpDisposeARRAY8(&status);
 }
 
-/*
- * Find the registered connection address that this host uses to reach the
- * manager. xdm connects to the first address in the REQUEST packet. On a host
- * with more than one interface (VPN, virtual networks) the first registered
- * address is frequently one that the manager cannot reach.
- *
- * Returns the index into ConnectionAddresses, or -1.
- */
-static int preferred_connection_index(void)
-{
-    SOCKADDR_TYPE local;
-#ifdef WIN32
-    SOCKET fd;
-    int locallen = sizeof(local);
-#else
-    int fd;
-    socklen_t locallen = sizeof(local);
-#endif
-    const void *addr = NULL;
-    int addrlen = 0;
-    CARD16 type = 0;
-    int i;
-
-    if (req_socklen == 0) {
-        return -1;
-    }
-
-    /* connect() on a datagram socket sends nothing: it only makes the
-       kernel select the route and thus the local address */
-    fd = socket(SOCKADDR_FAMILY(req_sockaddr), SOCK_DGRAM, 0);
-#ifdef WIN32
-    if (fd == INVALID_SOCKET) {
-        return -1;
-    }
-#else
-     if (fd < 0) {
-         return -1;
-     }
-#endif
-    if (connect(fd, (struct sockaddr *) &req_sockaddr, req_socklen) == 0 &&
-        getsockname(fd, (struct sockaddr *) &local, &locallen) == 0) {
-        if (SOCKADDR_FAMILY(local) == AF_INET) {
-            addr = &((struct sockaddr_in *) &local)->sin_addr;
-            addrlen = sizeof(struct in_addr);
-            type = FamilyInternet;
-        }
-#if defined(IPv6)
-        else if (SOCKADDR_FAMILY(local) == AF_INET6) {
-            addr = &((struct sockaddr_in6 *) &local)->sin6_addr;
-            addrlen = sizeof(struct in6_addr);
-            type = FamilyInternet6;
-        }
-#endif
-    }
-#ifdef WIN32
-    closesocket(fd);
-#else
-    close(fd);
-#endif
-
-    if (!addr) {
-        return -1;
-    }
-
-    for (i = 0; i < (int) ConnectionAddresses.length &&
-         i < (int) ConnectionTypes.length; i++) {
-        if (ConnectionTypes.data[i] == type &&
-            ConnectionAddresses.data[i].length == addrlen &&
-            memcmp(ConnectionAddresses.data[i].data, addr, addrlen) == 0) {
-            return i;
-        }
-    }
-    return -1;
-}
-
 static void
 send_request_msg(void)
 {
     XdmcpHeader header;
     int length;
     int i;
-    int preferred;
     CARD16 XdmcpConnectionType;
     ARRAY8 authenticationData;
     int socketfd = xdmcpSocket;
@@ -1189,38 +1107,22 @@ send_request_msg(void)
     /* The connection array is send reordered, so that connections of   */
     /* the same address type as the XDMCP manager connection are send   */
     /* first. This works around a bug in xdm. mario@klebsch.de          */
-    /* Prefer the address selected by the route to the manager. */
-    preferred = preferred_connection_index();
-    if (preferred >= 0) {
-        XdmcpWriteCARD16(&buffer, ConnectionTypes.data[preferred]);
-    }
-    for (i = 0; i < (int) ConnectionTypes.length; i++) {
-        if (i != preferred && ConnectionTypes.data[i] == XdmcpConnectionType) {
+    for (i = 0; i < (int) ConnectionTypes.length; i++)
+        if (ConnectionTypes.data[i] == XdmcpConnectionType)
             XdmcpWriteCARD16(&buffer, ConnectionTypes.data[i]);
-        }
-    }
-    for (i = 0; i < (int) ConnectionTypes.length; i++) {
-        if (i != preferred && ConnectionTypes.data[i] != XdmcpConnectionType) {
+    for (i = 0; i < (int) ConnectionTypes.length; i++)
+        if (ConnectionTypes.data[i] != XdmcpConnectionType)
             XdmcpWriteCARD16(&buffer, ConnectionTypes.data[i]);
-        }
-    }
 
     XdmcpWriteCARD8(&buffer, ConnectionAddresses.length);
-    if (preferred >= 0) {
-        XdmcpWriteARRAY8(&buffer, &ConnectionAddresses.data[preferred]);
-    }
-    for (i = 0; i < (int) ConnectionAddresses.length; i++) {
-        if (i != preferred && (i < ConnectionTypes.length) &&
-            (ConnectionTypes.data[i] == XdmcpConnectionType)) {
+    for (i = 0; i < (int) ConnectionAddresses.length; i++)
+        if ((i < ConnectionTypes.length) &&
+            (ConnectionTypes.data[i] == XdmcpConnectionType))
             XdmcpWriteARRAY8(&buffer, &ConnectionAddresses.data[i]);
-        }
-    }
-    for (i = 0; i < (int) ConnectionAddresses.length; i++) {
-        if (i != preferred && ((i >= ConnectionTypes.length) ||
-            (ConnectionTypes.data[i] != XdmcpConnectionType))) {
+    for (i = 0; i < (int) ConnectionAddresses.length; i++)
+        if ((i >= ConnectionTypes.length) ||
+            (ConnectionTypes.data[i] != XdmcpConnectionType))
             XdmcpWriteARRAY8(&buffer, &ConnectionAddresses.data[i]);
-        }
-    }
 
     XdmcpWriteARRAY8(&buffer, AuthenticationName);
     XdmcpWriteARRAY8(&buffer, &authenticationData);
