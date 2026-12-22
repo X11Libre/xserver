@@ -368,8 +368,9 @@ PanoramiXChangeSaveSet(ClientPtr client)
     int result;
 
     REQUEST(xChangeSaveSetReq);
-
     REQUEST_SIZE_MATCH(xChangeSaveSetReq);
+    if (client->swapped)
+        swapl(&stuff->window);
 
     result = dixLookupResourceByType((void **) &win, stuff->window,
                                      XRT_WINDOW, client, DixReadAccess);
@@ -377,15 +378,19 @@ PanoramiXChangeSaveSet(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->window = win->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_ChangeSaveSet]) (client);
+        WindowPtr pWin;
+
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id,
+                                 client, DixManageAccess);
+        if (result != Success)
+            break;
+        result = DoChangeSaveSetReq(client, pWin, stuff->mode);
         if (result != Success)
             break;
     });
 
     return result;
 }
-
 int
 PanoramiXReparentWindow(ClientPtr client)
 {

@@ -84,6 +84,7 @@ Bool dixWindowIsRoot(Window window);
 
 /* Lower part of the DestroyWindow request handler for a looked-up window. */
 int DoDestroyWindowReq(ClientPtr client, WindowPtr pWin);
+int DoChangeSaveSetReq(ClientPtr client, WindowPtr pWin, CARD8 mode);
 
 /*
  * @brief create a window from decoded X_CreateWindow request fields.
