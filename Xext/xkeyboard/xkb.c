@@ -6463,15 +6463,13 @@ ProcXkbGetDeviceInfo(ClientPtr client)
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-    if (rpcbuf.swapped) {
-        swaps(&reply.present);
-        swaps(&reply.supported);
-        swaps(&reply.unsupported);
-        swaps(&reply.nDeviceLedFBs);
-        swaps(&reply.dfltKbdFB);
-        swaps(&reply.dfltLedFB);
-        swapl(&reply.devType);
-    }
+    X_REPLY_FIELD_CARD16(present);
+    X_REPLY_FIELD_CARD16(supported);
+    X_REPLY_FIELD_CARD16(unsupported);
+    X_REPLY_FIELD_CARD16(nDeviceLedFBs);
+    X_REPLY_FIELD_CARD16(dfltKbdFB);
+    X_REPLY_FIELD_CARD16(dfltLedFB);
+    X_REPLY_FIELD_CARD32(devType);
 
     int sz = nameLen + reply.nBtnsRtrn * sizeof(xkbActionWireDesc) + led_len;
     char *buf = x_rpcbuf_reserve(&rpcbuf, sz);
@@ -6505,14 +6503,6 @@ ProcXkbGetDeviceInfo(ClientPtr client)
         x_rpcbuf_clear(&rpcbuf);
         return BadLength;
     }
-
-    X_REPLY_FIELD_CARD16(present);
-    X_REPLY_FIELD_CARD16(supported);
-    X_REPLY_FIELD_CARD16(unsupported);
-    X_REPLY_FIELD_CARD16(nDeviceLedFBs);
-    X_REPLY_FIELD_CARD16(dfltKbdFB);
-    X_REPLY_FIELD_CARD16(dfltLedFB);
-    X_REPLY_FIELD_CARD32(devType);
 
     return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
 }
