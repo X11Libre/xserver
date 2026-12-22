@@ -39,6 +39,7 @@ Equipment Corporation.
 #include "dix/screenint_priv.h"
 #include "dix/server_priv.h"
 #include "dix/window_priv.h"
+#include "dix/pixmap_priv.h"
 #include "include/misc.h"
 #include "os/osdep.h"
 #include "panoramiX.h"
@@ -803,10 +804,14 @@ PanoramiXCreatePixmap(ClientPtr client)
     PanoramiXRes *refDraw, *newPix;
     int result;
 
-    REQUEST(xCreatePixmapReq);
+    X_REQUEST_HEAD_STRUCT(xCreatePixmapReq);
+    X_REQUEST_FIELD_CARD32(pid);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
 
-    REQUEST_SIZE_MATCH(xCreatePixmapReq);
     client->errorValue = stuff->pid;
+    LEGAL_NEW_RESOURCE(stuff->pid, client);
 
     result = dixLookupResourceByClass((void **) &refDraw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixReadAccess);
@@ -820,31 +825,46 @@ PanoramiXCreatePixmap(ClientPtr client)
     newPix->u.pix.shared = FALSE;
     panoramix_setup_ids(newPix, client, stuff->pid);
 
+    int created = 0;
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->pid = newPix->info[walkScreenIdx].id;
-        stuff->drawable = refDraw->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_CreatePixmap]) (client);
-        if (result != Success)
+        result = DoCreatePixmapReq(client, newPix->info[walkScreenIdx].id,
+                                   refDraw->info[walkScreenIdx].id,
+                                   stuff->depth, stuff->width, stuff->height);
+        if (result != Success) {
             break;
+        }
+        created++;
     });
 
-    if (result == Success)
-        AddResource(newPix->info[0].id, XRT_PIXMAP, newPix);
-    else
+    if (result != Success) {
+        int remaining = created;
+        XINERAMA_FOR_EACH_SCREEN_BACKWARD({
+            if (remaining > 0) {
+                FreeResource(newPix->info[walkScreenIdx].id, X11_RESTYPE_NONE);
+                remaining--;
+            }
+        });
         free(newPix);
+        return result;
+    }
+    if (!AddResource(newPix->info[0].id, XRT_PIXMAP, newPix)) {
+        XINERAMA_FOR_EACH_SCREEN_BACKWARD({
+            FreeResource(newPix->info[walkScreenIdx].id, X11_RESTYPE_NONE);
+        });
+        free(newPix);
+        return BadAlloc;
+    }
 
-    return result;
+    return Success;
 }
-
 int
 PanoramiXFreePixmap(ClientPtr client)
 {
     PanoramiXRes *pix;
     int result;
 
-    REQUEST(xResourceReq);
-
-    REQUEST_SIZE_MATCH(xResourceReq);
+    X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
 
     client->errorValue = stuff->id;
 
@@ -854,18 +874,20 @@ PanoramiXFreePixmap(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->id = pix->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_FreePixmap]) (client);
+        PixmapPtr pMap;
+
+        client->errorValue = pix->info[walkScreenIdx].id;
+        result = dixLookupResourceByType((void **) &pMap,
+                                         pix->info[walkScreenIdx].id,
+                                         X11_RESTYPE_PIXMAP, client,
+                                         DixDestroyAccess);
         if (result != Success)
             break;
+        FreeResource(pix->info[walkScreenIdx].id, X11_RESTYPE_NONE);
     });
-
-    /* Since ProcFreePixmap is using FreeResource, it will free
-       our resource for us on the last pass through the loop above */
 
     return result;
 }
-
 int
 PanoramiXCreateGC(ClientPtr client)
 {

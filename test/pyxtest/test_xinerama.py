@@ -7,6 +7,7 @@ import pytest
 from proto import xinerama
 from proto.x11 import (
     ChangeWindowAttributesRequest,
+    CreatePixmapRequest,
     CreateWindowRequest,
     MapWindowRequest,
     UnmapWindowRequest,
@@ -496,3 +497,53 @@ class TestPanoramiXConfigureWindow:
             if swapped:
                 swapped.close()
             native.close()
+
+
+
+class TestPanoramiXPixmapRequests:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_create_and_free_pixmap_swapped(self, xvfb):
+        swapped = RawX11Connection(xvfb.display_num, swapped=True)
+        try:
+            ext = swapped.query_extension(Extension.XINERAMA)
+            if not ext:
+                pytest.skip("XINERAMA extension not available")
+
+            pixmap = swapped.alloc_id()
+            swapped.send_request(
+                CreatePixmapRequest(
+                    pid=pixmap,
+                    drawable=swapped.root_window,
+                    width=64,
+                    height=64,
+                    depth=swapped.root_depth,
+                )
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            swapped.send_request(bytes((54, 0, 0, 2)) + pixmap.to_bytes(4, "big"))
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            swapped.send_request(bytes((14, 0, 0, 2)) + pixmap.to_bytes(4, "big"))
+            response = swapped.recv_response(timeout=5.0)
+            assert isinstance(response, X11Error) and response.error_code == 9, (
+                f"FreePixmap did not remove the pixmap resource: {response}"
+            )
+            assert swapped.is_alive, "Server crashed"
+        finally:
+            swapped.close()
