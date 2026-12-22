@@ -659,3 +659,52 @@ class CopyGCRequest:
             self.dst_gc,
             self.mask,
         )
+
+
+@dataclass
+class SetDashesRequest:
+    """X11 SetDashes request (opcode 58)."""
+
+    gc: int
+    dash_offset: int
+    dashes: bytes
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        padded = self.dashes + b"\0" * ((-len(self.dashes)) & 3)
+        req_len = (12 + len(padded)) // 4
+        return struct.pack(
+            f"{byte_order}BBHIHH",
+            58,
+            0,
+            req_len,
+            self.gc,
+            self.dash_offset,
+            len(self.dashes),
+        ) + padded
+
+
+@dataclass
+class SetClipRectanglesRequest:
+    """X11 SetClipRectangles request (opcode 59)."""
+
+    gc: int
+    x_origin: int
+    y_origin: int
+    ordering: int
+    rectangles: list = field(default_factory=list)
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        rect_data = b"".join(
+            struct.pack(f"{byte_order}hhHH", x, y, width, height)
+            for x, y, width, height in self.rectangles
+        )
+        req_len = (12 + len(rect_data)) // 4
+        return struct.pack(
+            f"{byte_order}BBHIhh",
+            59,
+            self.ordering,
+            req_len,
+            self.gc,
+            self.x_origin,
+            self.y_origin,
+        ) + rect_data
