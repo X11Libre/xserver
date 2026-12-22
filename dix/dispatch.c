@@ -792,6 +792,21 @@ ProcChangeWindowAttributes(ClientPtr client)
 }
 
 int
+DoDestroyWindowReq(ClientPtr client, WindowPtr pWin)
+{
+    if (pWin->parent) {
+        WindowPtr pParent;
+        int rc = dixLookupWindow(&pParent, pWin->parent->drawable.id, client,
+                                 DixRemoveAccess);
+        if (rc != Success)
+            return rc;
+        FreeResource(pWin->drawable.id, X11_RESTYPE_NONE);
+    }
+    return Success;
+}
+
+int
+int
 ProcDestroyWindow(ClientPtr client)
 {
     WindowPtr pWin;
@@ -802,21 +817,11 @@ ProcDestroyWindow(ClientPtr client)
     if (client->swapped)
         swapl(&stuff->id);
 
-    int rc;
-
-    rc = dixLookupWindow(&pWin, stuff->id, client, DixDestroyAccess);
+    int rc = dixLookupWindow(&pWin, stuff->id, client, DixDestroyAccess);
     if (rc != Success)
         return rc;
-    if (pWin->parent) {
-        rc = dixLookupWindow(&pWin, pWin->parent->drawable.id, client,
-                             DixRemoveAccess);
-        if (rc != Success)
-            return rc;
-        FreeResource(stuff->id, X11_RESTYPE_NONE);
-    }
-    return Success;
+    return DoDestroyWindowReq(client, pWin);
 }
-
 int
 ProcDestroySubwindows(ClientPtr client)
 {

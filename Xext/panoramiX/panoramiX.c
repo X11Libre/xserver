@@ -114,6 +114,8 @@ static int (*SavedSwappedMapWindowProc)(ClientPtr client);
 static int (*SavedSwappedMapSubwindowsProc)(ClientPtr client);
 static int (*SavedSwappedUnmapWindowProc)(ClientPtr client);
 static int (*SavedSwappedUnmapSubwindowsProc)(ClientPtr client);
+static int (*SavedSwappedDestroyWindowProc)(ClientPtr client);
+static int (*SavedSwappedDestroySubwindowsProc)(ClientPtr client);
 
 static DevPrivateKeyRec PanoramiXGCKeyRec;
 static DevPrivateKeyRec PanoramiXScreenKeyRec;
@@ -530,6 +532,10 @@ PanoramiXExtensionInit(void)
     SwappedProcVector[X_UnmapWindow] = PanoramiXUnmapWindow;
     SavedSwappedUnmapSubwindowsProc = SwappedProcVector[X_UnmapSubwindows];
     SwappedProcVector[X_UnmapSubwindows] = PanoramiXUnmapSubwindows;
+    SavedSwappedDestroyWindowProc = SwappedProcVector[X_DestroyWindow];
+    SwappedProcVector[X_DestroyWindow] = PanoramiXDestroyWindow;
+    SavedSwappedDestroySubwindowsProc = SwappedProcVector[X_DestroySubwindows];
+    SwappedProcVector[X_DestroySubwindows] = PanoramiXDestroySubwindows;
 
     ProcVector[X_CreateWindow] = PanoramiXCreateWindow;
     ProcVector[X_ChangeWindowAttributes] = PanoramiXChangeWindowAttributes;
@@ -899,6 +905,8 @@ PanoramiXResetProc(ExtensionEntry * extEntry)
     SwappedProcVector[X_MapSubwindows] = SavedSwappedMapSubwindowsProc;
     SwappedProcVector[X_UnmapWindow] = SavedSwappedUnmapWindowProc;
     SwappedProcVector[X_UnmapSubwindows] = SavedSwappedUnmapSubwindowsProc;
+    SwappedProcVector[X_DestroyWindow] = SavedSwappedDestroyWindowProc;
+    SwappedProcVector[X_DestroySubwindows] = SavedSwappedDestroySubwindowsProc;
 }
 
 int
