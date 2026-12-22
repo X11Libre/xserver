@@ -10,6 +10,8 @@ from proto import xinerama
 from proto.x11 import (
     ChangeGCRequest,
     ClearAreaRequest,
+    CopyAreaRequest,
+    CopyPlaneRequest,
     CreateGCRequest,
     ChangeWindowAttributesRequest,
     CopyGCRequest,
@@ -17,6 +19,8 @@ from proto.x11 import (
     SetDashesRequest,
     CreatePixmapRequest,
     CreateWindowRequest,
+    GetImageRequest,
+    PolyFillRectangleRequest,
     MapWindowRequest,
     UnmapWindowRequest,
 )
@@ -968,6 +972,112 @@ class TestPanoramiXClearArea:
 
             assert pixel_at(40, 20) == 0
             assert pixel_at(60, 20) == 0x00FF0000
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
+
+
+
+class TestPanoramiXCopyAreaCopyPlane:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_copy_area_and_copy_plane_on_second_screen(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            if not native.query_extension(Extension.XINERAMA):
+                pytest.skip("XINERAMA extension not available")
+
+            fill_gc = native.alloc_id()
+            copy_gc = native.alloc_id()
+            native.send_request(
+                CreateGCRequest(
+                    cid=fill_gc,
+                    drawable=native.root_window,
+                    values={1 << 2: 1, 1 << 16: 0},
+                )
+            )
+            native.send_request(
+                CreateGCRequest(
+                    cid=copy_gc,
+                    drawable=native.root_window,
+                    values={1 << 2: 0x00FF0000, 1 << 3: 0, 1 << 16: 0},
+                )
+            )
+            native.send_request(
+                PolyFillRectangleRequest(
+                    drawable=native.root_window,
+                    gc=fill_gc,
+                    rectangles=[(10, 20, 20, 20), (10, 60, 20, 20)],
+                )
+            )
+            native.send_request(bytes((43, 0, 1, 0)))
+            assert isinstance(native.recv_response(timeout=5.0), X11Reply)
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            swapped.send_request(
+                CopyAreaRequest(
+                    src_drawable=native.root_window,
+                    dst_drawable=native.root_window,
+                    gc=copy_gc,
+                    src_x=10,
+                    src_y=20,
+                    dst_x=40,
+                    dst_y=20,
+                    width=20,
+                    height=20,
+                )
+            )
+            swapped.send_request(
+                CopyPlaneRequest(
+                    src_drawable=native.root_window,
+                    dst_drawable=native.root_window,
+                    gc=copy_gc,
+                    src_x=10,
+                    src_y=60,
+                    dst_x=40,
+                    dst_y=60,
+                    width=20,
+                    height=20,
+                    bit_plane=1,
+                )
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            def pixel_at(x, y):
+                native.send_request(
+                    GetImageRequest(
+                        drawable=native.root_window,
+                        x=x,
+                        y=y,
+                    )
+                )
+                reply = native.recv_response(timeout=5.0)
+                assert isinstance(reply, X11Reply), f"GetImage failed: {reply}"
+                return int.from_bytes(
+                    reply.data[32:36],
+                    byteorder="little" if native._byte_order == "<" else "big",
+                )
+
+            assert pixel_at(40, 20) == 1
+            assert pixel_at(40, 60) == 0x00FF0000
+            assert pixel_at(70, 20) == 0
+            assert pixel_at(70, 60) == 0
             assert xvfb.is_alive, "Server crashed"
         finally:
             if swapped:
