@@ -205,12 +205,16 @@ PanoramiXChangeWindowAttributes(ClientPtr client)
     PanoramiXRes *bordPix = NULL;
     PanoramiXRes *cmap = NULL;
 
-    REQUEST(xChangeWindowAttributesReq);
+    X_REQUEST_HEAD_AT_LEAST(xChangeWindowAttributesReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD32(valueMask);
+    X_REQUEST_REST_CARD32();
+
     int pback_offset = 0, pbord_offset = 0, cmap_offset = 0;
     int result, len;
     XID tmp;
-
-    REQUEST_AT_LEAST_SIZE(xChangeWindowAttributesReq);
+    XID *screen_values = NULL;
+    Mask access_mode;
 
     len = client->req_len - bytes_to_int32(sizeof(xChangeWindowAttributesReq));
     if (Ones(stuff->valueMask) != len)
@@ -257,20 +261,46 @@ PanoramiXChangeWindowAttributes(ClientPtr client)
         }
     }
 
+    if (len) {
+        screen_values = malloc((size_t)len * sizeof(*screen_values));
+        if (!screen_values)
+            return BadAlloc;
+    }
+
+    access_mode = (stuff->valueMask & CWEventMask) ? DixReceiveAccess : 0;
+    access_mode |= (stuff->valueMask & ~CWEventMask) ? DixSetAttrAccess : 0;
+
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->window = win->info[walkScreenIdx].id;
-        if (backPix)
-            *((CARD32 *) &stuff[1] + pback_offset) = backPix->info[walkScreenIdx].id;
-        if (bordPix)
-            *((CARD32 *) &stuff[1] + pbord_offset) = bordPix->info[walkScreenIdx].id;
-        if (cmap)
-            *((CARD32 *) &stuff[1] + cmap_offset) = cmap->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_ChangeWindowAttributes]) (client);
+        WindowPtr pWin;
+
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id,
+                                 client, access_mode);
+        if (result != Success)
+            break;
+
+        if (len) {
+            memcpy(screen_values, &stuff[1],
+                   (size_t)len * sizeof(*screen_values));
+        }
+        if (backPix) {
+            screen_values[pback_offset] = backPix->info[walkScreenIdx].id;
+        }
+        if (bordPix) {
+            screen_values[pbord_offset] = bordPix->info[walkScreenIdx].id;
+        }
+        if (cmap) {
+            screen_values[cmap_offset] = cmap->info[walkScreenIdx].id;
+        }
+
+        result = ChangeWindowAttributes(pWin, stuff->valueMask,
+                                        screen_values, client);
+        if (result != Success)
+            break;
     });
 
+    free(screen_values);
     return result;
 }
-
 int
 PanoramiXDestroyWindow(ClientPtr client)
 {

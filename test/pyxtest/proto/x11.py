@@ -90,6 +90,35 @@ class CreateWindowRequest:
 
 
 @dataclass
+class ChangeWindowAttributesRequest:
+    """X11 ChangeWindowAttributes request."""
+
+    window: int
+    values: dict = field(default_factory=dict)
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        mask_bits = sorted(self.values.keys())
+        value_mask = 0
+        value_data = b""
+        for bit in mask_bits:
+            value_mask |= bit
+            value_data += struct.pack(f"{byte_order}I", self.values[bit])
+
+        req_len = (12 + len(value_data)) // 4
+        return (
+            struct.pack(
+                f"{byte_order}BBHII",
+                ChangeWindowAttributes,
+                0,
+                req_len,
+                self.window,
+                value_mask,
+            )
+            + value_data
+        )
+
+
+@dataclass
 class CreatePixmapRequest:
     """X11 CreatePixmap request."""
 
