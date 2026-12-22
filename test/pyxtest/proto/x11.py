@@ -546,6 +546,22 @@ class MapWindowRequest:
 
 
 @dataclass
+class UnmapWindowRequest:
+    """X11 UnmapWindow request (opcode 10)."""
+
+    window: int
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBH I",
+            10,
+            0,
+            2,
+            self.window,
+        )
+
+
+@dataclass
 class WarpPointerRequest:
     """X11 WarpPointer request (opcode 41).
 
