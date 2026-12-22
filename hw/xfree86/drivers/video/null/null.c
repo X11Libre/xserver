@@ -470,11 +470,11 @@ static void null_output_register_property(xf86OutputPtr output,
 
     RRConfigureOutputProperty(output->randr_output, property, FALSE, TRUE,
                               FALSE, 2, range_values);
-    INT32 *dimension = property == width_mm_atom ?
-        &output->mm_width : &output->mm_height;
+    INT32 dimension = property == width_mm_atom ?
+        output->mm_width : output->mm_height;
 
     RRChangeOutputProperty(output->randr_output, property, XA_INTEGER, 32,
-                           PropModeReplace, 1, dimension, FALSE, FALSE);
+                           PropModeReplace, 1, &dimension, FALSE, FALSE);
 }
 
 static void null_output_create_resources(xf86OutputPtr output)
