@@ -78,7 +78,7 @@ jobs:
             !cancelled() && needs.ubuntu-deps-image.result == 'success' &&
             needs.ubuntu-deps-image.outputs.available == 'true'
         env:
-            MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dxfake=true -Dxmodesetting=true -Dxsixel=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
+            MESON_ARGS: -Dprefix=/usr -Dxephyr=true -Dglamor=true -Dxv=true -Dxfake=true -Dxmodesetting=true -Dxsixel=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
             LIBGL_ALWAYS_SOFTWARE: 1
             GALLIUM_DRIVER: llvmpipe
             PIGLIT_PLATFORM: x11_egl
@@ -180,6 +180,74 @@ jobs:
                       "$runner" || rc=1
                   echo "::endgroup::"
                   exit "$rc"
+
+            # Xephyr's glamor Xv adaptor advertises NV12.  Exercise it under
+            # llvmpipe so Xv regression tests can run against a real Xv server
+            # without a physical GPU or an Xwayland dependency.
+            - name: XVideo NV12 runtime test (Xephyr glamor)
+              run: |
+                  apt-get update
+                  apt-get install -y x11-utils
+                  build="$PWD/__BUILD"
+                  parent_display=:97
+                  test_display=:98
+                  parent_log=/tmp/xv-glamor-parent.log
+                  xephyr_log=/tmp/xv-glamor-xephyr.log
+                  parent_pid=
+                  xephyr_pid=
+                  cleanup() {
+                      if [ -n "$xephyr_pid" ]; then
+                          kill "$xephyr_pid" 2>/dev/null || true
+                          wait "$xephyr_pid" 2>/dev/null || true
+                      fi
+                      if [ -n "$parent_pid" ]; then
+                          kill "$parent_pid" 2>/dev/null || true
+                          wait "$parent_pid" 2>/dev/null || true
+                      fi
+                  }
+                  trap cleanup EXIT
+
+                  export LD_LIBRARY_PATH="$X11_PREFIX/lib/$MACHINE:$X11_PREFIX/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+                  export LIBGL_ALWAYS_SOFTWARE=1
+                  export GALLIUM_DRIVER=llvmpipe
+
+                  "$build/hw/vfb/Xvfb" "$parent_display" -ac -screen 0 1280x1024x24 >"$parent_log" 2>&1 &
+                  parent_pid=$!
+                  for _ in $(seq 1 100); do
+                      [ -S /tmp/.X11-unix/X97 ] && break
+                      kill -0 "$parent_pid" 2>/dev/null || {
+                          cat "$parent_log" >&2
+                          exit 1
+                      }
+                      sleep 0.1
+                  done
+                  if [ ! -S /tmp/.X11-unix/X97 ]; then
+                      echo "Timed out waiting for parent Xvfb" >&2
+                      cat "$parent_log" >&2
+                      exit 1
+                  fi
+
+                  DISPLAY="$parent_display" "$build/hw/kdrive/ephyr/Xephyr" \
+                      "$test_display" -ac -glamor -glamor-skip-present \
+                      -screen 1280x1024x24 >"$xephyr_log" 2>&1 &
+                  xephyr_pid=$!
+                  for _ in $(seq 1 100); do
+                      if xvinfo -display "$test_display" >/tmp/xv-glamor-xvinfo.log 2>&1; then
+                          break
+                      fi
+                      kill -0 "$xephyr_pid" 2>/dev/null || {
+                          cat "$xephyr_log" >&2
+                          exit 1
+                      }
+                      sleep 0.1
+                  done
+                  if ! grep -q 'NV12' /tmp/xv-glamor-xvinfo.log; then
+                      echo "Xephyr glamor did not expose an NV12 Xv image format" >&2
+                      cat /tmp/xv-glamor-xvinfo.log >&2
+                      cat "$xephyr_log" >&2
+                      exit 1
+                  fi
+                  cat /tmp/xv-glamor-xvinfo.log
 
     # Decides whether the driver jobs run: compares the staged SDK headers,
     # Xorg and the library modules of the base and head commits (warnings,
