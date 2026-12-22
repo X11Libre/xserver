@@ -727,30 +727,31 @@ CreateConnectionBlock(void)
     return TRUE;
 }
 
-int DoCreateWindowReq(ClientPtr client, xCreateWindowReq *stuff, XID *xids)
+int DoCreateWindowReq(ClientPtr client, XID wid, XID parent, int x, int y,
+                      unsigned int width, unsigned int height,
+                      unsigned int borderWidth, unsigned int windowClass,
+                      Mask mask, XID *xids, int depth, VisualID visual)
 {
-    LEGAL_NEW_RESOURCE(stuff->wid, client);
+    LEGAL_NEW_RESOURCE(wid, client);
 
     WindowPtr pParent;
-    int rc = dixLookupWindow(&pParent, stuff->parent, client, DixAddAccess);
+    int rc = dixLookupWindow(&pParent, parent, client, DixAddAccess);
     if (rc != Success)
         return rc;
-    if (!stuff->width || !stuff->height) {
+    if (!width || !height) {
         client->errorValue = 0;
         return BadValue;
     }
-    WindowPtr pWin = dixCreateWindow(stuff->wid, pParent, stuff->x,
-                        stuff->y, stuff->width, stuff->height,
-                        stuff->borderWidth, stuff->class,
-                        stuff->mask, (XID *) xids,
-                        (int) stuff->depth, client, stuff->visual, &rc);
+    WindowPtr pWin = dixCreateWindow(wid, pParent, x, y, width, height,
+                                     borderWidth, windowClass, mask, xids,
+                                     depth, client, visual, &rc);
     if (pWin) {
-        Mask mask = pWin->eventMask;
+        Mask eventMask = pWin->eventMask;
 
         pWin->eventMask = 0;    /* subterfuge in case AddResource fails */
-        if (!AddResource(stuff->wid, X11_RESTYPE_WINDOW, (void *) pWin))
+        if (!AddResource(wid, X11_RESTYPE_WINDOW, (void *) pWin))
             return BadAlloc;
-        pWin->eventMask = mask;
+        pWin->eventMask = eventMask;
     }
     return rc;
 }
@@ -765,7 +766,10 @@ ProcCreateWindow(ClientPtr client)
     if (Ones(stuff->mask) != len)
         return BadLength;
 
-    return DoCreateWindowReq(client, stuff, (XID*)&stuff[1]);
+    return DoCreateWindowReq(client, stuff->wid, stuff->parent, stuff->x,
+                             stuff->y, stuff->width, stuff->height,
+                             stuff->borderWidth, stuff->class, stuff->mask,
+                             (XID *)&stuff[1], stuff->depth, stuff->visual);
 }
 
 int
