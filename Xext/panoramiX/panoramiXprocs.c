@@ -1316,9 +1316,16 @@ PanoramiXCopyArea(ClientPtr client)
     Bool dstIsRoot = FALSE;
     Bool srcShared, dstShared;
 
-    REQUEST(xCopyAreaReq);
-
-    REQUEST_SIZE_MATCH(xCopyAreaReq);
+    X_REQUEST_HEAD_STRUCT(xCopyAreaReq);
+    X_REQUEST_FIELD_CARD32(srcDrawable);
+    X_REQUEST_FIELD_CARD32(dstDrawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(srcX);
+    X_REQUEST_FIELD_CARD16(srcY);
+    X_REQUEST_FIELD_CARD16(dstX);
+    X_REQUEST_FIELD_CARD16(dstY);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
 
     result = dixLookupResourceByClass((void **) &src, stuff->srcDrawable,
                                       XRC_DRAWABLE, client, DixReadAccess);
@@ -1526,9 +1533,17 @@ PanoramiXCopyPlane(ClientPtr client)
     GCPtr pGC = NULL;
     RegionRec totalReg;
 
-    REQUEST(xCopyPlaneReq);
-
-    REQUEST_SIZE_MATCH(xCopyPlaneReq);
+    X_REQUEST_HEAD_STRUCT(xCopyPlaneReq);
+    X_REQUEST_FIELD_CARD32(srcDrawable);
+    X_REQUEST_FIELD_CARD32(dstDrawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(srcX);
+    X_REQUEST_FIELD_CARD16(srcY);
+    X_REQUEST_FIELD_CARD16(dstX);
+    X_REQUEST_FIELD_CARD16(dstY);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
+    X_REQUEST_FIELD_CARD32(bitPlane);
 
     int rc = dixLookupResourceByClass((void **) &src, stuff->srcDrawable,
                                       XRC_DRAWABLE, client, DixReadAccess);
