@@ -642,9 +642,14 @@ PanoramiXCirculateWindow(ClientPtr client)
     PanoramiXRes *win;
     int result;
 
-    REQUEST(xCirculateWindowReq);
+    X_REQUEST_HEAD_STRUCT(xCirculateWindowReq);
+    X_REQUEST_FIELD_CARD32(window);
 
-    REQUEST_SIZE_MATCH(xCirculateWindowReq);
+    if ((stuff->direction != RaiseLowest) &&
+        (stuff->direction != LowerHighest)) {
+        client->errorValue = stuff->direction;
+        return BadValue;
+    }
 
     result = dixLookupResourceByType((void **) &win, stuff->window,
                                      XRT_WINDOW, client, DixWriteAccess);
@@ -652,22 +657,23 @@ PanoramiXCirculateWindow(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_FORWARD({
-        stuff->window = win->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_CirculateWindow]) (client);
+        WindowPtr pWin;
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id, client,
+                                 DixManageAccess);
         if (result != Success)
             break;
+        CirculateWindow(pWin, (int) stuff->direction, client);
     });
 
     return result;
 }
-
 int
 PanoramiXGetGeometry(ClientPtr client)
 {
     DrawablePtr pDraw;
 
-    REQUEST(xResourceReq);
-    REQUEST_SIZE_MATCH(xResourceReq);
+    X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
 
     int rc = dixLookupDrawable(&pDraw, stuff->id, client, M_ANY, DixGetAttrAccess);
     if (rc != Success)
@@ -688,13 +694,11 @@ PanoramiXGetGeometry(ClientPtr client)
     if (stuff->id == reply.root) {
         xWindowRoot *root = (xWindowRoot *)
             (ConnectionInfo + connBlockScreenStart);
-
         reply.width = root->pixWidth;
         reply.height = root->pixHeight;
     }
     else if (WindowDrawable(pDraw->type)) {
         WindowPtr pWin = (WindowPtr) pDraw;
-
         reply.x = pWin->origin.x - wBorderWidth(pWin);
         reply.y = pWin->origin.y - wBorderWidth(pWin);
         if ((pWin->parent == masterScreen->root) ||
@@ -716,16 +720,17 @@ PanoramiXGetGeometry(ClientPtr client)
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
-
 int
 PanoramiXTranslateCoords(ClientPtr client)
 {
     INT16 x, y;
 
-    REQUEST(xTranslateCoordsReq);
+    X_REQUEST_HEAD_STRUCT(xTranslateCoordsReq);
+    X_REQUEST_FIELD_CARD32(srcWid);
+    X_REQUEST_FIELD_CARD32(dstWid);
+    X_REQUEST_FIELD_CARD16(srcX);
+    X_REQUEST_FIELD_CARD16(srcY);
     WindowPtr pWin, pDst;
-
-    REQUEST_SIZE_MATCH(xTranslateCoordsReq);
 
     int rc = dixLookupWindow(&pWin, stuff->srcWid, client, DixReadAccess);
     if (rc != Success)
@@ -750,7 +755,6 @@ PanoramiXTranslateCoords(ClientPtr client)
     XID child = None;
     while (pWin) {
         BoxRec box;
-
         if ((pWin->mapped) &&
             (x >= pWin->drawable.x - wBorderWidth(pWin)) &&
             (x < pWin->drawable.x + (int) pWin->drawable.width +
@@ -758,15 +762,10 @@ PanoramiXTranslateCoords(ClientPtr client)
             (y >= pWin->drawable.y - wBorderWidth(pWin)) &&
             (y < pWin->drawable.y + (int) pWin->drawable.height +
              wBorderWidth(pWin))
-            /* When a window is shaped, a further check
-             * is made to see if the point is inside
-             * borderSize
-             */
             && (!wBoundingShape(pWin) ||
                 RegionContainsPoint(wBoundingShape(pWin),
                                     x - pWin->drawable.x,
-                                    y - pWin->drawable.y, &box))
-            ) {
+                                    y - pWin->drawable.y, &box))) {
             child = pWin->drawable.id;
             pWin = (WindowPtr) NULL;
         }
@@ -797,7 +796,6 @@ PanoramiXTranslateCoords(ClientPtr client)
 
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
-
 int
 PanoramiXCreatePixmap(ClientPtr client)
 {
