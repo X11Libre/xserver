@@ -109,6 +109,8 @@ int (*SavedProcVector[256]) (ClientPtr client) = {
 NULL,};
 
 static int (*SavedSwappedCreateWindowProc)(ClientPtr client);
+static int (*SavedSwappedCreatePixmapProc)(ClientPtr client);
+static int (*SavedSwappedFreePixmapProc)(ClientPtr client);
 static int (*SavedSwappedChangeWindowAttributesProc)(ClientPtr client);
 static int (*SavedSwappedMapWindowProc)(ClientPtr client);
 static int (*SavedSwappedMapSubwindowsProc)(ClientPtr client);
@@ -524,6 +526,10 @@ PanoramiXExtensionInit(void)
 
     SavedSwappedCreateWindowProc = SwappedProcVector[X_CreateWindow];
     SwappedProcVector[X_CreateWindow] = PanoramiXCreateWindow;
+    SavedSwappedCreatePixmapProc = SwappedProcVector[X_CreatePixmap];
+    SwappedProcVector[X_CreatePixmap] = PanoramiXCreatePixmap;
+    SavedSwappedFreePixmapProc = SwappedProcVector[X_FreePixmap];
+    SwappedProcVector[X_FreePixmap] = PanoramiXFreePixmap;
     SavedSwappedChangeWindowAttributesProc = SwappedProcVector[X_ChangeWindowAttributes];
     SwappedProcVector[X_ChangeWindowAttributes] = PanoramiXChangeWindowAttributes;
     SavedSwappedMapWindowProc = SwappedProcVector[X_MapWindow];
@@ -906,6 +912,8 @@ PanoramiXResetProc(ExtensionEntry * extEntry)
     for (i = 256; i--;)
         ProcVector[i] = SavedProcVector[i];
     SwappedProcVector[X_CreateWindow] = SavedSwappedCreateWindowProc;
+    SwappedProcVector[X_CreatePixmap] = SavedSwappedCreatePixmapProc;
+    SwappedProcVector[X_FreePixmap] = SavedSwappedFreePixmapProc;
     SwappedProcVector[X_ChangeWindowAttributes] = SavedSwappedChangeWindowAttributesProc;
     SwappedProcVector[X_MapWindow] = SavedSwappedMapWindowProc;
     SwappedProcVector[X_MapSubwindows] = SavedSwappedMapSubwindowsProc;
