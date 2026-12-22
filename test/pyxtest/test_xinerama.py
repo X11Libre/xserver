@@ -547,3 +547,97 @@ class TestPanoramiXPixmapRequests:
             assert swapped.is_alive, "Server crashed"
         finally:
             swapped.close()
+
+
+
+class TestPanoramiXGeometryAndCirculate:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_geometry_translate_and_circulate_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            ext = native.query_extension(Extension.XINERAMA)
+            if not ext:
+                pytest.skip("XINERAMA extension not available")
+
+            parent = native.alloc_id()
+            child = native.alloc_id()
+            native.send_request(
+                CreateWindowRequest(
+                    wid=parent,
+                    parent=native.root_window,
+                    x=10,
+                    y=20,
+                    width=200,
+                    height=200,
+                    depth=native.root_depth,
+                    value_mask=0x0200,
+                )
+            )
+            native.send_request(
+                CreateWindowRequest(
+                    wid=child,
+                    parent=parent,
+                    x=5,
+                    y=5,
+                    width=50,
+                    height=50,
+                    depth=native.root_depth,
+                    value_mask=0x0200,
+                )
+            )
+            native.send_request(MapWindowRequest(window=parent))
+            native.send_request(MapWindowRequest(window=child))
+            native.send_request(bytes((43, 0, 1, 0)))
+            assert isinstance(native.recv_response(timeout=5.0), X11Reply)
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            swapped.send_request(bytes((14, 0, 0, 2)) + parent.to_bytes(4, "big"))
+            geometry = swapped.recv_response(timeout=5.0)
+            assert isinstance(geometry, X11Reply)
+            data = geometry.data
+            x = int.from_bytes(data[12:14], "big", signed=True)
+            y = int.from_bytes(data[14:16], "big", signed=True)
+            width = int.from_bytes(data[16:18], "big")
+            height = int.from_bytes(data[18:20], "big")
+            assert (x, y, width, height) == (10, 20, 200, 200)
+
+            request = (
+                bytes((40, 0, 0, 4))
+                + native.root_window.to_bytes(4, "big")
+                + parent.to_bytes(4, "big")
+                + (20).to_bytes(2, "big", signed=True)
+                + (30).to_bytes(2, "big", signed=True)
+            )
+            swapped.send_request(request)
+            translated = swapped.recv_response(timeout=5.0)
+            assert isinstance(translated, X11Reply)
+            data = translated.data
+            translated_child = int.from_bytes(data[8:12], "big")
+            dst_x = int.from_bytes(data[12:14], "big", signed=True)
+            dst_y = int.from_bytes(data[14:16], "big", signed=True)
+            assert (translated_child, dst_x, dst_y) == (child, 10, 10)
+
+            swapped.send_request(
+                bytes((13, 0, 0, 2)) + parent.to_bytes(4, "big")
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
