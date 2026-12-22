@@ -859,10 +859,25 @@ typedef Bool (*DixClientScreenViewProc)(ClientPtr client,
                                         unsigned int *num_visible);
 
 /*
+ * Project a client's serialized connection setup after its screen view has
+ * been serialized. The callback may modify the rpcbuf in place.
+ */
+typedef Bool (*DixClientScreenSetupProc)(ClientPtr client,
+                                         x_rpcbuf_t *rpcbuf,
+                                         ScreenPtr const *screens,
+                                         unsigned int numScreens);
+
+/*
  * Register the single client screen-view provider. Must be called before the
  * first view is resolved. With no provider, DIX uses the identity view.
  */
 Bool dixSetClientScreenViewProc(DixClientScreenViewProc proc);
+
+/*
+ * Register the optional per-client setup projection callback. Must be called
+ * before the first client screen view is resolved.
+ */
+Bool dixSetClientScreenSetupProc(DixClientScreenSetupProc proc);
 
 /*
  * Return the retained, read-only ordered screen view for a client.
