@@ -1259,46 +1259,54 @@ int
 PanoramiXClearToBackground(ClientPtr client)
 {
     PanoramiXRes *win;
-    int result, x, y;
-    Bool isRoot;
+    int result;
+    bool isRoot;
 
-    REQUEST(xClearAreaReq);
+    X_REQUEST_HEAD_STRUCT(xClearAreaReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
 
-    REQUEST_SIZE_MATCH(xClearAreaReq);
-
-    result = dixLookupResourceByType((void **) &win, stuff->window,
-                                     XRT_WINDOW, client, DixWriteAccess);
+    result = dixLookupResourceByType((void **) &win, stuff->window, XRT_WINDOW,
+                                     client, DixWriteAccess);
     if (result != Success)
         return result;
 
-    x = stuff->x;
-    y = stuff->y;
     isRoot = win->u.win.root;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->window = win->info[walkScreenIdx].id;
-        if (isRoot) {
-            stuff->x = x - walkScreen->x;
-            stuff->y = y - walkScreen->y;
-        }
-        result = (*SavedProcVector[X_ClearArea]) (client);
+        WindowPtr pWin;
+        INT16 x = stuff->x;
+        INT16 y = stuff->y;
+
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id, client,
+                                 DixWriteAccess);
         if (result != Success)
             break;
+        if (pWin->drawable.class == InputOnly) {
+            client->errorValue = win->info[walkScreenIdx].id;
+            result = BadMatch;
+            break;
+        }
+        if ((stuff->exposures != xTrue) && (stuff->exposures != xFalse)) {
+            client->errorValue = stuff->exposures;
+            result = BadValue;
+            break;
+        }
+        if (isRoot) {
+            x -= walkScreen->x;
+            y -= walkScreen->y;
+        }
+        (*pWin->drawable.pScreen->ClearToBackground)
+            (pWin, x, y, stuff->width, stuff->height,
+             (Bool) stuff->exposures);
+        result = Success;
     });
 
     return result;
 }
-
-/*
-    For Window to Pixmap copies you're screwed since each screen's
-    pixmap will look like what it sees on its screen.  Unless the
-    screens overlap and the window lies on each, the two copies
-    will be out of sync.  To remedy this we do a GetImage and PutImage
-    in place of the copy.  Doing this as a single Image isn't quite
-    correct since it will include the obscured areas but we will
-    have to fix this later. (MArk).
-*/
-
 int
 PanoramiXCopyArea(ClientPtr client)
 {
