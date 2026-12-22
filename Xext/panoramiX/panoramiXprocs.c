@@ -308,8 +308,9 @@ PanoramiXDestroyWindow(ClientPtr client)
     int result;
 
     REQUEST(xResourceReq);
-
     REQUEST_SIZE_MATCH(xResourceReq);
+    if (client->swapped)
+        swapl(&stuff->id);
 
     result = dixLookupResourceByType((void **) &win, stuff->id, XRT_WINDOW,
                                      client, DixDestroyAccess);
@@ -317,18 +318,19 @@ PanoramiXDestroyWindow(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->id = win->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_DestroyWindow]) (client);
+        WindowPtr pWin;
+
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id,
+                                 client, DixDestroyAccess);
+        if (result != Success)
+            break;
+        result = DoDestroyWindowReq(client, pWin);
         if (result != Success)
             break;
     });
 
-    /* Since ProcDestroyWindow is using FreeResource, it will free
-       our resource for us on the last pass through the loop above */
-
     return result;
 }
-
 int
 PanoramiXDestroySubwindows(ClientPtr client)
 {
@@ -336,8 +338,9 @@ PanoramiXDestroySubwindows(ClientPtr client)
     int result;
 
     REQUEST(xResourceReq);
-
     REQUEST_SIZE_MATCH(xResourceReq);
+    if (client->swapped)
+        swapl(&stuff->id);
 
     result = dixLookupResourceByType((void **) &win, stuff->id, XRT_WINDOW,
                                      client, DixDestroyAccess);
@@ -345,18 +348,19 @@ PanoramiXDestroySubwindows(ClientPtr client)
         return result;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->id = win->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_DestroySubwindows]) (client);
+        WindowPtr pWin;
+
+        result = dixLookupWindow(&pWin, win->info[walkScreenIdx].id,
+                                 client, DixRemoveAccess);
+        if (result != Success)
+            break;
+        result = DestroySubwindows(pWin, client);
         if (result != Success)
             break;
     });
 
-    /* DestroySubwindows is using FreeResource which will free
-       our resources for us on the last pass through the loop above */
-
     return result;
 }
-
 int
 PanoramiXChangeSaveSet(ClientPtr client)
 {
