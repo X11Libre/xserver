@@ -641,3 +641,73 @@ class TestPanoramiXGeometryAndCirculate:
             if swapped:
                 swapped.close()
             native.close()
+
+
+
+class TestPanoramiXGCRequests:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_create_and_free_gc_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            ext = native.query_extension(Extension.XINERAMA)
+            if not ext:
+                pytest.skip("XINERAMA extension not available")
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            gc = swapped.alloc_id()
+            create = (
+                bytes((55, 0, 0, 4))
+                + gc.to_bytes(4, "big")
+                + native.root_window.to_bytes(4, "big")
+                + bytes(4)
+            )
+            swapped.send_request(create)
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            native_order = "little" if native._byte_order == "<" else "big"
+            change = (
+                bytes((56, 0, 0, 4))
+                + gc.to_bytes(4, native_order)
+                + (0x0004).to_bytes(4, native_order)
+                + (0x123456).to_bytes(4, native_order)
+            )
+            native.send_request(change)
+            native.send_request(bytes((43, 0, 1, 0)))
+            assert isinstance(native.recv_response(timeout=5.0), X11Reply)
+
+            swapped.send_request(bytes((60, 0, 0, 2)) + gc.to_bytes(4, "big"))
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            change = (
+                bytes((56, 0, 0, 4))
+                + gc.to_bytes(4, native_order)
+                + (0x0004).to_bytes(4, native_order)
+                + (0x654321).to_bytes(4, native_order)
+            )
+            native.send_request(change)
+            native.send_request(bytes((43, 0, 1, 0)))
+            response = native.recv_response(timeout=5.0)
+            assert isinstance(response, X11Error) and response.error_code == 13, (
+                f"FreeGC did not remove the GC: {response}"
+            )
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
