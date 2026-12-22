@@ -9,6 +9,7 @@ from proto.x11 import (
     ChangeWindowAttributesRequest,
     CreateWindowRequest,
     MapWindowRequest,
+    UnmapWindowRequest,
 )
 from xclient import Extension, RawX11Connection, X11Error, X11Reply
 
@@ -103,6 +104,66 @@ class TestPseudoramiXGetScreenSize:
             f"Expected reply from GetScreenSize, got {resp} - "
             "window/screen fields not swapped"
         )
+
+
+class TestPanoramiXMapUnmapWindow:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_map_unmap_window_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            ext = native.query_extension(Extension.XINERAMA)
+            if not ext:
+                pytest.skip("XINERAMA extension not available")
+
+            wid = native.alloc_id()
+            native.send_request(
+                CreateWindowRequest(
+                    wid=wid,
+                    parent=native.root_window,
+                    x=10,
+                    y=10,
+                    width=100,
+                    height=100,
+                    depth=native.root_depth,
+                    value_mask=0x0200,
+                )
+            )
+            native.send_request(bytes((43, 0, 1, 0)))
+            assert isinstance(native.recv_response(timeout=5.0), X11Reply)
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            swapped.send_request(MapWindowRequest(window=wid))
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            response = swapped.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"MapWindow failed for swapped client: {response}"
+            )
+
+            swapped.send_request(UnmapWindowRequest(window=wid))
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            response = swapped.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"UnmapWindow failed for swapped client: {response}"
+            )
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
 
 
 class TestPanoramiXChangeWindowAttributes:
