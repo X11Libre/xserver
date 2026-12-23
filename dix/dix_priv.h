@@ -888,6 +888,24 @@ Bool dixGetClientScreenView(ClientPtr client,
                             unsigned int *numScreens);
 
 /*
+ * Resolve a screen by the root-window XID advertised in connection setup.
+ * The screen must belong to the supplied client-visible screen list.
+ */
+bool dixGetScreenPtrForRoot(ScreenPtr const *screens, unsigned int numScreens,
+                            XID rootID, ScreenPtr *pScreen);
+
+/*
+ * Resolve a root-window XID against the client's retained screen view.
+ */
+bool dixGetClientScreenPtrForRoot(ClientPtr client, XID rootID, ScreenPtr *pScreen);
+
+/*
+ * Resolve a protocol screen ordinal through its advertised root-window XID.
+ * This never treats the client ordinal as a server screen index.
+ */
+bool dixGetClientScreenPtr(ClientPtr client, int clientScreen, ScreenPtr *pScreen);
+
+/*
  * create ConnectionInfo block. aborts the server on failure
  */
 void dixInitConnectionBlock(void);
