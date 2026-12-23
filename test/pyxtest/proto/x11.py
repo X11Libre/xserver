@@ -914,6 +914,46 @@ class GetImageRequest:
 
 
 @dataclass
+class PolyPointRequest:
+    """X11 PolyPoint request (opcode 64)."""
+
+    drawable: int
+    gc: int
+    points: list[tuple[int, int]]
+    coord_mode: int = 0
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        payload = b"".join(
+            struct.pack(f"{byte_order}hh", x, y) for x, y in self.points
+        )
+        req_len = (12 + len(payload)) // 4
+        return struct.pack(
+            f"{byte_order}BBHII", 64, self.coord_mode, req_len,
+            self.drawable, self.gc
+        ) + payload
+
+
+@dataclass
+class PolyLineRequest:
+    """X11 PolyLine request (opcode 65)."""
+
+    drawable: int
+    gc: int
+    points: list[tuple[int, int]]
+    coord_mode: int = 0
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        payload = b"".join(
+            struct.pack(f"{byte_order}hh", x, y) for x, y in self.points
+        )
+        req_len = (12 + len(payload)) // 4
+        return struct.pack(
+            f"{byte_order}BBHII", 65, self.coord_mode, req_len,
+            self.drawable, self.gc
+        ) + payload
+
+
+@dataclass
 class FreePixmapRequest:
     """X11 FreePixmap request (opcode 54)."""
 

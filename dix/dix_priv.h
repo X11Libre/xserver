@@ -15,6 +15,7 @@
 
 #include <X11/Xdefs.h>
 #include <X11/Xfuncproto.h>
+#include <X11/Xproto.h>
 #include <X11/extensions/XI.h>
 
 #include "dix/input_priv.h"
@@ -119,6 +120,11 @@ Bool dixLookupBuiltinColor(char *name,
                            unsigned short *pblue);
 
 void DeleteWindowFromAnySaveSet(WindowPtr pWin);
+
+int DoPolyPointReq(ClientPtr client, XID drawable, XID gc, CARD8 coordMode,
+                   int npoint, xPoint *points);
+int DoPolyLineReq(ClientPtr client, XID drawable, XID gc, CARD8 coordMode,
+                  int npoint, xPoint *points);
 
 #define VALIDATE_DRAWABLE_AND_GC(drawID, pDraw, mode)                   \
     do {                                                                \
