@@ -108,18 +108,21 @@ jobs:
                 echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
                 echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
 
-            - name: X11 prereq cache
-              uses: actions/cache@v5
-              with:
-                path: |
-                    ${{ env.X11_PREFIX }}
-                    ${{ env.X11_BUILD_DIR }}/xts
-                    ${{ env.X11_BUILD_DIR }}/piglit
-                key:          drivers-deps-${{ github.sha }}
-                restore-keys: drivers-deps-${{ github.sha }}
-
             - name: generic prereq and xserver
               run:  .github/scripts/ubuntu/install-prereq-drivers.sh
+
+            # Keep the prepared SDK as a workflow artifact. The old cache entry
+            # was intermittently evicted before the queued matrix jobs restored it.
+            - name: Pack driver SDK
+              run: |
+                  tar -cf "$RUNNER_TEMP/drivers-sdk.tar" -C / home/runner/x11
+
+            - name: Upload driver SDK
+              uses: actions/upload-artifact@v4
+              with:
+                  name: drivers-sdk
+                  path: ${{ runner.temp }}/drivers-sdk.tar
+                  retention-days: 7
 
     drivers-build-ubuntu:
         needs:
@@ -194,15 +197,14 @@ jobs:
                 echo "MACHINE=$MACHINE" >> "$GITHUB_ENV"
                 echo "PKG_CONFIG_PATH=$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$MACHINE/pkgconfig:$X11_PREFIX/lib/pkgconfig:$PKG_CONFIG_PATH" >> "$GITHUB_ENV"
 
-            - name: X11 prereq cache
-              uses: actions/cache/restore@v5
+            - name: Download driver SDK
+              uses: actions/download-artifact@v4
               with:
-                path: |
-                    ${{ env.X11_PREFIX }}
-                    ${{ env.X11_BUILD_DIR }}/xts
-                    ${{ env.X11_BUILD_DIR }}/piglit
-                key:          drivers-deps-${{ github.sha }}
-                fail-on-cache-miss: true
+                  name: drivers-sdk
+                  path: ${{ runner.temp }}/drivers-sdk
+
+            - name: Restore driver SDK
+              run: tar -xf "$RUNNER_TEMP/drivers-sdk/drivers-sdk.tar" -C /
 
             - name: compile driver ${{ matrix.driver }}
               run: .github/scripts/ubuntu/compile-driver-single.sh ${{ matrix.driver }}
