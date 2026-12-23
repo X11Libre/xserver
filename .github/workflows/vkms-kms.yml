@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+name: VKMS KMS smoke test
+
+on:
+    pull_request:
+        paths:
+            - '.github/VKMS_CI.md'
+            - '.github/scripts/kms/**'
+            - '.github/workflows/vkms-kms.yml'
+            - 'hw/xfree86/drivers/video/modesetting/**'
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: vkms-kms-${{ github.event.pull_request.number || github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    vkms:
+        name: VKMS legacy and atomic modeset/pageflip
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - name: Check out source
+              uses: actions/checkout@v6
+
+            - name: Install DRM test utilities
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y libdrm-tests
+
+            - name: Exercise VKMS modeset and pageflip
+              run: |
+                  set -o pipefail
+                  sudo .github/scripts/kms/vkms-smoke.sh 2>&1 | tee "$RUNNER_TEMP/vkms-smoke.log"
+
+            - name: Archive VKMS diagnostics
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: vkms-kms-diagnostics
+                  path: ${{ runner.temp }}/vkms-smoke.log
+                  if-no-files-found: ignore
