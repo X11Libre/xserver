@@ -1950,6 +1950,29 @@ ProcFillPoly(ClientPtr client)
 }
 
 int
+DoPolyFillRectangleReq(ClientPtr client, XID drawable, XID gc,
+                       int nrects, xRectangle *rects)
+{
+    DrawablePtr pDraw;
+    GCPtr pGC;
+    int rc;
+
+    rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+    if (nrects)
+        (*pGC->ops->PolyFillRect)(pDraw, pGC, nrects, rects);
+    return Success;
+}
+
+int
 ProcPolyFillRectangle(ClientPtr client)
 {
     X_REQUEST_HEAD_AT_LEAST(xPolyPointReq);
@@ -1958,20 +1981,12 @@ ProcPolyFillRectangle(ClientPtr client)
     X_REQUEST_FIELD_CARD32(gc);
     X_REQUEST_REST_CARD16();
 
-    int things;
-    GCPtr pGC;
-    DrawablePtr pDraw;
-
-    VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
-    things = (client->req_len << 2) - sizeof(xPolyFillRectangleReq);
+    int things = (client->req_len << 2) - sizeof(xPolyFillRectangleReq);
     if (things & 4)
         return BadLength;
     things >>= 3;
-
-    if (things)
-        (*pGC->ops->PolyFillRect) (pDraw, pGC, things,
-                                   (xRectangle *) &stuff[1]);
-    return Success;
+    return DoPolyFillRectangleReq(client, stuff->drawable, stuff->gc, things,
+                                  (xRectangle *) &stuff[1]);
 }
 
 int
