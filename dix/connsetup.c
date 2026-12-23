@@ -31,6 +31,7 @@ typedef struct {
 
 static DevPrivateKeyRec ClientScreenViewPrivateKey;
 static DixClientScreenViewProc ClientScreenViewProc;
+static DixClientScreenSetupProc ClientScreenSetupProc;
 static Bool ClientScreenViewResolved;
 static Bool ClientScreenViewDestroyCallbackRegistered;
 
@@ -49,13 +50,31 @@ static void dixDestroyClientScreenView(CallbackListPtr *pcbl, void *unused, void
 
 Bool dixSetClientScreenViewProc(DixClientScreenViewProc proc)
 {
-    if (!proc || ClientScreenViewResolved)
+    if (!proc)
         return FALSE;
 
-    if (ClientScreenViewProc && ClientScreenViewProc != proc)
+    if (ClientScreenViewProc == proc)
+        return TRUE;
+
+    if (ClientScreenViewResolved || ClientScreenViewProc)
         return FALSE;
 
     ClientScreenViewProc = proc;
+    return TRUE;
+}
+
+Bool dixSetClientScreenSetupProc(DixClientScreenSetupProc proc)
+{
+    if (!proc)
+        return FALSE;
+
+    if (ClientScreenSetupProc == proc)
+        return TRUE;
+
+    if (ClientScreenViewResolved || ClientScreenSetupProc)
+        return FALSE;
+
+    ClientScreenSetupProc = proc;
     return TRUE;
 }
 
@@ -76,7 +95,6 @@ Bool dixGetClientScreenView(ClientPtr client,
 
         unsigned int num_available = screenInfo.numScreens;
         unsigned int num_visible = 0;
-
 
         view = calloc(1, sizeof(*view));
         if (!view)
@@ -329,29 +347,17 @@ x_rpcbuf_t dixBuildConnectionBlock(int maxscreens)
     return dixBuildConnectionBlockForScreens(screenInfo.screens, maxscreens);
 }
 
-char *dixNewConnectionInfoBlock(ClientPtr pClient, size_t *sz, size_t *scrOffset)
+static void dixFillConnectionInfoInputMasks(char *connInfo,
+                                               ScreenPtr const *screens,
+                                               unsigned int numScreens)
 {
-    if (!ConnectionInfo)
-        return NULL;
+    xWindowRoot *root =
+        (xWindowRoot *) (connInfo + dixConnBlockScreenStart(connInfo));
 
-    char *newone = malloc(ConnectionInfoSize);
-    if (!newone)
-        return NULL;
-
-    memcpy(newone, ConnectionInfo, ConnectionInfoSize);
-
-    ((xConnSetup *)newone)->ridBase = pClient->clientAsMask;
-    ((xConnSetup *)newone)->ridMask = RESOURCE_ID_MASK;
-
-    /* fill in the "currentInputMask" */
-    /* attention: this still depends on setup block screens matching screenInfo.screens */
-    xWindowRoot *root = (xWindowRoot *) (newone + dixConnBlockScreenStart(newone));
-    int numScreens = ((xConnSetup *) newone)->numRoots;
-    for (unsigned int walkScreenIdx = 0; walkScreenIdx < numScreens; walkScreenIdx++) {
-        ScreenPtr walkScreen = screenInfo.screens[walkScreenIdx];
-        WindowPtr pRoot = walkScreen->root;
-
+    for (unsigned int i = 0; i < numScreens; i++) {
+        WindowPtr pRoot = screens[i]->root;
         root->currentInputMask = pRoot->eventMask | wOtherEventMasks(pRoot);
+
         xDepth *pDepth = (xDepth *) (root + 1);
         for (unsigned int j = 0; j < root->nDepths; j++) {
             pDepth = (xDepth *) (((char *) (pDepth + 1)) +
@@ -359,9 +365,48 @@ char *dixNewConnectionInfoBlock(ClientPtr pClient, size_t *sz, size_t *scrOffset
         }
         root = (xWindowRoot *) pDepth;
     }
+}
+
+char *dixNewConnectionInfoBlock(ClientPtr pClient, size_t *sz, size_t *scrOffset)
+{
+    ScreenPtr const *screens = NULL;
+    unsigned int numScreens = 0;
+    x_rpcbuf_t rpcbuf = { 0 };
+    char *newone;
+    size_t blocksize;
+
+    if (!dixGetClientScreenView(pClient, &screens, &numScreens))
+        return NULL;
+
+    rpcbuf = dixBuildConnectionBlockForScreens(screens, (int) numScreens);
+    if (rpcbuf.error) {
+        x_rpcbuf_clear(&rpcbuf);
+        return NULL;
+    }
+
+    if (ClientScreenSetupProc &&
+        !ClientScreenSetupProc(pClient, &rpcbuf, screens, numScreens)) {
+        x_rpcbuf_clear(&rpcbuf);
+        return NULL;
+    }
+
+    if (rpcbuf.error || !rpcbuf.buffer || rpcbuf.wpos > rpcbuf.size) {
+        x_rpcbuf_clear(&rpcbuf);
+        return NULL;
+    }
+
+    newone = rpcbuf.buffer;
+    blocksize = rpcbuf.wpos;
+    rpcbuf.buffer = NULL;
+    x_rpcbuf_clear(&rpcbuf);
+
+    ((xConnSetup *)newone)->ridBase = pClient->clientAsMask;
+    ((xConnSetup *)newone)->ridMask = RESOURCE_ID_MASK;
+
+    dixFillConnectionInfoInputMasks(newone, screens, numScreens);
 
     if (sz)
-        *sz = ConnectionInfoSize;
+        *sz = blocksize;
     if (scrOffset)
         *scrOffset = dixConnBlockScreenStart(newone);
 

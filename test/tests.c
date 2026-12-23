@@ -52,5 +52,7 @@ main(int argc, char **argv)
 
 #endif /* XORG_TESTS */
 
+    run_test(connsetup_test);
+
     return 0;
 }
