@@ -5,6 +5,8 @@
 
 #include <kdrive-config.h>
 
+#include <sys/stat.h>
+
 #include "modesetting.h"
 
 #ifdef GLAMOR
