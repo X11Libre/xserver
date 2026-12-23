@@ -113,7 +113,7 @@ msInitialize(KdCardInfo * card, msPriv * priv)
         LogMessage(X_INFO, "Xmodesetting(card %d): Using KMS device: %s\n",
                    card->mynum, dev_path);
     } else {
-        char devbuf[] = "/dev/dri/cardxx";
+        char devbuf[sizeof("/dev/dri/card") + 10] = "/dev/dri/cardxx";
         fd = -1;
         for (int i = 0; i < 64 && (fd < 0); i++) {
             snprintf(devbuf, sizeof(devbuf),
