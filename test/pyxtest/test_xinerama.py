@@ -17,6 +17,8 @@ from proto.x11 import (
     CirculateWindowRequest,
     CreatePixmapRequest,
     FreePixmapRequest,
+    PolyLineRequest,
+    PolyPointRequest,
     PolyFillRectangleRequest,
     SetClipRectanglesRequest,
     SetDashesRequest,
@@ -1095,6 +1097,90 @@ class TestPanoramiXGeometryAndCirculate:
             swapped.send_request(CirculateWindowRequest(window=parent, direction=0))
             swapped.send_request(bytes((43, 0, 0, 1)))
             assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
+
+
+class TestPanoramiXPolyPointAndPolyLine:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen", "0", "640x480x24",
+            "-screen", "1", "640x480x24",
+            "+xinerama", "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_poly_point_and_poly_line_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            if not native.query_extension(Extension.XINERAMA):
+                pytest.skip("XINERAMA extension not available")
+
+            window = native.alloc_id()
+            native.send_request(
+                CreateWindowRequest(
+                    wid=window,
+                    parent=native.root_window,
+                    x=10,
+                    y=10,
+                    width=100,
+                    height=100,
+                    depth=native.root_depth,
+                    value_mask=0x0200,
+                )
+            )
+            native.send_request(MapWindowRequest(window=window))
+
+            gc = native.alloc_id()
+            native.send_request(
+                CreateGCRequest(
+                    cid=gc,
+                    drawable=window,
+                    values={1 << 2: 0x00FF0000},
+                )
+            )
+            native.send_request(bytes((43, 0, 1, 0)))
+            assert isinstance(native.recv_response(timeout=5.0), X11Reply)
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            swapped.send_request(
+                PolyPointRequest(drawable=window, gc=gc, points=[(10, 10)])
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            swapped.send_request(
+                PolyLineRequest(
+                    drawable=window,
+                    gc=gc,
+                    points=[(20, 20), (40, 20)],
+                )
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            def pixel_at(x, y):
+                native.send_request(
+                    struct.pack(
+                        f"{native._byte_order}BBHIhhHHI",
+                        73, 2, 5, window, x, y, 1, 1, 0xFFFFFFFF,
+                    )
+                )
+                reply = native.recv_response(timeout=5.0)
+                assert isinstance(reply, X11Reply), f"GetImage failed: {reply}"
+                return int.from_bytes(
+                    reply.data[32:36],
+                    byteorder="little" if native._byte_order == "<" else "big",
+                )
+
+            assert pixel_at(10, 10) == 0x00FF0000
+            assert pixel_at(30, 20) == 0x00FF0000
+            assert pixel_at(60, 20) == 0
             assert xvfb.is_alive, "Server crashed"
         finally:
             if swapped:

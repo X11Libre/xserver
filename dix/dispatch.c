@@ -1792,6 +1792,61 @@ ProcCopyPlane(ClientPtr client)
 }
 
 int
+DoPolyPointReq(ClientPtr client, XID drawable, XID gc, CARD8 coordMode,
+               int npoint, xPoint *points)
+{
+    DrawablePtr pDraw;
+    GCPtr pGC;
+    int rc;
+
+    if ((coordMode != CoordModeOrigin) && (coordMode != CoordModePrevious)) {
+        client->errorValue = coordMode;
+        return BadValue;
+    }
+    rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+    if (npoint)
+        (*pGC->ops->PolyPoint)(pDraw, pGC, coordMode, npoint, points);
+    return Success;
+}
+
+int
+DoPolyLineReq(ClientPtr client, XID drawable, XID gc, CARD8 coordMode,
+              int npoint, xPoint *points)
+{
+    DrawablePtr pDraw;
+    GCPtr pGC;
+    int rc;
+
+    if ((coordMode != CoordModeOrigin) && (coordMode != CoordModePrevious)) {
+        client->errorValue = coordMode;
+        return BadValue;
+    }
+    rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+    if (npoint > 1)
+        (*pGC->ops->Polylines)(pDraw, pGC, coordMode, npoint,
+                               (DDXPointPtr) points);
+    return Success;
+}
+
+int
 ProcPolyPoint(ClientPtr client)
 {
     X_REQUEST_HEAD_AT_LEAST(xPolyPointReq);
