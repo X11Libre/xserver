@@ -238,6 +238,7 @@ if build_xorg
      'list_zeroinit.c',
      'listener.c',
      'misc.c',
+     'nexus-mapping.c',
      'sha1.c',
      'signal-logging.c',
      'string.c',
@@ -251,7 +252,7 @@ if build_xorg
      'ddc-tests.c',
     ]
     unit_c_args = ['-DXORG_TESTS']
-    unit_includes = [inc, xorg_inc]
+    unit_includes = [inc, xorg_inc, include_directories('../nexus')]
     unit_deps = [x11_dep, pixman_dep, randrproto_dep, inputproto_dep, libxcvt_dep]
 
     if build_res
