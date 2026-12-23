@@ -183,6 +183,132 @@ class TestPanoramiXChangeWindowAttributes:
             native.close()
 
 
+class TestPanoramiXReparentWindow:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_reparent_window_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            if not native.query_extension(Extension.XINERAMA):
+                pytest.skip("XINERAMA extension not available")
+
+            parent = native.alloc_id()
+            new_parent = native.alloc_id()
+            child = native.alloc_id()
+            native.send_request(
+                CreateWindowRequest(
+                    wid=parent,
+                    parent=native.root_window,
+                    x=10,
+                    y=10,
+                    width=200,
+                    height=200,
+                    depth=native.root_depth,
+                    value_mask=0x0200,
+                )
+            )
+            native.send_request(
+                CreateWindowRequest(
+                    wid=new_parent,
+                    parent=native.root_window,
+                    x=100,
+                    y=100,
+                    width=200,
+                    height=200,
+                    depth=native.root_depth,
+                    value_mask=0x0200,
+                )
+            )
+            native.send_request(
+                CreateWindowRequest(
+                    wid=child,
+                    parent=parent,
+                    x=5,
+                    y=6,
+                    width=50,
+                    height=50,
+                    depth=native.root_depth,
+                    value_mask=0x0200,
+                )
+            )
+            native.send_request(bytes((43, 0, 1, 0)))
+            assert isinstance(native.recv_response(timeout=5.0), X11Reply)
+
+            native.send_request(
+                struct.pack(
+                    f"{native._byte_order}BBHIIhh",
+                    7,
+                    0,
+                    4,
+                    child,
+                    new_parent,
+                    20,
+                    30,
+                )
+            )
+            native.send_request(bytes((43, 0, 1, 0)))
+            response = native.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"Native ReparentWindow failed: {response}"
+            )
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+
+            def reparent(window, new_parent, x, y):
+                swapped.send_request(
+                    struct.pack(
+                        f"{swapped._byte_order}BBHIIhh",
+                        7,
+                        0,
+                        4,
+                        window,
+                        new_parent,
+                        x,
+                        y,
+                    )
+                )
+                swapped.send_request(bytes((43, 0, 0, 1)))
+                response = swapped.recv_response(timeout=5.0)
+                assert isinstance(response, X11Reply), (
+                    f"ReparentWindow failed: {response}"
+                )
+
+            native.send_request(GetGeometryRequest(drawable=child))
+            geometry = native.recv_response(timeout=5.0)
+            assert isinstance(geometry, X11Reply)
+            x, y, width, height = struct.unpack_from(
+                f"{native._byte_order}hhHH", geometry.data, 12
+            )
+            assert (x, y, width, height) == (20, 30, 50, 50)
+
+            reparent(child, native.root_window, 120, 130)
+            native.send_request(GetGeometryRequest(drawable=child))
+            geometry = native.recv_response(timeout=5.0)
+            assert isinstance(geometry, X11Reply)
+            x, y, width, height = struct.unpack_from(
+                f"{native._byte_order}hhHH", geometry.data, 12
+            )
+            assert (x, y, width, height) == (120, 130, 50, 50)
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
+
+
 class TestPanoramiXMapUnmapWindow:
     @pytest.fixture
     def xserver_args(self):

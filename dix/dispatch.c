@@ -749,21 +749,15 @@ ProcChangeSaveSet(ClientPtr client)
 }
 
 int
-ProcReparentWindow(ClientPtr client)
+DoReparentWindowReq(ClientPtr client, XID window, XID parent, int x, int y)
 {
-    X_REQUEST_HEAD_STRUCT(xReparentWindowReq);
-    X_REQUEST_FIELD_CARD32(window);
-    X_REQUEST_FIELD_CARD32(parent);
-    X_REQUEST_FIELD_CARD16(x);
-    X_REQUEST_FIELD_CARD16(y);
-
     WindowPtr pWin;
-    int rc = dixLookupWindow(&pWin, stuff->window, client, DixManageAccess);
+    int rc = dixLookupWindow(&pWin, window, client, DixManageAccess);
     if (rc != Success)
         return rc;
 
     WindowPtr pParent;
-    rc = dixLookupWindow(&pParent, stuff->parent, client, DixAddAccess);
+    rc = dixLookupWindow(&pParent, parent, client, DixAddAccess);
     if (rc != Success)
         return rc;
     if (!SAME_SCREENS(pWin->drawable, pParent->drawable))
@@ -774,8 +768,20 @@ ProcReparentWindow(ClientPtr client)
     if ((pWin->drawable.class != InputOnly) &&
         (pParent->drawable.class == InputOnly))
         return BadMatch;
-    return ReparentWindow(pWin, pParent,
-                          (short) stuff->x, (short) stuff->y, client);
+    return ReparentWindow(pWin, pParent, (short) x, (short) y, client);
+}
+
+int
+ProcReparentWindow(ClientPtr client)
+{
+    X_REQUEST_HEAD_STRUCT(xReparentWindowReq);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD32(parent);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
+
+    return DoReparentWindowReq(client, stuff->window, stuff->parent,
+                               stuff->x, stuff->y);
 }
 
 int
