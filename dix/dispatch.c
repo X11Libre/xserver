@@ -3678,25 +3678,23 @@ ProcInitialConnection(ClientPtr client)
 
 static void SendConnSetup(ClientPtr client)
 {
-    /* We're about to start speaking X protocol back to the client by
-     * sending the connection setup info.  This means the authorization
-     * step is complete, and we can count the client as an
-     * authorized one.
-     */
-    nClients++;
-
     client->requestVector = client->swapped ? SwappedProcVector : ProcVector;
     client->sequence = 0;
 
     size_t blocksize = 0;
     size_t scrOffset = 0;
     char *lConnectionInfo = dixNewConnectionInfoBlock(client, &blocksize, &scrOffset);
-    if (!lConnectionInfo)
-        FatalError("failed to allocate connection info block for new client\n");
+    if (!lConnectionInfo) {
+        dixSendConnAbort(client, "Could not create connection setup");
+        return;
+    }
+
+    /* Setup generation succeeded; this client is now authorized. */
+    nClients++;
 
     xConnSetupPrefix csp = {
         .success = xTrue,
-        .length = bytes_to_int32(ConnectionInfoSize),
+        .length = bytes_to_int32(blocksize),
         .majorVersion = X_PROTOCOL,
         .minorVersion = X_PROTOCOL_REVISION,
     };
@@ -3713,10 +3711,10 @@ static void SendConnSetup(ClientPtr client)
     dixWriteToClient(client, sizeof(csp), &csp);
 
     if (client->swapped) {
-        WriteSConnectionInfo(client, ConnectionInfoSize, lConnectionInfo);
+        WriteSConnectionInfo(client, blocksize, lConnectionInfo);
     }
     else {
-        dixWriteToClient(client, ConnectionInfoSize, lConnectionInfo);
+        dixWriteToClient(client, blocksize, lConnectionInfo);
     }
     client->clientState = ClientStateRunning;
     if (ClientStateCallback) {
