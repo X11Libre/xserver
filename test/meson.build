@@ -249,6 +249,7 @@ if build_xorg
      'xtrans-fd.c',
      'xtest.c',
      'ddc-tests.c',
+     'connsetup.c',
     ]
     unit_c_args = ['-DXORG_TESTS']
     unit_includes = [inc, xorg_inc]
