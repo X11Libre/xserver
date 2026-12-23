@@ -25,6 +25,27 @@ export GOXPROTO_DIR="$X11_BUILD_DIR/goxproto"
 
 .github/scripts/meson-build.sh
 
+# The legacy NVIDIA ABI entry points must be exported by their own modules.
+check_exported_symbol() {
+    local binary="$1"
+    local symbol="$2"
+
+    if ! nm -D --defined-only "$binary" | awk -v symbol="$symbol" '$NF == symbol { found = 1 } END { exit !found }'; then
+        echo "missing exported symbol $symbol in $binary" >&2
+        nm -D --defined-only "$binary" | grep -E 'fbGetGCPrivateKey|wfbGetGCPrivateKey' || true
+        exit 1
+    fi
+    echo "verified exported symbol $symbol in $binary"
+}
+
+xorg_binary="$MESON_BUILDDIR/hw/xfree86/Xorg"
+wfb_module="$MESON_BUILDDIR/hw/xfree86/dixmods/libwfb.so"
+
+test -f "$xorg_binary"
+test -f "$wfb_module"
+check_exported_symbol "$xorg_binary" fbGetGCPrivateKey
+check_exported_symbol "$wfb_module" wfbGetGCPrivateKey
+
 echo '[xts]' > $X11_BUILD_DIR/piglit/piglit.conf
 echo "path=$X11_BUILD_DIR/xts" >> $X11_BUILD_DIR/piglit/piglit.conf
 
