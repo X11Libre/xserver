@@ -5,7 +5,7 @@
 import struct
 
 import pytest
-from proto import xinerama
+from proto import randr, xinerama
 from proto.x11 import (
     CopyAreaRequest,
     CopyPlaneRequest,
@@ -125,6 +125,69 @@ class TestPseudoramiXGetScreenSize:
             f"Expected reply from GetScreenSize, got {resp} - "
             "window/screen fields not swapped"
         )
+
+
+class TestXineramaSetupProjection:
+    @pytest.fixture
+    def xserver_args(self):
+        return ["-screen", "1", "1024x768x24", "+xinerama"]
+
+    def test_setup_projection_survives_randr_rebuild(self, xvfb):
+        conn = RawX11Connection(xvfb.display_num)
+        try:
+            assert conn.num_screens == 1, "Xinerama must expose one virtual root"
+
+            randr_ext = conn.query_extension(Extension.RANDR)
+            assert randr_ext is not None, "RandR extension is required for rebuild test"
+
+            conn.send_request(
+                randr.SetScreenSizeRequest(
+                    opcode=randr_ext.opcode,
+                    window=conn.root_window,
+                    # Keep pixel dimensions unchanged; changing physical size still
+                    # runs RRScreenSizeNotify() and rebuilds ConnectionInfo.
+                    width=1280,
+                    height=1024,
+                    width_in_millimeters=400,
+                    height_in_millimeters=300,
+                )
+            )
+            xinerama_ext = conn.query_extension(Extension.XINERAMA)
+            assert xinerama_ext is not None, (
+                "RandR resize failed before the setup block could be rebuilt"
+            )
+            conn.send_request(
+                xinerama.GetScreenCountRequest(
+                    opcode=xinerama_ext.opcode,
+                    window=conn.root_window,
+                )
+            )
+            screen_count_reply = conn.recv_response()
+            assert isinstance(screen_count_reply, X11Reply)
+            screen_count = int.from_bytes(
+                screen_count_reply.data[8:12], byteorder="little"
+            )
+            assert screen_count >= 2, "Xvfb must expose two physical Xinerama screens"
+            assert xvfb.is_alive, "Server crashed while rebuilding connection setup"
+        finally:
+            conn.close()
+
+        refreshed = None
+        swapped = None
+        try:
+            refreshed = RawX11Connection(xvfb.display_num)
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            assert refreshed.num_screens == 1
+            assert swapped.num_screens == 1
+            assert swapped.root_window == refreshed.root_window
+            assert swapped.root_visual == refreshed.root_visual
+            assert swapped.root_depth == refreshed.root_depth
+            assert xvfb.is_alive, "Server crashed during swapped setup serialization"
+        finally:
+            if refreshed:
+                refreshed.close()
+            if swapped:
+                swapped.close()
 
 
 class TestPanoramiXChangeWindowAttributes:
