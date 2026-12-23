@@ -2098,6 +2098,14 @@ PanoramiXPolyFillRectangle(ClientPtr client)
     bool isRoot;
 
     X_REQUEST_HEAD_AT_LEAST(xPolyFillRectangleReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_REST_CARD16();
+
+    things = (client->req_len << 2) - sizeof(xPolyFillRectangleReq);
+    if (things & 4)
+        return BadLength;
+    things >>= 3;
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
@@ -2105,7 +2113,8 @@ PanoramiXPolyFillRectangle(ClientPtr client)
         return (result == BadValue) ? BadDrawable : result;
 
     if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_PolyFillRectangle]) (client);
+        return DoPolyFillRectangleReq(client, stuff->drawable, stuff->gc,
+                                      things, (xRectangle *) &stuff[1]);
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixReadAccess);
@@ -2114,10 +2123,6 @@ PanoramiXPolyFillRectangle(ClientPtr client)
 
     isRoot = IS_ROOT_DRAWABLE(draw);
 
-    things = (client->req_len << 2) - sizeof(xPolyFillRectangleReq);
-    if (things & 4)
-        return BadLength;
-    things >>= 3;
     if (things > 0) {
         xRectangle *origRects = calloc(things, sizeof(xRectangle));
         if (!origRects)
@@ -2143,9 +2148,10 @@ PanoramiXPolyFillRectangle(ClientPtr client)
                 }
             }
 
-            stuff->drawable = draw->info[walkScreenIdx].id;
-            stuff->gc = gc->info[walkScreenIdx].id;
-            result = (*SavedProcVector[X_PolyFillRectangle]) (client);
+            result = DoPolyFillRectangleReq(client,
+                                            draw->info[walkScreenIdx].id,
+                                            gc->info[walkScreenIdx].id,
+                                            things, (xRectangle *) &stuff[1]);
             if (result != Success)
                 break;
         });

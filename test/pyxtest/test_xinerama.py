@@ -715,6 +715,102 @@ class TestPanoramiXCopyAreaCopyPlane:
             native.close()
 
 
+class TestPanoramiXPolyFillRectangle:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_poly_fill_rectangle_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            if not native.query_extension(Extension.XINERAMA):
+                pytest.skip("XINERAMA extension not available")
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            window = swapped.alloc_id()
+            swapped.send_request(
+                CreateWindowRequest(
+                    wid=window,
+                    parent=swapped.root_window,
+                    x=10,
+                    y=10,
+                    width=100,
+                    height=100,
+                    depth=swapped.root_depth,
+                )
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            response = swapped.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"CreateWindow failed for swapped client: {response}"
+            )
+
+            swapped.send_request(MapWindowRequest(window=window))
+            gc = swapped.alloc_id()
+            swapped.send_request(
+                CreateGCRequest(
+                    cid=gc,
+                    drawable=window,
+                    values={1 << 2: 0x00FF0000},
+                )
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            response = swapped.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"CreateGC failed for swapped client: {response}"
+            )
+
+            swapped.send_request(
+                PolyFillRectangleRequest(
+                    drawable=window,
+                    gc=gc,
+                    rectangles=[(10, 10, 20, 20)],
+                )
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            response = swapped.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"PolyFillRectangle failed: {response}; "
+                f"window=0x{window:08x}, gc=0x{gc:08x}"
+            )
+
+            def pixel_at(x, y):
+                native.send_request(
+                    GetImageRequest(
+                        drawable=window,
+                        x=x,
+                        y=y,
+                    )
+                )
+                reply = native.recv_response(timeout=5.0)
+                assert isinstance(reply, X11Reply), f"GetImage failed: {reply}"
+                return int.from_bytes(
+                    reply.data[32:36],
+                    byteorder="little" if native._byte_order == "<" else "big",
+                )
+
+            # Xvfb's physical screens overlap; PanoramiXGetImage reads the
+            # last physical screen first, so this checks screen 2's window.
+            assert pixel_at(20, 20) == 0x00FF0000
+            assert pixel_at(40, 20) == 0
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
+
+
 class TestPanoramiXCreateWindow:
     @pytest.fixture
     def xserver_args(self):
