@@ -249,6 +249,25 @@ jobs:
                   fi
                   cat /tmp/xv-glamor-xvinfo.log
 
+                  # Run the XvShmPutImage overflow regression against Xephyr,
+                  # not the Xvfb parent.  The test may normally skip when Xv
+                  # or SysV SHM is unavailable; here a skip is a CI failure.
+                  pytest -v --tb=short \
+                      --display "$test_display" --server-type xvfb \
+                      --junitxml=/tmp/xv-shm-put-image-results.xml \
+                      test/pyxtest/test_xv.py
+                  python3 - <<'PY'
+                  import sys
+                  import xml.etree.ElementTree as ET
+
+                  root = ET.parse("/tmp/xv-shm-put-image-results.xml").getroot()
+                  suites = list(root.iter("testsuite"))
+                  tests = sum(int(suite.get("tests", 0)) for suite in suites)
+                  skipped = sum(int(suite.get("skipped", 0)) for suite in suites)
+                  if tests != 1 or skipped:
+                      sys.exit(f"Expected one executed Xv test and no skips; got {tests} test(s), {skipped} skipped")
+                  PY
+
     # Decides whether the driver jobs run: compares the staged SDK headers,
     # Xorg and the library modules of the base and head commits (warnings,
     # green) and turns red when that comparison itself breaks. Tags skip it;
