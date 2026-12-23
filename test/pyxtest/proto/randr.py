@@ -8,6 +8,7 @@ from dataclasses import dataclass
 # RandR minor opcodes
 RRQueryVersion = 0
 RRSetScreenConfig = 2
+RRSetScreenSize = 7
 RRSelectInput = 4
 RRGetScreenResources = 8
 RRGetOutputInfo = 9
@@ -44,6 +45,31 @@ class QueryVersionRequest:
             3,
             self.major,
             self.minor,
+        )
+
+
+@dataclass
+class SetScreenSizeRequest:
+    """RRSetScreenSize request."""
+
+    opcode: int
+    window: int
+    width: int
+    height: int
+    width_in_millimeters: int
+    height_in_millimeters: int
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBH I HH II",
+            self.opcode,
+            RRSetScreenSize,
+            5,  # 20 bytes = 5 words
+            self.window,
+            self.width,
+            self.height,
+            self.width_in_millimeters,
+            self.height_in_millimeters,
         )
 
 
