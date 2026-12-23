@@ -1,0 +1,137 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Copyright (C) 2026 Enrico Weigelt, metux IT consult <info@metux.net>
+name: HDR KMS and hardware interoperability
+
+on:
+    pull_request:
+        paths:
+            - '.github/HDR_HARDWARE_CI.md'
+            - '.github/scripts/hdr/**'
+            - '.github/workflows/hdr-hardware-interop.yml'
+            - 'Xext/iris/**'
+            - 'glamor/**'
+            - 'hw/kdrive/ephyr/**'
+            - 'hw/xfree86/drivers/modesetting/**'
+            - 'test/iris*'
+            - 'test/meson.build'
+    workflow_dispatch:
+        inputs:
+            target_ref:
+                description: Branch, tag or commit to test
+                required: true
+                default: feature/hdr-color-management
+                type: string
+            run_hardware:
+                description: Run the protected self-hosted GPU interoperability job
+                required: true
+                default: false
+                type: boolean
+
+permissions:
+    contents: read
+
+concurrency:
+    group: hdr-hardware-interop-${{ github.event.pull_request.number || inputs.target_ref || github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    vkms:
+        name: VKMS atomic modeset and pageflip
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - name: Check out target source
+              uses: actions/checkout@v6
+              with:
+                  ref: ${{ github.event_name == 'workflow_dispatch' && inputs.target_ref || github.sha }}
+
+            - name: Install DRM test utilities
+              run: |
+                  sudo apt-get update
+                  sudo apt-get install -y libdrm-tests
+
+            - name: Exercise VKMS atomic modeset and pageflip
+              run: |
+                  set -o pipefail
+                  sudo .github/scripts/hdr/vkms-smoke.sh 2>&1 | tee "$RUNNER_TEMP/vkms-smoke.log"
+
+            - name: Archive VKMS diagnostics
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: hdr-vkms-diagnostics
+                  path: ${{ runner.temp }}/vkms-smoke.log
+                  if-no-files-found: ignore
+
+    hardware-interop:
+        name: HDR DMA-BUF and bidirectional native fences
+        if: github.event_name == 'workflow_dispatch' && inputs.run_hardware
+        runs-on: [self-hosted, linux, x64, hdr-gpu]
+        environment: hdr-hardware
+        timeout-minutes: 90
+        steps:
+            - name: Require explicit hardware-CI authorization
+              env:
+                  HDR_HARDWARE_CI_APPROVED: ${{ secrets.HDR_HARDWARE_CI_APPROVED }}
+              run: test "$HDR_HARDWARE_CI_APPROVED" = "yes"
+
+            - name: Check out target source
+              uses: actions/checkout@v6
+              with:
+                  ref: ${{ inputs.target_ref }}
+
+            - name: Verify the protected GPU runner
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  : "${DISPLAY:?HDR hardware runner must export DISPLAY for its GPU-backed Xorg}"
+                  command -v xdpyinfo
+                  xdpyinfo -display "$DISPLAY" -queryExtensions > "$RUNNER_TEMP/xdpyinfo-extensions.txt"
+                  grep -qw DRI3 "$RUNNER_TEMP/xdpyinfo-extensions.txt" || {
+                      echo "The configured Xorg display does not advertise DRI3" >&2
+                      exit 1
+                  }
+                  shopt -s nullglob
+                  render_nodes=(/dev/dri/renderD*)
+                  ((${#render_nodes[@]} > 0)) || {
+                      echo "No DRM render node is available" >&2
+                      exit 1
+                  }
+                  printf 'DISPLAY=%s\n' "$DISPLAY"
+                  printf 'DRM render nodes:\n'
+                  ls -l "${render_nodes[@]}"
+                  xdpyinfo -display "$DISPLAY" | sed -n '1,20p'
+
+            - name: Install Xserver build dependencies
+              run: sudo .github/scripts/ubuntu/install-pkg.sh
+
+            - name: Build Xserver with Xephyr GLAMOR HDR test support
+              env:
+                  X11_PREFIX: /opt/x11
+                  X11_BUILD_DIR: /opt/x11-build
+                  MESON_BUILDDIR: __BUILD
+                  MESON_ARGS: --buildtype=debug -Dprefix=/usr -Dxephyr=true -Dglamor=true -Dxv=true -Dxfake=true -Dxmodesetting=true -Dxsixel=true -Dwerror=true -Dxcsecurity=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfbdev=true -Dtest_xephyr_gles=false
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  sudo env X11_PREFIX="$X11_PREFIX" X11_BUILD_DIR="$X11_BUILD_DIR" \
+                      .github/scripts/ubuntu/install-prereq.sh
+                  machine=$(gcc -dumpmachine)
+                  export PKG_CONFIG_PATH="$X11_PREFIX/share/pkgconfig:$X11_PREFIX/lib/$machine/pkgconfig:$X11_PREFIX/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+                  .github/scripts/meson-build.sh --skip-test
+
+            - name: Run strict hardware interoperability test
+              env:
+                  X11_PREFIX: /opt/x11
+                  X11_BUILD_DIR: /opt/x11-build
+                  MESON_BUILDDIR: __BUILD
+                  HDR_INTEROP_LOG: ${{ runner.temp }}/hdr-hardware-interop.log
+              run: .github/scripts/hdr/hardware-interop.sh
+
+            - name: Archive hardware interoperability diagnostics
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: hdr-hardware-interop-diagnostics
+                  path: ${{ runner.temp }}/hdr-hardware-interop.log
+                  if-no-files-found: ignore
