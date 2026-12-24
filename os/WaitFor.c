@@ -54,6 +54,10 @@ SOFTWARE.
 
 #include <dix-config.h>
 
+#ifdef HAVE_MALLOC_H
+#include <malloc.h>
+#endif
+
 #include <stdbool.h>
 #include <errno.h>
 #include <stdio.h>
@@ -67,6 +71,7 @@ SOFTWARE.
 #include "dix/dixstruct_priv.h"
 #include "dix/screensaver_priv.h"
 #include "include/misc.h"
+#include "mi/mi_priv.h"
 #include "os/busfault.h"
 #include "os/client_priv.h"
 #include "os/mathx_priv.h"
@@ -164,6 +169,19 @@ check_timers(void)
  *     For more info on ClientsWithInput, see ReadRequestFromClient().
  *     pClientsReady is an array to store ready client->index values into.
  *****************/
+
+static void
+OsTrimMemory(void)
+{
+    ResetOsBuffers();
+    dixEmptyFontPatternCache();
+    dixTrimResourceTables();
+    dixTrimGlyphHash();
+    mieqTrimQueue();
+#ifdef HAVE_MALLOC_TRIM
+    malloc_trim(0);
+#endif
+}
 
 Bool
 WaitForSomething(Bool are_ready)
@@ -457,7 +475,7 @@ ScreenSaverTimeoutExpire(OsTimerPtr timer, CARD32 now, void *arg)
             ScreenSaverTime - timeout;
     }
 
-    ResetOsBuffers();           /* not ideal, but better than nothing */
+    OsTrimMemory();
     dixSaveScreens(serverClient, SCREEN_SAVER_ON, ScreenSaverActive);
 
     if (ScreenSaverInterval > 0) {
