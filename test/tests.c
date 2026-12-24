@@ -9,6 +9,7 @@ main(int argc, char **argv)
 {
     run_test(list_test);
     run_test(list_zeroinit_test);
+    run_test(modesetting_pageflip_state_test);
     run_test(sha1_test);
     run_test(string_test);
 
