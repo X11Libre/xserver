@@ -107,6 +107,53 @@ int DoInstallColormapReq(ClientPtr client, XID id);
  */
 int DoUninstallColormapReq(ClientPtr client, XID id);
 
+/**
+ * @brief Allocate a named color from decoded request fields.
+ *
+ * Shared by ProcAllocNamedColor() and PanoramiXAllocNamedColor().
+ */
+int DoAllocNamedColorReq(ClientPtr client, XID cmap, CARD16 nbytes, char *name);
+
+/**
+ * @brief Allocate color cells from decoded request fields.
+ *
+ * Shared by ProcAllocColorCells() and PanoramiXAllocColorCells().
+ */
+int DoAllocColorCellsReq(ClientPtr client, XID cmap, CARD16 colors,
+                         CARD16 planes, CARD8 contiguous);
+
+/**
+ * @brief Allocate color planes from decoded request fields.
+ *
+ * Shared by ProcAllocColorPlanes() and PanoramiXAllocColorPlanes().
+ */
+int DoAllocColorPlanesReq(ClientPtr client, XID cmap, CARD16 colors,
+                          CARD16 red, CARD16 green, CARD16 blue,
+                          CARD8 contiguous);
+
+/**
+ * @brief Free color cells from a decoded request.
+ *
+ * Shared by ProcFreeColors() and PanoramiXFreeColors().
+ */
+int DoFreeColorsReq(ClientPtr client, XID cmap, CARD32 planeMask, int count,
+                    Pixel *pixels);
+
+/**
+ * @brief Store color values in a colormap.
+ *
+ * Shared by ProcStoreColors() and PanoramiXStoreColors().
+ */
+int DoStoreColorsReq(ClientPtr client, XID cmap, int count, xColorItem *items);
+
+/**
+ * @brief Store a named color using decoded request fields.
+ *
+ * Shared by ProcStoreNamedColor() and PanoramiXStoreNamedColor().
+ */
+int DoStoreNamedColorReq(ClientPtr client, XID cmap, CARD32 pixel, CARD8 flags,
+                         CARD16 nbytes, char *name);
+
 int dixCreateColormap(Colormap mid, ScreenPtr pScreen, VisualPtr pVisual,
                       ColormapPtr *ppcmap, int alloc, ClientPtr client);
 

@@ -40,6 +40,7 @@ Equipment Corporation.
 #include "dix/rpcbuf_priv.h"
 #include "dix/screenint_priv.h"
 #include "dix/server_priv.h"
+#include "dix/swapreq.h"
 #include "dix/window_priv.h"
 #include "dix/pixmap_priv.h"
 #include "dix/gc_priv.h"
@@ -2764,42 +2765,38 @@ PanoramiXUninstallColormap(ClientPtr client)
     return result;
 }
 
-int
-PanoramiXAllocColor(ClientPtr client)
+int PanoramiXAllocColor(ClientPtr client)
 {
     int result;
     PanoramiXRes *cmap;
 
     X_REQUEST_HEAD_STRUCT(xAllocColorReq);
-
-    if (client->swapped) {
-        swapl(&stuff->cmap);
-        swaps(&stuff->red);
-        swaps(&stuff->green);
-        swaps(&stuff->blue);
-    }
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD16(red);
+    X_REQUEST_FIELD_CARD16(green);
+    X_REQUEST_FIELD_CARD16(blue);
 
     client->errorValue = stuff->cmap;
-
     result = dixLookupResourceByType((void **) &cmap, stuff->cmap,
                                      XRT_COLORMAP, client, DixWriteAccess);
-    if (result != Success)
+    if (result != Success) {
         return result;
+    }
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
         Colormap childCmap = cmap->info[walkScreenIdx].id;
-
         CARD16 red = stuff->red;
         CARD16 green = stuff->green;
         CARD16 blue = stuff->blue;
         CARD32 pixel = 0;
 
         result = dixAllocColor(client, childCmap, &red, &green, &blue, &pixel);
-        if (result != Success)
+        if (result != Success) {
             return result;
+        }
 
-        /* only send out reply for on first screen */
         if (!walkScreenIdx) {
+            /* only send out reply for on first screen */
             /* Designated initialiser zeroes the reply's pad/reserved bytes,
                which were previously left uninitialised and sent to the
                client. (The XINERAMA_FOR_EACH_SCREEN_* macros are variadic, so
@@ -2826,154 +2823,191 @@ PanoramiXAllocColor(ClientPtr client)
     return BadImplementation;
 }
 
-int
-PanoramiXAllocNamedColor(ClientPtr client)
+int PanoramiXAllocNamedColor(ClientPtr client)
 {
     int result;
     PanoramiXRes *cmap;
 
-    X_REQUEST_HEAD_NO_CHECK(xAllocNamedColorReq);
+    X_REQUEST_HEAD_AT_LEAST(xAllocNamedColorReq);
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD16(nbytes);
 
-    REQUEST_FIXED_SIZE(xAllocNamedColorReq, stuff->nbytes);
+    char *name;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(name, stuff->nbytes);
+    X_REQUEST_VAR_END();
 
     client->errorValue = stuff->cmap;
-
     result = dixLookupResourceByType((void **) &cmap, stuff->cmap,
                                      XRT_COLORMAP, client, DixWriteAccess);
-    if (result != Success)
+    if (result != Success) {
         return result;
+    }
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->cmap = cmap->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_AllocNamedColor]) (client);
-        if (result != Success)
+        result = DoAllocNamedColorReq(client, cmap->info[walkScreenIdx].id,
+                                      stuff->nbytes, name);
+        if (result != Success) {
             break;
+        }
     });
 
     return result;
 }
 
-int
-PanoramiXAllocColorCells(ClientPtr client)
+int PanoramiXAllocColorCells(ClientPtr client)
 {
     int result;
     PanoramiXRes *cmap;
 
     X_REQUEST_HEAD_STRUCT(xAllocColorCellsReq);
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD16(colors);
+    X_REQUEST_FIELD_CARD16(planes);
 
     client->errorValue = stuff->cmap;
-
     result = dixLookupResourceByType((void **) &cmap, stuff->cmap,
                                      XRT_COLORMAP, client, DixWriteAccess);
-    if (result != Success)
+    if (result != Success) {
         return result;
+    }
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->cmap = cmap->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_AllocColorCells]) (client);
-        if (result != Success)
+        result = DoAllocColorCellsReq(client, cmap->info[walkScreenIdx].id,
+                                      stuff->colors, stuff->planes,
+                                      stuff->contiguous);
+        if (result != Success) {
             break;
+        }
     });
 
     return result;
 }
 
-int
-PanoramiXAllocColorPlanes(ClientPtr client)
+int PanoramiXAllocColorPlanes(ClientPtr client)
 {
     int result;
     PanoramiXRes *cmap;
 
     X_REQUEST_HEAD_STRUCT(xAllocColorPlanesReq);
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD16(colors);
+    X_REQUEST_FIELD_CARD16(red);
+    X_REQUEST_FIELD_CARD16(green);
+    X_REQUEST_FIELD_CARD16(blue);
 
     client->errorValue = stuff->cmap;
-
     result = dixLookupResourceByType((void **) &cmap, stuff->cmap,
                                      XRT_COLORMAP, client, DixWriteAccess);
-    if (result != Success)
+    if (result != Success) {
         return result;
+    }
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->cmap = cmap->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_AllocColorPlanes]) (client);
-        if (result != Success)
+        result = DoAllocColorPlanesReq(client, cmap->info[walkScreenIdx].id,
+                                       stuff->colors, stuff->red, stuff->green,
+                                       stuff->blue, stuff->contiguous);
+        if (result != Success) {
             break;
+        }
     });
 
     return result;
 }
 
-int
-PanoramiXFreeColors(ClientPtr client)
+int PanoramiXFreeColors(ClientPtr client)
 {
     int result;
     PanoramiXRes *cmap;
 
     X_REQUEST_HEAD_AT_LEAST(xFreeColorsReq);
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD32(planeMask);
+    X_REQUEST_REST_CARD32();
 
     client->errorValue = stuff->cmap;
-
     result = dixLookupResourceByType((void **) &cmap, stuff->cmap,
                                      XRT_COLORMAP, client, DixWriteAccess);
-    if (result != Success)
+    if (result != Success) {
         return result;
+    }
 
+    int count = bytes_to_int32((client->req_len << 2) - sizeof(xFreeColorsReq));
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->cmap = cmap->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_FreeColors]) (client);
+        result = DoFreeColorsReq(client, cmap->info[walkScreenIdx].id,
+                                 stuff->planeMask, count, (Pixel *) &stuff[1]);
     });
 
     return result;
 }
 
-int
-PanoramiXStoreColors(ClientPtr client)
+int PanoramiXStoreColors(ClientPtr client)
 {
     int result;
     PanoramiXRes *cmap;
 
     X_REQUEST_HEAD_AT_LEAST(xStoreColorsReq);
+    X_REQUEST_FIELD_CARD32(cmap);
+
+    xColorItem *items;
+    int count;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_ARRAY(items, count, sizeof(xColorItem));
+    X_REQUEST_VAR_END();
+    if (client->swapped) {
+        for (int i = 0; i < count; i++) {
+            SwapColorItem(&items[i]);
+        }
+    }
 
     client->errorValue = stuff->cmap;
-
     result = dixLookupResourceByType((void **) &cmap, stuff->cmap,
                                      XRT_COLORMAP, client, DixWriteAccess);
-    if (result != Success)
+    if (result != Success) {
         return result;
+    }
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->cmap = cmap->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_StoreColors]) (client);
-        if (result != Success)
+        result = DoStoreColorsReq(client, cmap->info[walkScreenIdx].id,
+                                  count, items);
+        if (result != Success) {
             break;
+        }
     });
 
     return result;
 }
 
 
-int
-PanoramiXStoreNamedColor(ClientPtr client)
+int PanoramiXStoreNamedColor(ClientPtr client)
 {
     int result;
     PanoramiXRes *cmap;
 
-    X_REQUEST_HEAD_NO_CHECK(xStoreNamedColorReq);
+    X_REQUEST_HEAD_AT_LEAST(xStoreNamedColorReq);
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD32(pixel);
+    X_REQUEST_FIELD_CARD16(nbytes);
 
-    REQUEST_FIXED_SIZE(xStoreNamedColorReq, stuff->nbytes);
+    char *name;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(name, stuff->nbytes);
+    X_REQUEST_VAR_END();
 
     client->errorValue = stuff->cmap;
-
     result = dixLookupResourceByType((void **) &cmap, stuff->cmap,
                                      XRT_COLORMAP, client, DixWriteAccess);
-    if (result != Success)
+    if (result != Success) {
         return result;
+    }
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->cmap = cmap->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_StoreNamedColor]) (client);
-        if (result != Success)
+        result = DoStoreNamedColorReq(client, cmap->info[walkScreenIdx].id,
+                                      stuff->pixel, stuff->flags,
+                                      stuff->nbytes, name);
+        if (result != Success) {
             break;
+        }
     });
 
     return result;

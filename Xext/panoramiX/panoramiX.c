@@ -142,6 +142,13 @@ static int (*SavedSwappedCopyColormapAndFreeProc)(ClientPtr client);
 static int (*SavedSwappedFreeColormapProc)(ClientPtr client);
 static int (*SavedSwappedInstallColormapProc)(ClientPtr client);
 static int (*SavedSwappedUninstallColormapProc)(ClientPtr client);
+static int (*SavedSwappedAllocColorProc)(ClientPtr client);
+static int (*SavedSwappedAllocNamedColorProc)(ClientPtr client);
+static int (*SavedSwappedAllocColorCellsProc)(ClientPtr client);
+static int (*SavedSwappedAllocColorPlanesProc)(ClientPtr client);
+static int (*SavedSwappedFreeColorsProc)(ClientPtr client);
+static int (*SavedSwappedStoreColorsProc)(ClientPtr client);
+static int (*SavedSwappedStoreNamedColorProc)(ClientPtr client);
 
 static DevPrivateKeyRec PanoramiXGCKeyRec;
 static DevPrivateKeyRec PanoramiXScreenKeyRec;
@@ -596,6 +603,24 @@ PanoramiXExtensionInit(void)
         SwappedProcVector[X_UninstallColormap];
     SwappedProcVector[X_UninstallColormap] =
         PanoramiXUninstallColormap;
+    SavedSwappedAllocColorProc = SwappedProcVector[X_AllocColor];
+    SwappedProcVector[X_AllocColor] = PanoramiXAllocColor;
+    SavedSwappedAllocNamedColorProc =
+        SwappedProcVector[X_AllocNamedColor];
+    SwappedProcVector[X_AllocNamedColor] = PanoramiXAllocNamedColor;
+    SavedSwappedAllocColorCellsProc =
+        SwappedProcVector[X_AllocColorCells];
+    SwappedProcVector[X_AllocColorCells] = PanoramiXAllocColorCells;
+    SavedSwappedAllocColorPlanesProc =
+        SwappedProcVector[X_AllocColorPlanes];
+    SwappedProcVector[X_AllocColorPlanes] = PanoramiXAllocColorPlanes;
+    SavedSwappedFreeColorsProc = SwappedProcVector[X_FreeColors];
+    SwappedProcVector[X_FreeColors] = PanoramiXFreeColors;
+    SavedSwappedStoreColorsProc = SwappedProcVector[X_StoreColors];
+    SwappedProcVector[X_StoreColors] = PanoramiXStoreColors;
+    SavedSwappedStoreNamedColorProc =
+        SwappedProcVector[X_StoreNamedColor];
+    SwappedProcVector[X_StoreNamedColor] = PanoramiXStoreNamedColor;
 
     ProcVector[X_CreateWindow] = PanoramiXCreateWindow;
     ProcVector[X_ChangeWindowAttributes] = PanoramiXChangeWindowAttributes;
@@ -976,6 +1001,13 @@ PanoramiXResetProc(ExtensionEntry * extEntry)
     SwappedProcVector[X_FreeColormap] = SavedSwappedFreeColormapProc;
     SwappedProcVector[X_InstallColormap] = SavedSwappedInstallColormapProc;
     SwappedProcVector[X_UninstallColormap] = SavedSwappedUninstallColormapProc;
+    SwappedProcVector[X_AllocColor] = SavedSwappedAllocColorProc;
+    SwappedProcVector[X_AllocNamedColor] = SavedSwappedAllocNamedColorProc;
+    SwappedProcVector[X_AllocColorCells] = SavedSwappedAllocColorCellsProc;
+    SwappedProcVector[X_AllocColorPlanes] = SavedSwappedAllocColorPlanesProc;
+    SwappedProcVector[X_FreeColors] = SavedSwappedFreeColorsProc;
+    SwappedProcVector[X_StoreColors] = SavedSwappedStoreColorsProc;
+    SwappedProcVector[X_StoreNamedColor] = SavedSwappedStoreNamedColorProc;
 }
 
 int
