@@ -2645,23 +2645,25 @@ PanoramiXFreeColormap(ClientPtr client)
     int result;
 
     X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
 
     client->errorValue = stuff->id;
 
     result = dixLookupResourceByType((void **) &cmap, stuff->id, XRT_COLORMAP,
                                      client, DixDestroyAccess);
-    if (result != Success)
+    if (result != Success) {
         return result;
+    }
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->id = cmap->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_FreeColormap]) (client);
-        if (result != Success)
+        result = DoFreeColormapReq(client, cmap->info[walkScreenIdx].id);
+        if (result != Success) {
             break;
+        }
     });
 
-    /* Since ProcFreeColormap is using FreeResource, it will free
-       our resource for us on the last pass through the loop above */
+    /* DoFreeColormapReq() uses FreeResource(), which frees our resource
+       on the last pass through the loop above. */
 
     return result;
 }
