@@ -27,11 +27,7 @@ sh ./.github/scripts/vm-image/stop-qemu.sh
 echo "Prepared VM image source: $src"
 qemu-img --version
 qemu-img info "$src"
-if qemu-img check "$src"; then
-    echo "Prepared source qcow2 passed its structural check."
-else
-    echo "Prepared source qcow2 needs repair; the original will remain untouched."
-fi
+qemu-img check "$src"
 if [ -s "$cache_src" ]; then
     echo "AnyVM base/cache image (diagnostic only): $cache_src"
     qemu-img info "$cache_src"
@@ -46,7 +42,6 @@ tmp="$context/vm-image.qcow2.tmp"
 cp -- "$src" "$tmp"
 cmp -s "$src" "$tmp"
 qemu-img info "$tmp"
-qemu-img check -r all "$tmp"
 qemu-img check "$tmp"
 mv "$tmp" "$context/vm-image.qcow2"
 sha256sum "$context/vm-image.qcow2" | cut -d' ' -f1 > "$context/vm-image.qcow2.sha256"
