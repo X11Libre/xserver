@@ -1044,6 +1044,7 @@ jobs:
               with:
                   release: "6.4.2"
                   sync: scp
+                  copyback: false
                   data-dir: ${{ runner.temp }}/vmactions-data
                   disable-cache: false
                   cache-dir: ${{ runner.temp }}/vmactions-cache
