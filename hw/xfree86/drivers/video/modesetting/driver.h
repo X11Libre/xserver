@@ -32,6 +32,8 @@
 #ifndef XSERVER_XFREE86_DRIVER_H
 #define XSERVER_XFREE86_DRIVER_H
 
+#include <stdbool.h>
+
 #include <errno.h>
 #include <drm.h>
 #include <xf86drm.h>
@@ -89,7 +91,15 @@ typedef struct
     ms_drm_fd_owner fd_owner;
     x_server_generation_t fd_wakeup_registered; /* server generation for which fd has been registered for wakeup handling */
     int fd_wakeup_ref;
+    uint64_t event_epoch; /* advanced when the last Screen detaches */
+    uint64_t drm_stream_id;
+    int drm_stream_fd;
     unsigned int assigned_crtcs;
+    bool entity_registered;
+    drmEventContext event_context;
+    struct xorg_list entity_list;
+    struct xorg_list pending_flips;
+    struct xorg_list current_scanout;
 } modesettingEntRec, *modesettingEntPtr;
 
 typedef void (*ms_drm_handler_proc)(uint64_t frame,
@@ -109,6 +119,8 @@ struct ms_drm_queue {
     uint64_t msc;
     void *data;
     ScrnInfoPtr scrn;
+    modesettingEntPtr entity;
+    uint64_t event_epoch; /* epoch captured when this event was queued */
     ms_drm_handler_proc handler;
     ms_drm_abort_proc abort;
     Bool kernel_queued;
@@ -131,8 +143,6 @@ typedef struct _modesettingRec {
     void *driver;
 
     drmmode_rec drmmode;
-
-    drmEventContext event_context;
 
     /**
      * Page flipping stuff.
@@ -197,6 +207,7 @@ typedef struct _modesettingRec {
         XF86VideoAdaptorPtr (*xv_init)(ScreenPtr, int);
         const char *(*egl_get_driver_name)(ScreenPtr);
         int (*egl_flush_fence_fd)(ScreenPtr);
+        /* Consumes fd; returns true if a GPU wait is queued or CPU wait completes. */
         Bool (*egl_syncobj_supported)(ScreenPtr);
     } glamor;
 #endif
@@ -206,11 +217,33 @@ typedef struct _modesettingRec {
 
 #define modesettingPTR(p) ((modesettingPtr)((p)->driverPrivate))
 modesettingEntPtr ms_ent_priv(ScrnInfoPtr scrn);
+void ms_drm_entity_register(modesettingEntPtr entity);
+void ms_drm_entity_fd_open(modesettingEntPtr entity, int fd);
+void ms_drm_entity_fd_closed(modesettingEntPtr entity);
+/* Drop entity-owned FB retirement records after the final DRM fd closes. */
+/**
+ * ms_drm_entity_fd_detached - detach the entity's duplicate DRM descriptor
+ * @entity: modesetting entity whose duplicate descriptor was closed
+ *
+ * The inherited -masterfd keeps the underlying DRM file and event queue alive,
+ * so the physical event-stream identity must remain unchanged.
+ */
+void ms_drm_entity_fd_detached(modesettingEntPtr entity);
+void ms_drm_entity_fd_borrowed_detached(modesettingEntPtr entity);
+void ms_drm_entity_refresh_scanout(modesettingEntPtr entity);
 
 uint32_t ms_drm_queue_alloc(xf86CrtcPtr crtc,
                             void *data,
                             ms_drm_handler_proc handler,
                             ms_drm_abort_proc abort);
+/* Mark a sequence after KMS has accepted its pageflip submission. */
+void ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq);
+/* Prepare stable entity-owned metadata before issuing a KMS pageflip. */
+bool ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
+                                   uint32_t old_fb_id, uint32_t fb_id);
+/* Check whether a prepared or accepted submission still targets an FB. */
+/* Transfer an FB ID to the entity-owned retirement list. */
+/* Release retired FB IDs only when no CRTC, plane or pending flip uses them. */
 
 typedef enum ms_queue_flag {
     MS_QUEUE_ABSOLUTE = 0,
@@ -226,7 +259,7 @@ void ms_drm_abort(ScrnInfoPtr scrn,
                   void *match_data);
 void ms_drm_abort_seq(ScrnInfoPtr scrn, uint32_t seq);
 
-Bool ms_drm_queue_is_empty(void);
+bool ms_drm_queue_is_empty(modesettingEntPtr entity);
 
 Bool xf86_crtc_on(xf86CrtcPtr crtc);
 

@@ -44,6 +44,8 @@ ms_flush_drm_events_timeout(ScreenPtr screen, int timeout)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
+    modesettingEntPtr ms_ent = ms_ent_priv(scrn);
+
     struct pollfd p = { .fd = ms->fd, .events = POLLIN };
     int r;
 
@@ -58,7 +60,7 @@ ms_flush_drm_events_timeout(ScreenPtr screen, int timeout)
         return r;
 
     /* Try to handle the event.  If there was an error, return it. */
-    r = drmHandleEvent(ms->fd, &ms->event_context);
+    r = drmHandleEvent(ms->fd, &ms_ent->event_context);
     if (r < 0)
         return r;
 
@@ -75,7 +77,10 @@ ms_flush_drm_events(ScreenPtr screen)
 void
 ms_drain_drm_events(ScreenPtr screen)
 {
-    while (!ms_drm_queue_is_empty())
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingEntPtr ms_ent = ms_ent_priv(scrn);
+
+    while (!ms_drm_queue_is_empty(ms_ent))
         ms_flush_drm_events_timeout(screen, -1);
 }
 
@@ -172,7 +177,7 @@ ms_pageflip_handler(uint64_t msc, uint64_t ust, void *data)
     if (flip->on_reference_crtc) {
         flipdata->fe_msc = msc;
         flipdata->fe_usec = ust;
-        flipdata->state.reference_event_received = true;
+        flipdata->state.reference_event_received = TRUE;
     }
 
     flipdata->state.pending_flips--;
@@ -197,11 +202,17 @@ ms_pageflip_abort(void *data)
 
 static Bool
 do_queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc, uint32_t flags,
-                      uint32_t seq, uint32_t fb_id, int x, int y)
+                      uint32_t seq, uint32_t old_fb_id, uint32_t fb_id,
+                      int x, int y)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmmode_tearfree_ptr trf = &drmmode_crtc->tearfree;
     int ret;
+
+    if (!ms_drm_queue_prepare_pageflip(crtc, seq, old_fb_id, fb_id)) {
+        ms_drm_abort_seq(crtc->scrn, seq);
+        return TRUE;
+    }
 
     while ((ret = drmmode_crtc_flip(crtc, fb_id, x, y, flags,
                                     (void *)(long)seq))) {
@@ -228,6 +239,7 @@ do_queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc, uint32_t flags,
         xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING, "flip queue retry\n");
     }
 
+    ms_drm_queue_mark_kernel_queued(crtc->scrn, seq);
     return FALSE;
 }
 
@@ -269,7 +281,8 @@ queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc,
     flipdata->ref_count++;
     flipdata->state.pending_flips++;
 
-    if (do_queue_flip_on_crtc(screen, crtc, flags, seq, ms->drmmode.fb_id,
+    if (do_queue_flip_on_crtc(screen, crtc, flags, seq,
+                              flipdata->old_fb_id, ms->drmmode.fb_id,
                               crtc->x, crtc->y))
         return QUEUE_FLIP_DRM_FLUSH_FAILED;
 
@@ -707,7 +720,8 @@ ms_do_tearfree_flip(ScreenPtr screen, xf86CrtcPtr crtc)
     /* Copy the damage to the back buffer and then flip it at the vblank */
     drmmode_copy_damage(crtc, trf->buf[idx].px, &trf->buf[idx].dmg, TRUE);
     if (do_queue_flip_on_crtc(screen, crtc, DRM_MODE_PAGE_FLIP_EVENT,
-                              seq, trf->buf[idx].fb_id, 0, 0))
+                              seq, trf->buf[idx ^ 1].fb_id,
+                              trf->buf[idx].fb_id, 0, 0))
         goto no_flip;
 
     trf->flip_seq = seq;
