@@ -18,6 +18,7 @@ main(int argc, char **argv)
     run_test(input_test);
     run_test(listener_test);
     run_test(misc_test);
+    run_test(nexus_mapping_test);
     run_test(signal_logging_test);
     run_test(touch_test);
     run_test(xfree86_test);
