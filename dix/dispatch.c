@@ -1797,6 +1797,61 @@ ProcCopyPlane(ClientPtr client)
 }
 
 int
+DoPolyPointReq(ClientPtr client, XID drawable, XID gc, CARD8 coordMode,
+               int npoint, xPoint *points)
+{
+    DrawablePtr pDraw;
+    GCPtr pGC;
+    int rc;
+
+    if ((coordMode != CoordModeOrigin) && (coordMode != CoordModePrevious)) {
+        client->errorValue = coordMode;
+        return BadValue;
+    }
+    rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+    if (npoint)
+        (*pGC->ops->PolyPoint)(pDraw, pGC, coordMode, npoint, points);
+    return Success;
+}
+
+int
+DoPolyLineReq(ClientPtr client, XID drawable, XID gc, CARD8 coordMode,
+              int npoint, xPoint *points)
+{
+    DrawablePtr pDraw;
+    GCPtr pGC;
+    int rc;
+
+    if ((coordMode != CoordModeOrigin) && (coordMode != CoordModePrevious)) {
+        client->errorValue = coordMode;
+        return BadValue;
+    }
+    rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+    if (npoint > 1)
+        (*pGC->ops->Polylines)(pDraw, pGC, coordMode, npoint,
+                               (DDXPointPtr) points);
+    return Success;
+}
+
+int
 ProcPolyPoint(ClientPtr client)
 {
     X_REQUEST_HEAD_AT_LEAST(xPolyPointReq);
@@ -1805,21 +1860,9 @@ ProcPolyPoint(ClientPtr client)
     X_REQUEST_FIELD_CARD32(gc);
     X_REQUEST_REST_CARD16();
 
-    int npoint;
-    GCPtr pGC;
-    DrawablePtr pDraw;
-
-    if ((stuff->coordMode != CoordModeOrigin) &&
-        (stuff->coordMode != CoordModePrevious)) {
-        client->errorValue = stuff->coordMode;
-        return BadValue;
-    }
-    VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
-    npoint = bytes_to_int32((client->req_len << 2) - sizeof(xPolyPointReq));
-    if (npoint)
-        (*pGC->ops->PolyPoint) (pDraw, pGC, stuff->coordMode, npoint,
-                                (xPoint *) &stuff[1]);
-    return Success;
+    int npoint = bytes_to_int32((client->req_len << 2) - sizeof(xPolyPointReq));
+    return DoPolyPointReq(client, stuff->drawable, stuff->gc, stuff->coordMode,
+                          npoint, (xPoint *) &stuff[1]);
 }
 
 int
@@ -1831,21 +1874,9 @@ ProcPolyLine(ClientPtr client)
     X_REQUEST_FIELD_CARD32(gc);
     X_REQUEST_REST_CARD16();
 
-    int npoint;
-    GCPtr pGC;
-    DrawablePtr pDraw;
-
-    if ((stuff->coordMode != CoordModeOrigin) &&
-        (stuff->coordMode != CoordModePrevious)) {
-        client->errorValue = stuff->coordMode;
-        return BadValue;
-    }
-    VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
-    npoint = bytes_to_int32((client->req_len << 2) - sizeof(xPolyLineReq));
-    if (npoint > 1)
-        (*pGC->ops->Polylines) (pDraw, pGC, stuff->coordMode, npoint,
-                                (DDXPointPtr) &stuff[1]);
-    return Success;
+    int npoint = bytes_to_int32((client->req_len << 2) - sizeof(xPolyLineReq));
+    return DoPolyLineReq(client, stuff->drawable, stuff->gc, stuff->coordMode,
+                         npoint, (xPoint *) &stuff[1]);
 }
 
 int

@@ -121,6 +121,11 @@ Bool dixLookupBuiltinColor(char *name,
 
 void DeleteWindowFromAnySaveSet(WindowPtr pWin);
 
+int DoPolyPointReq(ClientPtr client, XID drawable, XID gc, CARD8 coordMode,
+                   int npoint, xPoint *points);
+int DoPolyLineReq(ClientPtr client, XID drawable, XID gc, CARD8 coordMode,
+                  int npoint, xPoint *points);
+
 int DoPolyFillRectangleReq(ClientPtr client, XID drawable, XID gc,
                             int nrects, xRectangle *rects);
 
