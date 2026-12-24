@@ -100,6 +100,7 @@ typedef struct
     struct xorg_list entity_list;
     struct xorg_list pending_flips;
     struct xorg_list current_scanout;
+    struct xorg_list retired_fbs;
 } modesettingEntRec, *modesettingEntPtr;
 
 typedef void (*ms_drm_handler_proc)(uint64_t frame,
@@ -221,6 +222,7 @@ void ms_drm_entity_register(modesettingEntPtr entity);
 void ms_drm_entity_fd_open(modesettingEntPtr entity, int fd);
 void ms_drm_entity_fd_closed(modesettingEntPtr entity);
 /* Drop entity-owned FB retirement records after the final DRM fd closes. */
+void ms_drm_forget_retired_fbs(modesettingEntPtr entity);
 /**
  * ms_drm_entity_fd_detached - detach the entity's duplicate DRM descriptor
  * @entity: modesetting entity whose duplicate descriptor was closed
@@ -231,6 +233,7 @@ void ms_drm_entity_fd_closed(modesettingEntPtr entity);
 void ms_drm_entity_fd_detached(modesettingEntPtr entity);
 void ms_drm_entity_fd_borrowed_detached(modesettingEntPtr entity);
 void ms_drm_entity_refresh_scanout(modesettingEntPtr entity);
+bool ms_drm_entity_crtc_uses_fb(modesettingEntPtr entity, uint32_t fb_id);
 
 uint32_t ms_drm_queue_alloc(xf86CrtcPtr crtc,
                             void *data,
@@ -240,10 +243,14 @@ uint32_t ms_drm_queue_alloc(xf86CrtcPtr crtc,
 void ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq);
 /* Prepare stable entity-owned metadata before issuing a KMS pageflip. */
 bool ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
-                                   uint32_t old_fb_id, uint32_t fb_id);
+                                   uint32_t old_fb_id, uint32_t fb_id,
+                                   bool retire_old_fb);
 /* Check whether a prepared or accepted submission still targets an FB. */
+bool ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id);
 /* Transfer an FB ID to the entity-owned retirement list. */
+void ms_drm_retire_fb(modesettingEntPtr entity, uint32_t fb_id);
 /* Release retired FB IDs only when no CRTC, plane or pending flip uses them. */
+void ms_drm_retire_fbs(modesettingEntPtr entity);
 
 typedef enum ms_queue_flag {
     MS_QUEUE_ABSOLUTE = 0,

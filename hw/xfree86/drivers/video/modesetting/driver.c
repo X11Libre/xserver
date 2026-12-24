@@ -474,6 +474,7 @@ ms_setup_entity(ScrnInfoPtr scrn, int entity_num)
         xorg_list_init(&ms_ent->entity_list);
         xorg_list_init(&ms_ent->pending_flips);
         xorg_list_init(&ms_ent->current_scanout);
+        xorg_list_init(&ms_ent->retired_fbs);
         ms_drm_entity_register(ms_ent);
         pPriv->ptr = ms_ent;
     }

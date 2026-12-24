@@ -95,4 +95,24 @@ static inline enum ms_pageflip_physical_result ms_pageflip_physical_complete(
     return MS_PAGEFLIP_PHYSICAL_COMPLETED;
 }
 
+
+/* Keep both sides of a pending pageflip pinned until its physical event. */
+static inline bool ms_pageflip_pending_uses_fb(uint64_t record_stream,
+                                                uint32_t old_fb_id,
+                                                uint32_t target_fb_id,
+                                                uint64_t stream,
+                                                uint32_t fb_id)
+{
+    return fb_id && record_stream == stream &&
+        (old_fb_id == fb_id || target_fb_id == fb_id);
+}
+
+/* Check whether the confirmed CRTC scanout snapshot references an FB. */
+static inline bool ms_pageflip_scanout_uses_fb(bool valid,
+                                               uint32_t current_fb,
+                                               uint32_t fb_id)
+{
+    return valid && fb_id && current_fb == fb_id;
+}
+
 #endif /* _XLIBRE_XSERVER_MODESETTING_PAGEFLIP_STREAM_H */

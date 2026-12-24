@@ -36,6 +36,7 @@
 #include <xf86Crtc.h>
 #include "driver.h"
 #include "pageflip_stream.h"
+#include "pageflip_retirement.h"
 #include "drmmode_display.h"
 
 /**
@@ -56,6 +57,7 @@ struct ms_drm_pending_flip {
     uint32_t old_fb_id;
     uint32_t fb_id;
     uint64_t stream_id;
+    bool retire_old_fb;
     bool accepted;
 };
 
@@ -114,6 +116,7 @@ static void ms_drm_entity_clear_physical_state(modesettingEntPtr entity)
         free(scanout);
     }
 
+    ms_drm_forget_retired_fbs(entity);
 }
 
 void ms_drm_entity_fd_open(modesettingEntPtr entity, int fd)
@@ -206,7 +209,23 @@ static bool ms_drm_entity_set_current_fb(modesettingEntPtr entity, uint32_t crtc
     return true;
 }
 
+bool ms_drm_entity_crtc_uses_fb(modesettingEntPtr entity, uint32_t fb_id)
+{
+    struct ms_drm_current_scanout *scanout;
 
+    if (!fb_id) {
+        return false;
+    }
+
+    xorg_list_for_each_entry(scanout, &entity->current_scanout, list) {
+        if (ms_pageflip_scanout_uses_fb(scanout->valid, scanout->fb_id,
+                                        fb_id)) {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 /* Called after stream attach and synchronous modeset/disable completion. */
 void ms_drm_entity_refresh_scanout(modesettingEntPtr entity)
@@ -592,7 +611,8 @@ ms_drm_set_seq_queued(modesettingEntPtr entity, uint32_t seq, uint64_t msc)
  * submission without a stable completion identity.
  */
 bool ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
-                                   uint32_t old_fb_id, uint32_t fb_id)
+                              uint32_t old_fb_id, uint32_t fb_id,
+                              bool retire_old_fb)
 {
     modesettingEntPtr entity = ms_ent_priv(crtc->scrn);
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
@@ -620,6 +640,7 @@ bool ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
             physical->old_fb_id = old_fb_id;
             physical->fb_id = fb_id;
             physical->stream_id = entity->drm_stream_id;
+            physical->retire_old_fb = retire_old_fb;
             xorg_list_append(&physical->list, &entity->pending_flips);
             return true;
         }
@@ -652,12 +673,28 @@ void ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq)
     }
 
     physical->accepted = true;
+    if (physical->retire_old_fb) {
+        ms_drm_retire_fb(entity, physical->old_fb_id);
+    }
 }
 
 /**
  * Check whether a queued or accepted KMS submission still targets an FB.
  */
+bool ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id)
+{
+    struct ms_drm_pending_flip *physical;
 
+    xorg_list_for_each_entry(physical, &entity->pending_flips, list) {
+        if (ms_pageflip_pending_uses_fb(physical->stream_id,
+                                          physical->old_fb_id, physical->fb_id,
+                                          entity->drm_stream_id, fb_id)) {
+            return true;
+        }
+    }
+
+    return false;
+}
 
 /* Read the live CRTC framebuffer after a physical pageflip event. */
 static bool ms_drm_query_current_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
@@ -711,6 +748,7 @@ static void ms_drm_entity_complete_physical_flip(modesettingEntPtr entity, uint3
 
     xorg_list_del(&physical->list);
     free(physical);
+    ms_drm_retire_fbs(entity);
 }
 
 
@@ -1215,7 +1253,7 @@ ms_vblank_screen_init(ScreenPtr screen)
     } else
         ms_ent->fd_wakeup_ref++;
 
-    ms_drm_entity_refresh_scanout(ms_ent);
+    ms_drm_retire_fbs(ms_ent);
     return TRUE;
 }
 

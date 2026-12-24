@@ -152,16 +152,12 @@ static void ms_pageflip_maybe_finish(struct ms_flipdata *flipdata)
         return;
     }
 
-    modesettingPtr ms = modesettingPTR(
-        xf86ScreenToScrn(flipdata->screen));
+    modesettingPtr ms = modesettingPTR(xf86ScreenToScrn(flipdata->screen));
     if (result == MS_PAGEFLIP_STATE_ABORT) {
         flipdata->abort_handler(ms, flipdata->event);
     } else {
         flipdata->event_handler(ms, flipdata->fe_msc,
                                 flipdata->fe_usec, flipdata->event);
-        if (flipdata->old_fb_id) {
-            drmModeRmFB(ms->fd, flipdata->old_fb_id);
-        }
     }
 }
 
@@ -203,13 +199,14 @@ ms_pageflip_abort(void *data)
 static Bool
 do_queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc, uint32_t flags,
                       uint32_t seq, uint32_t old_fb_id, uint32_t fb_id,
-                      int x, int y)
+                      bool retire_old_fb, int x, int y)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmmode_tearfree_ptr trf = &drmmode_crtc->tearfree;
     int ret;
 
-    if (!ms_drm_queue_prepare_pageflip(crtc, seq, old_fb_id, fb_id)) {
+    if (!ms_drm_queue_prepare_pageflip(crtc, seq, old_fb_id, fb_id,
+                                       retire_old_fb)) {
         ms_drm_abort_seq(crtc->scrn, seq);
         return TRUE;
     }
@@ -282,7 +279,7 @@ queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc,
     flipdata->state.pending_flips++;
 
     if (do_queue_flip_on_crtc(screen, crtc, flags, seq,
-                              flipdata->old_fb_id, ms->drmmode.fb_id,
+                              flipdata->old_fb_id, ms->drmmode.fb_id, TRUE,
                               crtc->x, crtc->y))
         return QUEUE_FLIP_DRM_FLUSH_FAILED;
 
@@ -587,7 +584,7 @@ error_undo:
     /* No CRTC accepted the new FB, so restore the old front buffer. */
     if (flipdata->state.pending_flips == 0) {
         if (ms->drmmode.fb_id != flipdata->old_fb_id) {
-            drmModeRmFB(ms->fd, ms->drmmode.fb_id);
+            ms_drm_retire_fb(ms_ent_priv(scrn), ms->drmmode.fb_id);
             ms->drmmode.fb_id = flipdata->old_fb_id;
         }
         ms_flipdata_put(flipdata);
@@ -721,7 +718,7 @@ ms_do_tearfree_flip(ScreenPtr screen, xf86CrtcPtr crtc)
     drmmode_copy_damage(crtc, trf->buf[idx].px, &trf->buf[idx].dmg, TRUE);
     if (do_queue_flip_on_crtc(screen, crtc, DRM_MODE_PAGE_FLIP_EVENT,
                               seq, trf->buf[idx ^ 1].fb_id,
-                              trf->buf[idx].fb_id, 0, 0))
+                              trf->buf[idx].fb_id, FALSE, 0, 0))
         goto no_flip;
 
     trf->flip_seq = seq;
