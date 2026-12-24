@@ -71,6 +71,14 @@ typedef struct _ColormapRec {
     PrivateRec *devPrivates;
 } ColormapRec;
 
+/**
+ * @brief Create a colormap from decoded request fields.
+ *
+ * Shared by ProcCreateColormap() and PanoramiXCreateColormap().
+ */
+int DoCreateColormapReq(ClientPtr client, XID mid, XID window, VisualID visual,
+                        CARD8 alloc);
+
 int dixCreateColormap(Colormap mid, ScreenPtr pScreen, VisualPtr pVisual,
                       ColormapPtr *ppcmap, int alloc, ClientPtr client);
 
