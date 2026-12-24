@@ -32,7 +32,7 @@ from proto.x11 import (
     TranslateCoordsRequest,
     UnmapWindowRequest,
 )
-from xclient import Extension, RawX11Connection, X11Error, X11Reply
+from xclient import BadColor, Extension, RawX11Connection, X11Error, X11Reply
 
 
 class TestPseudoramiXGetState:
@@ -263,6 +263,67 @@ class TestPanoramiXCreateColormap:
                     assert any(isinstance(response, X11Reply) for response in responses)
             finally:
                 if native:
+                    native.close()
+                conn.close()
+
+        assert xvfb.is_alive, "Server crashed"
+
+    def test_free_colormap_native_and_swapped(self, xvfb):
+        def sync(client):
+            client.send_request(
+                struct.pack(f"{client._byte_order}BBH", 43, 0, 1)
+            )
+            responses = [client.recv_response(timeout=5.0)]
+            responses.extend(client.flush_responses(timeout=0.1))
+            assert any(isinstance(response, X11Reply) for response in responses)
+            return [
+                response for response in responses
+                if isinstance(response, X11Error)
+            ]
+
+        for swapped in (False, True):
+            conn = RawX11Connection(xvfb.display_num, swapped=swapped)
+            native = None
+            try:
+                if not conn.query_extension(Extension.XINERAMA):
+                    pytest.skip("XINERAMA extension not available")
+
+                colormap = conn.alloc_id()
+                conn.send_request(
+                    struct.pack(
+                        f"{conn._byte_order}BBHIII",
+                        78,
+                        0,
+                        4,
+                        colormap,
+                        conn.root_window,
+                        conn.root_visual,
+                    )
+                )
+                assert not sync(conn), (
+                    f"CreateColormap failed for swapped={swapped}"
+                )
+
+                conn.send_request(
+                    struct.pack(f"{conn._byte_order}BBHI", 79, 0, 2, colormap)
+                )
+                assert not sync(conn), (
+                    f"FreeColormap failed for swapped={swapped}"
+                )
+
+                native = conn if not swapped else RawX11Connection(xvfb.display_num)
+                native.send_request(
+                    struct.pack(f"{native._byte_order}BBHI", 79, 0, 2, colormap)
+                )
+                errors = sync(native)
+                assert errors and all(
+                    error.error_code == BadColor for error in errors
+                ), (
+                    "FreeColormap did not remove the PanoramiX resource; "
+                    f"expected BadColor after swapped={swapped}, got {errors}"
+                )
+            finally:
+                if native and native is not conn:
                     native.close()
                 conn.close()
 
