@@ -2443,25 +2443,30 @@ ProcFreeColormap(ClientPtr client)
 }
 
 int
+DoCopyColormapAndFreeReq(ClientPtr client, XID mid, XID srcCmap)
+{
+    ColormapPtr pSrcMap;
+    int rc;
+
+    LEGAL_NEW_RESOURCE(mid, client);
+    rc = dixLookupResourceByType((void **) &pSrcMap, srcCmap,
+                                 X11_RESTYPE_COLORMAP, client,
+                                 DixReadAccess | DixRemoveAccess);
+    if (rc == Success) {
+        return CopyColormapAndFree(mid, pSrcMap, client->index);
+    }
+    client->errorValue = srcCmap;
+    return rc;
+}
+
+int
 ProcCopyColormapAndFree(ClientPtr client)
 {
-    Colormap mid;
-    ColormapPtr pSrcMap;
-
     X_REQUEST_HEAD_STRUCT(xCopyColormapAndFreeReq);
     X_REQUEST_FIELD_CARD32(mid);
     X_REQUEST_FIELD_CARD32(srcCmap);
-    int rc;
 
-    mid = stuff->mid;
-    LEGAL_NEW_RESOURCE(mid, client);
-    rc = dixLookupResourceByType((void **) &pSrcMap, stuff->srcCmap,
-                                 X11_RESTYPE_COLORMAP, client,
-                                 DixReadAccess | DixRemoveAccess);
-    if (rc == Success)
-        return CopyColormapAndFree(mid, pSrcMap, client->index);
-    client->errorValue = stuff->srcCmap;
-    return rc;
+    return DoCopyColormapAndFreeReq(client, stuff->mid, stuff->srcCmap);
 }
 
 int
