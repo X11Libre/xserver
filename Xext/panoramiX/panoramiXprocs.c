@@ -34,6 +34,7 @@ Equipment Corporation.
 #include <X11/X.h>
 #include <X11/Xproto.h>
 
+#include "dix/colormap_priv.h"
 #include "dix/dix_priv.h"
 #include "dix/request_priv.h"
 #include "dix/rpcbuf_priv.h"
@@ -2597,36 +2598,42 @@ int
 PanoramiXCreateColormap(ClientPtr client)
 {
     PanoramiXRes *win, *newCmap;
-    int result, orig_visual;
+    int result;
 
     X_REQUEST_HEAD_STRUCT(xCreateColormapReq);
+    X_REQUEST_FIELD_CARD32(mid);
+    X_REQUEST_FIELD_CARD32(window);
+    X_REQUEST_FIELD_CARD32(visual);
 
     result = dixLookupResourceByType((void **) &win, stuff->window,
                                      XRT_WINDOW, client, DixReadAccess);
-    if (result != Success)
+    if (result != Success) {
         return result;
+    }
 
-    if (!(newCmap = calloc(1, sizeof(PanoramiXRes))))
+    if (!(newCmap = calloc(1, sizeof(PanoramiXRes)))) {
         return BadAlloc;
+    }
 
     newCmap->type = XRT_COLORMAP;
     panoramix_setup_ids(newCmap, client, stuff->mid);
 
-    orig_visual = stuff->visual;
-
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->mid = newCmap->info[walkScreenIdx].id;
-        stuff->window = win->info[walkScreenIdx].id;
-        stuff->visual = PanoramiXTranslateVisualID(walkScreenIdx, orig_visual);
-        result = (*SavedProcVector[X_CreateColormap]) (client);
-        if (result != Success)
+        result = DoCreateColormapReq(client, newCmap->info[walkScreenIdx].id,
+                                     win->info[walkScreenIdx].id,
+                                     PanoramiXTranslateVisualID(walkScreenIdx,
+                                                                stuff->visual),
+                                     stuff->alloc);
+        if (result != Success) {
             break;
+        }
     });
 
-    if (result == Success)
+    if (result == Success) {
         AddResource(newCmap->info[0].id, XRT_COLORMAP, newCmap);
-    else
+    } else {
         free(newCmap);
+    }
 
     return result;
 }
