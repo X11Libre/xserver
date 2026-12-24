@@ -140,6 +140,8 @@ static int (*SavedSwappedReparentWindowProc)(ClientPtr client);
 static int (*SavedSwappedCreateColormapProc)(ClientPtr client);
 static int (*SavedSwappedCopyColormapAndFreeProc)(ClientPtr client);
 static int (*SavedSwappedFreeColormapProc)(ClientPtr client);
+static int (*SavedSwappedInstallColormapProc)(ClientPtr client);
+static int (*SavedSwappedUninstallColormapProc)(ClientPtr client);
 
 static DevPrivateKeyRec PanoramiXGCKeyRec;
 static DevPrivateKeyRec PanoramiXScreenKeyRec;
@@ -586,6 +588,14 @@ PanoramiXExtensionInit(void)
         PanoramiXCopyColormapAndFree;
     SavedSwappedFreeColormapProc = SwappedProcVector[X_FreeColormap];
     SwappedProcVector[X_FreeColormap] = PanoramiXFreeColormap;
+    SavedSwappedInstallColormapProc =
+        SwappedProcVector[X_InstallColormap];
+    SwappedProcVector[X_InstallColormap] =
+        PanoramiXInstallColormap;
+    SavedSwappedUninstallColormapProc =
+        SwappedProcVector[X_UninstallColormap];
+    SwappedProcVector[X_UninstallColormap] =
+        PanoramiXUninstallColormap;
 
     ProcVector[X_CreateWindow] = PanoramiXCreateWindow;
     ProcVector[X_ChangeWindowAttributes] = PanoramiXChangeWindowAttributes;
@@ -964,6 +974,8 @@ PanoramiXResetProc(ExtensionEntry * extEntry)
     SwappedProcVector[X_CopyColormapAndFree] =
         SavedSwappedCopyColormapAndFreeProc;
     SwappedProcVector[X_FreeColormap] = SavedSwappedFreeColormapProc;
+    SwappedProcVector[X_InstallColormap] = SavedSwappedInstallColormapProc;
+    SwappedProcVector[X_UninstallColormap] = SavedSwappedUninstallColormapProc;
 }
 
 int
