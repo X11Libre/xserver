@@ -19,7 +19,6 @@ on:
             - master
             - 'release/**'
             - 'qemu/**'
-            - 'ci/cache-prepared-bsd-vm-images'
         tags:
             - '**'
 
