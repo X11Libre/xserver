@@ -2374,40 +2374,48 @@ ProcImageText16(ClientPtr client)
 }
 
 int
-ProcCreateColormap(ClientPtr client)
+DoCreateColormapReq(ClientPtr client, XID mid, XID window, VisualID visual,
+                    CARD8 alloc)
 {
-    VisualPtr pVisual;
     ColormapPtr pmap;
-    Colormap mid;
     WindowPtr pWin;
     ScreenPtr pScreen;
+    int result;
 
+    if ((alloc != AllocNone) && (alloc != AllocAll)) {
+        client->errorValue = alloc;
+        return BadValue;
+    }
+    LEGAL_NEW_RESOURCE(mid, client);
+    result = dixLookupWindow(&pWin, window, client, DixGetAttrAccess);
+    if (result != Success) {
+        return result;
+    }
+
+    pScreen = pWin->drawable.pScreen;
+    for (int i = 0; i < pScreen->numVisuals; i++) {
+        VisualPtr pVisual = &pScreen->visuals[i];
+
+        if (pVisual->vid != visual) {
+            continue;
+        }
+        return dixCreateColormap(mid, pScreen, pVisual, &pmap, (int) alloc,
+                                 client);
+    }
+    client->errorValue = visual;
+    return BadMatch;
+}
+
+int
+ProcCreateColormap(ClientPtr client)
+{
     X_REQUEST_HEAD_STRUCT(xCreateColormapReq);
     X_REQUEST_FIELD_CARD32(mid);
     X_REQUEST_FIELD_CARD32(window);
     X_REQUEST_FIELD_CARD32(visual);
-    int i, result;
 
-    if ((stuff->alloc != AllocNone) && (stuff->alloc != AllocAll)) {
-        client->errorValue = stuff->alloc;
-        return BadValue;
-    }
-    mid = stuff->mid;
-    LEGAL_NEW_RESOURCE(mid, client);
-    result = dixLookupWindow(&pWin, stuff->window, client, DixGetAttrAccess);
-    if (result != Success)
-        return result;
-
-    pScreen = pWin->drawable.pScreen;
-    for (i = 0, pVisual = pScreen->visuals;
-         i < pScreen->numVisuals; i++, pVisual++) {
-        if (pVisual->vid != stuff->visual)
-            continue;
-        return dixCreateColormap(mid, pScreen, pVisual, &pmap,
-                                 (int) stuff->alloc, client);
-    }
-    client->errorValue = stuff->visual;
-    return BadMatch;
+    return DoCreateColormapReq(client, stuff->mid, stuff->window,
+                               stuff->visual, stuff->alloc);
 }
 
 int
