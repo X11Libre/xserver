@@ -1049,13 +1049,13 @@ jobs:
                   disable-cache: false
                   cache-dir: ${{ runner.temp }}/vmactions-cache
                   prepare: ./.github/scripts/vm-image/prepare-vm-image.sh
+                  cache-after-prepare: true
                   run: |
                       set -eu
                       command -v meson
                       command -v ninja
                       pkg-config --version
                       test -f /etc/xserver-ci-deps-ready
-                      nohup /sbin/shutdown -p now >/dev/null 2>&1 </dev/null &
             - name: Export prepared dragonflybsd VM image after stopping QEMU
               if: steps.image.outputs.hit != 'true'
               env:
