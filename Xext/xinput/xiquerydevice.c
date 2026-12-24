@@ -57,7 +57,124 @@ static Bool ShouldSkipDevice(ClientPtr client, int deviceid, DeviceIntPtr d);
 static int
  ListDeviceInfo(ClientPtr client, DeviceIntPtr dev, xXIDeviceInfo * info);
 static int SizeDeviceInfo(DeviceIntPtr dev);
-static void SwapDeviceInfo(DeviceIntPtr dev, xXIDeviceInfo * info);
+static void ButtonInfoData(xXIButtonInfo *info, int *mask_words,
+                           unsigned char **mask, Atom **atoms);
+
+static bool
+WriteDeviceInfo(x_rpcbuf_t *rpcbuf, const xXIDeviceInfo *info)
+{
+    const CARD8 *name = (const CARD8 *) &info[1];
+    if (!x_rpcbuf_write_CARD16(rpcbuf, info->deviceid) ||
+        !x_rpcbuf_write_CARD16(rpcbuf, info->use) ||
+        !x_rpcbuf_write_CARD16(rpcbuf, info->attachment) ||
+        !x_rpcbuf_write_CARD16(rpcbuf, info->num_classes) ||
+        !x_rpcbuf_write_CARD16(rpcbuf, info->name_len) ||
+        !x_rpcbuf_write_CARD8(rpcbuf, info->enabled) ||
+        !x_rpcbuf_write_CARD8(rpcbuf, info->pad) ||
+        !x_rpcbuf_write_binary_pad(rpcbuf, name, info->name_len)) {
+        return false;
+    }
+
+    CARD8 *any = (CARD8 *) name + pad_to_int32(info->name_len);
+    for (int i = 0; i < info->num_classes; i++) {
+        xXIAnyInfo *any_info = (xXIAnyInfo *) any;
+
+        switch (any_info->type) {
+        case XIButtonClass: {
+            xXIButtonInfo *button = (xXIButtonInfo *) any;
+            unsigned char *mask;
+            Atom *labels;
+            int mask_words;
+
+            ButtonInfoData(button, &mask_words, &mask, &labels);
+            x_rpcbuf_write_CARD16(rpcbuf, button->type);
+            x_rpcbuf_write_CARD16(rpcbuf, button->length);
+            x_rpcbuf_write_CARD16(rpcbuf, button->sourceid);
+            x_rpcbuf_write_CARD16(rpcbuf, button->num_buttons);
+            x_rpcbuf_write_CARD8s(rpcbuf, mask, (size_t) mask_words * 4);
+            x_rpcbuf_write_CARD32s(rpcbuf, (CARD32 *) labels, button->num_buttons);
+            break;
+        }
+        case XIKeyClass: {
+            xXIKeyInfo *key = (xXIKeyInfo *) any;
+            CARD32 *keycodes = (CARD32 *) &key[1];
+
+            x_rpcbuf_write_CARD16(rpcbuf, key->type);
+            x_rpcbuf_write_CARD16(rpcbuf, key->length);
+            x_rpcbuf_write_CARD16(rpcbuf, key->sourceid);
+            x_rpcbuf_write_CARD16(rpcbuf, key->num_keycodes);
+            x_rpcbuf_write_CARD32s(rpcbuf, keycodes, key->num_keycodes);
+            break;
+        }
+        case XIValuatorClass: {
+            xXIValuatorInfo *valuator = (xXIValuatorInfo *) any;
+
+            x_rpcbuf_write_CARD16(rpcbuf, valuator->type);
+            x_rpcbuf_write_CARD16(rpcbuf, valuator->length);
+            x_rpcbuf_write_CARD16(rpcbuf, valuator->sourceid);
+            x_rpcbuf_write_CARD16(rpcbuf, valuator->number);
+            x_rpcbuf_write_CARD32(rpcbuf, valuator->label);
+            x_rpcbuf_write_CARD32(rpcbuf, valuator->min.integral);
+            x_rpcbuf_write_CARD32(rpcbuf, valuator->min.frac);
+            x_rpcbuf_write_CARD32(rpcbuf, valuator->max.integral);
+            x_rpcbuf_write_CARD32(rpcbuf, valuator->max.frac);
+            x_rpcbuf_write_CARD32(rpcbuf, valuator->value.integral);
+            x_rpcbuf_write_CARD32(rpcbuf, valuator->value.frac);
+            x_rpcbuf_write_CARD32(rpcbuf, valuator->resolution);
+            x_rpcbuf_write_CARD8(rpcbuf, valuator->mode);
+            x_rpcbuf_write_CARD8(rpcbuf, valuator->pad1);
+            x_rpcbuf_write_CARD16(rpcbuf, valuator->pad2);
+            break;
+        }
+        case XIScrollClass: {
+            xXIScrollInfo *scroll = (xXIScrollInfo *) any;
+
+            x_rpcbuf_write_CARD16(rpcbuf, scroll->type);
+            x_rpcbuf_write_CARD16(rpcbuf, scroll->length);
+            x_rpcbuf_write_CARD16(rpcbuf, scroll->sourceid);
+            x_rpcbuf_write_CARD16(rpcbuf, scroll->number);
+            x_rpcbuf_write_CARD16(rpcbuf, scroll->scroll_type);
+            x_rpcbuf_write_CARD16(rpcbuf, scroll->pad0);
+            x_rpcbuf_write_CARD32(rpcbuf, scroll->flags);
+            x_rpcbuf_write_CARD32(rpcbuf, scroll->increment.integral);
+            x_rpcbuf_write_CARD32(rpcbuf, scroll->increment.frac);
+            break;
+        }
+        case XITouchClass: {
+            xXITouchInfo *touch = (xXITouchInfo *) any;
+
+            x_rpcbuf_write_CARD16(rpcbuf, touch->type);
+            x_rpcbuf_write_CARD16(rpcbuf, touch->length);
+            x_rpcbuf_write_CARD16(rpcbuf, touch->sourceid);
+            x_rpcbuf_write_CARD8(rpcbuf, touch->mode);
+            x_rpcbuf_write_CARD8(rpcbuf, touch->num_touches);
+            break;
+        }
+        case XIGestureClass: {
+            xXIGestureInfo *gesture = (xXIGestureInfo *) any;
+
+            x_rpcbuf_write_CARD16(rpcbuf, gesture->type);
+            x_rpcbuf_write_CARD16(rpcbuf, gesture->length);
+            x_rpcbuf_write_CARD16(rpcbuf, gesture->sourceid);
+            x_rpcbuf_write_CARD8(rpcbuf, gesture->num_touches);
+            x_rpcbuf_write_CARD8(rpcbuf, gesture->pad0);
+            break;
+        }
+        default:
+            return false;
+        }
+
+        if (rpcbuf->error) {
+            return false;
+        }
+        if (!any_info->length) {
+            return false;
+        }
+        any += any_info->length * 4;
+    }
+
+    return !rpcbuf->error;
+}
 
 int
 ProcXIQueryDevice(ClientPtr client)
@@ -100,11 +217,12 @@ ProcXIQueryDevice(ClientPtr client)
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
-    info = x_rpcbuf_reserve0(&rpcbuf, len);
-    if (!info) {
+    char *info_buf = calloc(len ? len : 1, 1);
+    if (!info_buf) {
         free(skip);
         return BadAlloc;
     }
+    info = info_buf;
 
     xXIQueryDeviceReply reply = {
         .RepType = X_XIQueryDevice,
@@ -112,8 +230,12 @@ ProcXIQueryDevice(ClientPtr client)
 
     if (dev) {
         len = ListDeviceInfo(client, dev, (xXIDeviceInfo *) info);
-        if (client->swapped)
-            SwapDeviceInfo(dev, (xXIDeviceInfo *) info);
+        if (!WriteDeviceInfo(&rpcbuf, (xXIDeviceInfo *) info)) {
+            x_rpcbuf_clear(&rpcbuf);
+            free(info_buf);
+            free(skip);
+            return BadAlloc;
+        }
         info += len;
         reply.num_devices = 1;
     }
@@ -122,8 +244,12 @@ ProcXIQueryDevice(ClientPtr client)
         for (dev = inputInfo.devices; dev; dev = dev->next, i++) {
             if (!skip[i]) {
                 len = ListDeviceInfo(client, dev, (xXIDeviceInfo *) info);
-                if (client->swapped)
-                    SwapDeviceInfo(dev, (xXIDeviceInfo *) info);
+                if (!WriteDeviceInfo(&rpcbuf, (xXIDeviceInfo *) info)) {
+                    x_rpcbuf_clear(&rpcbuf);
+                    free(info_buf);
+                    free(skip);
+                    return BadAlloc;
+                }
                 info += len;
                 reply.num_devices++;
             }
@@ -132,14 +258,19 @@ ProcXIQueryDevice(ClientPtr client)
         for (dev = inputInfo.off_devices; dev; dev = dev->next, i++) {
             if (!skip[i]) {
                 len = ListDeviceInfo(client, dev, (xXIDeviceInfo *) info);
-                if (client->swapped)
-                    SwapDeviceInfo(dev, (xXIDeviceInfo *) info);
+                if (!WriteDeviceInfo(&rpcbuf, (xXIDeviceInfo *) info)) {
+                    x_rpcbuf_clear(&rpcbuf);
+                    free(info_buf);
+                    free(skip);
+                    return BadAlloc;
+                }
                 info += len;
                 reply.num_devices++;
             }
         }
     }
 
+    free(info_buf);
     free(skip);
 
     X_REPLY_FIELD_CARD16(num_devices);
@@ -265,26 +396,6 @@ ListButtonInfo(DeviceIntPtr dev, xXIButtonInfo * info, Bool reportState)
     return info->length * 4;
 }
 
-static void
-SwapButtonInfo(DeviceIntPtr dev, xXIButtonInfo * info)
-{
-    Atom *btn;
-    int mask_len;
-    unsigned char *mask;
-
-    int i;
-    ButtonInfoData(info, &mask_len, &mask, &btn);
-
-    swaps(&info->type);
-    swaps(&info->length);
-    swaps(&info->sourceid);
-
-    for (i = 0 ; i < info->num_buttons; i++, btn++)
-        swapl(btn);
-
-    swaps(&info->num_buttons);
-}
-
 /**
  * Write key information into info.
  * @return Number of bytes written into info.
@@ -306,23 +417,6 @@ ListKeyInfo(DeviceIntPtr dev, xXIKeyInfo * info)
         *kc = i;
 
     return info->length * 4;
-}
-
-static void
-SwapKeyInfo(DeviceIntPtr dev, xXIKeyInfo * info)
-{
-    uint32_t *key;
-    int i;
-
-    swaps(&info->type);
-    swaps(&info->length);
-    swaps(&info->sourceid);
-
-    for (i = 0, key = (uint32_t *) &info[1]; i < info->num_keycodes;
-         i++, key++)
-        swapl(key);
-
-    swaps(&info->num_keycodes);
 }
 
 /**
@@ -353,23 +447,6 @@ ListValuatorInfo(DeviceIntPtr dev, xXIValuatorInfo * info, int axisnumber,
         info->value = info->min;
 
     return info->length * 4;
-}
-
-static void
-SwapValuatorInfo(DeviceIntPtr dev, xXIValuatorInfo * info)
-{
-    swaps(&info->type);
-    swaps(&info->length);
-    swapl(&info->label);
-    swapl(&info->min.integral);
-    swapl(&info->min.frac);
-    swapl(&info->max.integral);
-    swapl(&info->max.frac);
-    swapl(&info->value.integral);
-    swapl(&info->value.frac);
-    swapl(&info->resolution);
-    swaps(&info->number);
-    swaps(&info->sourceid);
 }
 
 int
@@ -409,19 +486,6 @@ ListScrollInfo(DeviceIntPtr dev, xXIScrollInfo * info, int axisnumber)
     return info->length * 4;
 }
 
-static void
-SwapScrollInfo(DeviceIntPtr dev, xXIScrollInfo * info)
-{
-    swaps(&info->type);
-    swaps(&info->length);
-    swaps(&info->number);
-    swaps(&info->sourceid);
-    swaps(&info->scroll_type);
-    swapl(&info->flags);
-    swapl(&info->increment.integral);
-    swapl(&info->increment.frac);
-}
-
 /**
  * List multitouch information
  *
@@ -437,14 +501,6 @@ ListTouchInfo(DeviceIntPtr dev, xXITouchInfo * touch)
     touch->num_touches = dev->touch->num_touches;
 
     return touch->length << 2;
-}
-
-static void
-SwapTouchInfo(DeviceIntPtr dev, xXITouchInfo * touch)
-{
-    swaps(&touch->type);
-    swaps(&touch->length);
-    swaps(&touch->sourceid);
 }
 
 static Bool ShouldListGestureInfo(ClientPtr client)
@@ -477,14 +533,6 @@ ListGestureInfo(DeviceIntPtr dev, xXIGestureInfo * gesture)
     gesture->num_touches = dev->gesture->max_touches;
 
     return gesture->length << 2;
-}
-
-static void
-SwapGestureInfo(DeviceIntPtr dev, xXIGestureInfo * gesture)
-{
-    swaps(&gesture->type);
-    swaps(&gesture->length);
-    swaps(&gesture->sourceid);
 }
 
 int
@@ -601,46 +649,3 @@ ListDeviceClasses(ClientPtr client, DeviceIntPtr dev,
     return total_len;
 }
 
-static void
-SwapDeviceInfo(DeviceIntPtr dev, xXIDeviceInfo * info)
-{
-    char *any = (char *) &info[1];
-    int i;
-
-    /* Skip over name */
-    any += pad_to_int32(info->name_len);
-
-    for (i = 0; i < info->num_classes; i++) {
-        int len = ((xXIAnyInfo *) any)->length;
-
-        switch (((xXIAnyInfo *) any)->type) {
-        case XIButtonClass:
-            SwapButtonInfo(dev, (xXIButtonInfo *) any);
-            break;
-        case XIKeyClass:
-            SwapKeyInfo(dev, (xXIKeyInfo *) any);
-            break;
-        case XIValuatorClass:
-            SwapValuatorInfo(dev, (xXIValuatorInfo *) any);
-            break;
-        case XIScrollClass:
-            SwapScrollInfo(dev, (xXIScrollInfo *) any);
-            break;
-        case XITouchClass:
-            SwapTouchInfo(dev, (xXITouchInfo *) any);
-            break;
-        case XIGestureClass:
-            SwapGestureInfo(dev, (xXIGestureInfo *) any);
-            break;
-        }
-
-        any += len * 4;
-    }
-
-    swaps(&info->deviceid);
-    swaps(&info->use);
-    swaps(&info->attachment);
-    swaps(&info->num_classes);
-    swaps(&info->name_len);
-
-}
