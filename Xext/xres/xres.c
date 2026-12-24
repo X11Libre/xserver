@@ -362,23 +362,15 @@ WillConstructMask(ClientPtr client, CARD32 mask,
             a memory allocation problem.
 */
 static Bool
-ConstructClientIdValue(ClientPtr sendClient, ClientPtr client, CARD32 mask,
+ConstructClientIdValue(ClientPtr client, CARD32 mask,
                        ConstructClientIdCtx *ctx)
 {
     if (WillConstructMask(client, mask, ctx, X_XResClientXIDMask)) {
-        xXResClientIdValue reply = {
-            .spec.client = client->clientAsMask,
-            .spec.mask = X_XResClientXIDMask
-        };
-
-        /* can't used REPLY_FIELD_*() here, because we're looking at sendClient */
-        if (sendClient->swapped) {
-            swapl (&reply.spec.mask);
-            swapl (&reply.spec.client);
-            /* swapl (&reply.length, n); - not required for reply.length = 0 */
+        if (!x_rpcbuf_write_CARD32(&ctx->rpcbuf, client->clientAsMask) ||
+            !x_rpcbuf_write_CARD32(&ctx->rpcbuf, X_XResClientXIDMask) ||
+            !x_rpcbuf_write_CARD32(&ctx->rpcbuf, 0)) {
+            return FALSE;
         }
-
-        x_rpcbuf_write_CARD8s(&ctx->rpcbuf, (CARD8*)&reply, sizeof(reply));
         ++ctx->numIds;
     }
     if (WillConstructMask(client, mask, ctx, X_XResLocalClientPIDMask)) {
@@ -388,20 +380,12 @@ ConstructClientIdValue(ClientPtr sendClient, ClientPtr client, CARD32 mask,
             return TRUE;
         }
 
-        xXResClientIdValue reply = {
-            .spec.client = client->clientAsMask,
-            .spec.mask = X_XResLocalClientPIDMask,
-            .length = 4
-        };
-
-        if (sendClient->swapped) {
-            swapl (&reply.spec.client);
-            swapl (&reply.spec.mask);
-            swapl (&reply.length);
+        if (!x_rpcbuf_write_CARD32(&ctx->rpcbuf, client->clientAsMask) ||
+            !x_rpcbuf_write_CARD32(&ctx->rpcbuf, X_XResLocalClientPIDMask) ||
+            !x_rpcbuf_write_CARD32(&ctx->rpcbuf, 4) ||
+            !x_rpcbuf_write_CARD32(&ctx->rpcbuf, pid)) {
+            return FALSE;
         }
-
-        x_rpcbuf_write_CARD8s(&ctx->rpcbuf, (CARD8*)&reply, sizeof(reply));
-        x_rpcbuf_write_CARD32(&ctx->rpcbuf, pid);
 
         ++ctx->numIds;
     }
@@ -430,7 +414,7 @@ ConstructClientIds(ClientPtr client,
                 if (clients[c] &&
                     (dixCallClientAccessCallback(client, clients[c], DixReadAccess)
                                           == Success)) {
-                    if (!ConstructClientIdValue(client, clients[c],
+                    if (!ConstructClientIdValue(clients[c],
                                                 specs[specIdx].mask, ctx)) {
                         return BadAlloc;
                     }
@@ -441,7 +425,7 @@ ConstructClientIds(ClientPtr client,
             if (owner &&
                 (dixCallClientAccessCallback(client, owner, DixReadAccess)
                                       == Success)) {
-                if (!ConstructClientIdValue(client, owner,
+                if (!ConstructClientIdValue(owner,
                                             specs[specIdx].mask, ctx)) {
                     return BadAlloc;
                 }
