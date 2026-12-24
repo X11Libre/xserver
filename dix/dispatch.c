@@ -2634,45 +2634,34 @@ ProcAllocColor(ClientPtr client)
     return X_SEND_REPLY_SIMPLE(client, reply);
 }
 
-int
-ProcAllocNamedColor(ClientPtr client)
+int DoAllocNamedColorReq(ClientPtr client, XID cmap, CARD16 nbytes, char *name)
 {
     ColormapPtr pcmp;
     int rc;
 
-    X_REQUEST_HEAD_AT_LEAST(xAllocNamedColorReq);
-    X_REQUEST_FIELD_CARD32(cmap);
-    X_REQUEST_FIELD_CARD16(nbytes);
-
-    char *name;
-    X_REQUEST_VAR_BEGIN();
-    X_REQUEST_VAR_FIELD(name, stuff->nbytes);
-    X_REQUEST_VAR_END();
-    rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
+    rc = dixLookupResourceByType((void **) &pcmp, cmap, X11_RESTYPE_COLORMAP,
                                  client, DixAddAccess);
     if (rc != Success) {
-        client->errorValue = stuff->cmap;
+        client->errorValue = cmap;
         return rc;
     }
 
     xAllocNamedColorReply reply = { 0 };
-
-    if (!dixLookupBuiltinColor
-            (name, stuff->nbytes,
-             &reply.exactRed, &reply.exactGreen, &reply.exactBlue))
+    if (!dixLookupBuiltinColor(name, nbytes,
+                               &reply.exactRed, &reply.exactGreen,
+                               &reply.exactBlue)) {
         return BadName;
+    }
 
     reply.screenRed = reply.exactRed;
     reply.screenGreen = reply.exactGreen;
     reply.screenBlue = reply.exactBlue;
 
-    if ((rc = AllocColor(pcmp,
-                         &reply.screenRed,
-                         &reply.screenGreen,
-                         &reply.screenBlue,
-                         &reply.pixel,
-                         client->index)))
+    rc = AllocColor(pcmp, &reply.screenRed, &reply.screenGreen,
+                    &reply.screenBlue, &reply.pixel, client->index);
+    if (rc != Success) {
         return rc;
+    }
 
     X_REPLY_FIELD_CARD32(pixel);
     X_REPLY_FIELD_CARD16(exactRed);
@@ -2682,83 +2671,148 @@ ProcAllocNamedColor(ClientPtr client)
     X_REPLY_FIELD_CARD16(screenGreen);
     X_REPLY_FIELD_CARD16(screenBlue);
 
-    /* if PanoramiX is active, and this isn't the master screen, keep radio silence */
 #ifdef XINERAMA
-    if (PanoramiXIsDisabled() || !pcmp->pScreen->myNum)
-        return X_SEND_REPLY_SIMPLE(client, reply);
-    return Success;
-#else
+    if (!PanoramiXIsDisabled() && pcmp->pScreen->myNum) {
+        return Success;
+    }
+#endif
     return X_SEND_REPLY_SIMPLE(client, reply);
-#endif /* XINERAMA */
 }
 
-int
-ProcAllocColorCells(ClientPtr client)
+int ProcAllocNamedColor(ClientPtr client)
+{
+    X_REQUEST_HEAD_AT_LEAST(xAllocNamedColorReq);
+    X_REQUEST_FIELD_CARD32(cmap);
+    X_REQUEST_FIELD_CARD16(nbytes);
+
+    char *name;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(name, stuff->nbytes);
+    X_REQUEST_VAR_END();
+
+    return DoAllocNamedColorReq(client, stuff->cmap, stuff->nbytes, name);
+}
+
+int DoAllocColorCellsReq(ClientPtr client, XID cmap, CARD16 colors, CARD16 planes,
+                     CARD8 contiguous)
 {
     ColormapPtr pcmp;
     int rc;
 
+    rc = dixLookupResourceByType((void **) &pcmp, cmap, X11_RESTYPE_COLORMAP,
+                                 client, DixAddAccess);
+    if (rc != Success) {
+        client->errorValue = cmap;
+        return rc;
+    }
+
+    int npixels = colors;
+    if (!npixels) {
+        client->errorValue = npixels;
+        return BadValue;
+    }
+    if (contiguous != xTrue && contiguous != xFalse) {
+        client->errorValue = contiguous;
+        return BadValue;
+    }
+    int nmasks = planes;
+
+    x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
+    Pixel *ppixels = x_rpcbuf_reserve_CARD32s(
+        &rpcbuf, (size_t) npixels + (size_t) nmasks);
+    if (!ppixels) {
+        return BadAlloc;
+    }
+    Pixel *pmasks = ppixels + npixels;
+
+    rc = AllocColorCells(client, pcmp, npixels, nmasks, (Bool) contiguous,
+                         ppixels, pmasks);
+    if (rc != Success) {
+        x_rpcbuf_clear(&rpcbuf);
+        return rc;
+    }
+
+#ifdef XINERAMA
+    if (!PanoramiXIsDisabled() && pcmp->pScreen->myNum) {
+        x_rpcbuf_clear(&rpcbuf);
+        return Success;
+    }
+#endif
+    xAllocColorCellsReply reply = {
+        .nPixels = npixels,
+        .nMasks = nmasks
+    };
+    X_REPLY_FIELD_CARD16(nPixels);
+    X_REPLY_FIELD_CARD16(nMasks);
+    return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
+}
+
+int ProcAllocColorCells(ClientPtr client)
+{
     X_REQUEST_HEAD_STRUCT(xAllocColorCellsReq);
     X_REQUEST_FIELD_CARD32(cmap);
     X_REQUEST_FIELD_CARD16(colors);
     X_REQUEST_FIELD_CARD16(planes);
-    rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
-                                 client, DixAddAccess);
-    if (rc == Success) {
-        int npixels, nmasks;
 
-        npixels = stuff->colors;
-        if (!npixels) {
-            client->errorValue = npixels;
-            return BadValue;
-        }
-        if (stuff->contiguous != xTrue && stuff->contiguous != xFalse) {
-            client->errorValue = stuff->contiguous;
-            return BadValue;
-        }
-        nmasks = stuff->planes;
-
-        x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
-
-        Pixel *ppixels = x_rpcbuf_reserve_CARD32s(
-            &rpcbuf, (size_t) npixels + (size_t) nmasks);
-        if (!ppixels)
-            return BadAlloc;
-        Pixel *pmasks = ppixels + npixels;
-
-        if ((rc = AllocColorCells(client, pcmp, npixels, nmasks,
-                                  (Bool) stuff->contiguous, ppixels, pmasks))) {
-            x_rpcbuf_clear(&rpcbuf);
-            return rc;
-        }
-#ifdef XINERAMA
-        if (PanoramiXIsDisabled() || !pcmp->pScreen->myNum)
-#endif /* XINERAMA */
-        {
-            xAllocColorCellsReply reply = {
-                .nPixels = npixels,
-                .nMasks = nmasks
-            };
-            X_REPLY_FIELD_CARD16(nPixels);
-            X_REPLY_FIELD_CARD16(nMasks);
-
-            return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
-        }
-        x_rpcbuf_clear(&rpcbuf);
-        return Success;
-    }
-    else {
-        client->errorValue = stuff->cmap;
-        return rc;
-    }
+    return DoAllocColorCellsReq(client, stuff->cmap, stuff->colors,
+                                stuff->planes, stuff->contiguous);
 }
 
-int
-ProcAllocColorPlanes(ClientPtr client)
+int DoAllocColorPlanesReq(ClientPtr client, XID cmap, CARD16 colors, CARD16 red,
+                      CARD16 green, CARD16 blue, CARD8 contiguous)
 {
     ColormapPtr pcmp;
     int rc;
 
+    rc = dixLookupResourceByType((void **) &pcmp, cmap, X11_RESTYPE_COLORMAP,
+                                 client, DixAddAccess);
+    if (rc != Success) {
+        client->errorValue = cmap;
+        return rc;
+    }
+
+    int npixels = colors;
+    if (!npixels) {
+        client->errorValue = npixels;
+        return BadValue;
+    }
+    if (contiguous != xTrue && contiguous != xFalse) {
+        client->errorValue = contiguous;
+        return BadValue;
+    }
+
+    xAllocColorPlanesReply reply = {
+        .nPixels = npixels
+    };
+    x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
+    Pixel *ppixels = x_rpcbuf_reserve_CARD32s(&rpcbuf, (size_t) npixels);
+    if (!ppixels) {
+        return BadAlloc;
+    }
+
+    rc = AllocColorPlanes(client->index, pcmp, npixels, (int) red, (int) green,
+                          (int) blue, (Bool) contiguous, ppixels,
+                          &reply.redMask, &reply.greenMask, &reply.blueMask);
+    if (rc != Success) {
+        x_rpcbuf_clear(&rpcbuf);
+        return rc;
+    }
+
+#ifdef XINERAMA
+    if (!PanoramiXIsDisabled() && pcmp->pScreen->myNum) {
+        x_rpcbuf_clear(&rpcbuf);
+        return Success;
+    }
+#endif
+    X_REPLY_FIELD_CARD16(nPixels);
+    X_REPLY_FIELD_CARD32(redMask);
+    X_REPLY_FIELD_CARD32(greenMask);
+    X_REPLY_FIELD_CARD32(blueMask);
+    return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
+}
+
+int ProcAllocColorPlanes(ClientPtr client)
+{
     X_REQUEST_HEAD_STRUCT(xAllocColorPlanesReq);
     X_REQUEST_FIELD_CARD32(cmap);
     X_REQUEST_FIELD_CARD16(colors);
@@ -2766,119 +2820,101 @@ ProcAllocColorPlanes(ClientPtr client)
     X_REQUEST_FIELD_CARD16(green);
     X_REQUEST_FIELD_CARD16(blue);
 
-    rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
-                                 client, DixAddAccess);
-    if (rc == Success) {
-        int npixels;
-
-        npixels = stuff->colors;
-        if (!npixels) {
-            client->errorValue = npixels;
-            return BadValue;
-        }
-        if (stuff->contiguous != xTrue && stuff->contiguous != xFalse) {
-            client->errorValue = stuff->contiguous;
-            return BadValue;
-        }
-
-        xAllocColorPlanesReply reply = {
-            .nPixels = npixels
-        };
-        x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
-        Pixel *ppixels = x_rpcbuf_reserve_CARD32s(&rpcbuf, (size_t) npixels);
-        if (!ppixels)
-            return BadAlloc;
-        if ((rc = AllocColorPlanes(client->index, pcmp, npixels,
-                                   (int) stuff->red, (int) stuff->green,
-                                   (int) stuff->blue, (Bool) stuff->contiguous,
-                                   ppixels, &reply.redMask, &reply.greenMask,
-                                   &reply.blueMask))) {
-            x_rpcbuf_clear(&rpcbuf);
-            return rc;
-        }
-
-#ifdef XINERAMA
-        if (PanoramiXIsDisabled() || !pcmp->pScreen->myNum)
-#endif /* XINERAMA */
-        {
-            X_REPLY_FIELD_CARD16(nPixels);
-            X_REPLY_FIELD_CARD32(redMask);
-            X_REPLY_FIELD_CARD32(greenMask);
-            X_REPLY_FIELD_CARD32(blueMask);
-            return X_SEND_REPLY_WITH_RPCBUF(client, reply, rpcbuf);
-        }
-        x_rpcbuf_clear(&rpcbuf);
-        return Success;
-    }
-    else {
-        client->errorValue = stuff->cmap;
-        return rc;
-    }
+    return DoAllocColorPlanesReq(client, stuff->cmap, stuff->colors,
+                                 stuff->red, stuff->green, stuff->blue,
+                                 stuff->contiguous);
 }
 
-int
-ProcFreeColors(ClientPtr client)
+int DoFreeColorsReq(ClientPtr client, XID cmap, CARD32 planeMask, int count,
+                Pixel *pixels)
 {
     ColormapPtr pcmp;
     int rc;
 
+    rc = dixLookupResourceByType((void **) &pcmp, cmap, X11_RESTYPE_COLORMAP,
+                                 client, DixRemoveAccess);
+    if (rc != Success) {
+        client->errorValue = cmap;
+        return rc;
+    }
+    if (pcmp->flags & CM_AllAllocated) {
+        return BadAccess;
+    }
+
+    return FreeColors(pcmp, client->index, count, pixels, (Pixel) planeMask);
+}
+
+int ProcFreeColors(ClientPtr client)
+{
     X_REQUEST_HEAD_AT_LEAST(xFreeColorsReq);
     X_REQUEST_FIELD_CARD32(cmap);
     X_REQUEST_FIELD_CARD32(planeMask);
     X_REQUEST_REST_CARD32();
-    rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
-                                 client, DixRemoveAccess);
-    if (rc == Success) {
-        int count;
 
-        if (pcmp->flags & CM_AllAllocated)
-            return BadAccess;
-        count = bytes_to_int32((client->req_len << 2) - sizeof(xFreeColorsReq));
-        return FreeColors(pcmp, client->index, count,
-                          (Pixel *) &stuff[1], (Pixel) stuff->planeMask);
-    }
-    else {
-        client->errorValue = stuff->cmap;
-        return rc;
-    }
+    int count = bytes_to_int32((client->req_len << 2) - sizeof(xFreeColorsReq));
+    return DoFreeColorsReq(client, stuff->cmap, stuff->planeMask, count,
+                           (Pixel *) &stuff[1]);
 }
 
-int
-ProcStoreColors(ClientPtr client)
+int DoStoreColorsReq(ClientPtr client, XID cmap, int count, xColorItem *items)
 {
     ColormapPtr pcmp;
     int rc;
 
+    rc = dixLookupResourceByType((void **) &pcmp, cmap, X11_RESTYPE_COLORMAP,
+                                 client, DixWriteAccess);
+    if (rc != Success) {
+        client->errorValue = cmap;
+        return rc;
+    }
+
+    return StoreColors(pcmp, count, items, client);
+}
+
+int ProcStoreColors(ClientPtr client)
+{
     X_REQUEST_HEAD_AT_LEAST(xStoreColorsReq);
     X_REQUEST_FIELD_CARD32(cmap);
 
-    rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
-                                 client, DixWriteAccess);
-    if (rc == Success) {
-        int count;
-
-        count = (client->req_len << 2) - sizeof(xStoreColorsReq);
-        if (count % sizeof(xColorItem))
-            return BadLength;
-        count /= sizeof(xColorItem);
-        if (client->swapped) {
-            for (int i = 0; i < count; i++)
-                SwapColorItem(&((xColorItem *) &stuff[1])[i]);
+    xColorItem *items;
+    int count;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_ARRAY(items, count, sizeof(xColorItem));
+    X_REQUEST_VAR_END();
+    if (client->swapped) {
+        for (int i = 0; i < count; i++) {
+            SwapColorItem(&items[i]);
         }
-        return StoreColors(pcmp, count, (xColorItem *) &stuff[1], client);
     }
-    else {
-        client->errorValue = stuff->cmap;
-        return rc;
-    }
+
+    return DoStoreColorsReq(client, stuff->cmap, count, items);
 }
 
-int
-ProcStoreNamedColor(ClientPtr client)
+int DoStoreNamedColorReq(ClientPtr client, XID cmap, CARD32 pixel, CARD8 flags,
+                     CARD16 nbytes, char *name)
 {
     ColormapPtr pcmp;
     int rc;
 
+    rc = dixLookupResourceByType((void **) &pcmp, cmap, X11_RESTYPE_COLORMAP,
+                                 client, DixWriteAccess);
+    if (rc != Success) {
+        client->errorValue = cmap;
+        return rc;
+    }
+
+    xColorItem def;
+    if (dixLookupBuiltinColor(name, nbytes, &def.red, &def.green, &def.blue)) {
+        def.flags = flags;
+        def.pixel = pixel;
+        return StoreColors(pcmp, 1, &def, client);
+    }
+
+    return BadName;
+}
+
+int ProcStoreNamedColor(ClientPtr client)
+{
     X_REQUEST_HEAD_AT_LEAST(xStoreNamedColorReq);
     X_REQUEST_FIELD_CARD32(cmap);
     X_REQUEST_FIELD_CARD32(pixel);
@@ -2888,26 +2924,9 @@ ProcStoreNamedColor(ClientPtr client)
     X_REQUEST_VAR_BEGIN();
     X_REQUEST_VAR_FIELD(name, stuff->nbytes);
     X_REQUEST_VAR_END();
-    rc = dixLookupResourceByType((void **) &pcmp, stuff->cmap, X11_RESTYPE_COLORMAP,
-                                 client, DixWriteAccess);
-    if (rc == Success) {
-        xColorItem def;
 
-        if (dixLookupBuiltinColor(name,
-                                  stuff->nbytes,
-                                  &def.red,
-                                  &def.green,
-                                  &def.blue)) {
-            def.flags = stuff->flags;
-            def.pixel = stuff->pixel;
-            return StoreColors(pcmp, 1, &def, client);
-        }
-        return BadName;
-    }
-    else {
-        client->errorValue = stuff->cmap;
-        return rc;
-    }
+    return DoStoreNamedColorReq(client, stuff->cmap, stuff->pixel,
+                                stuff->flags, stuff->nbytes, name);
 }
 
 int

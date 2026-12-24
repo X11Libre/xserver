@@ -1589,3 +1589,122 @@ class TestPanoramiXGeometryAndCirculate:
             if swapped:
                 swapped.close()
             native.close()
+
+
+class TestPanoramiXColorRequests:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen", "0", "640x480x8",
+            "-screen", "1", "640x480x8",
+            "-cc", "3",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    def test_colormap_color_requests_native_and_swapped(self, xvfb):
+        def sync(client):
+            client.send_request(struct.pack(
+                f"{client._byte_order}BBH", 43, 0, 1
+            ))
+            responses = [client.recv_response(timeout=5.0)]
+            responses.extend(client.flush_responses(timeout=0.1))
+            assert any(isinstance(response, X11Reply) for response in responses)
+            return [
+                response for response in responses
+                if isinstance(response, X11Error)
+            ]
+
+        def reply(client, request, name):
+            client.send_request(request)
+            response = client.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"{name} failed: {response}"
+            )
+            return response.data
+
+        def sync_after(client, request):
+            client.send_request(request)
+            return sync(client)
+
+        for swapped in (False, True):
+            conn = RawX11Connection(xvfb.display_num, swapped=swapped)
+            native = None
+            try:
+                if not conn.query_extension(Extension.XINERAMA):
+                    pytest.skip("XINERAMA extension not available")
+
+                order = conn._byte_order
+                cmap = conn.alloc_id()
+                conn.send_request(struct.pack(
+                    f"{order}BBHIII", 78, 0, 4, cmap,
+                    conn.root_window, conn.root_visual
+                ))
+                assert not sync(conn), "CreateColormap failed"
+
+                color_reply = reply(conn, struct.pack(
+                    f"{order}BBHIHHH2x", 84, 0, 4, cmap,
+                    0x1234, 0x5678, 0x9abc
+                ), "AllocColor")
+                color_pixel = struct.unpack_from(f"{order}I", color_reply, 16)[0]
+
+                name = b"red"
+                padded_name = name + bytes((-len(name)) % 4)
+                named_reply = reply(conn, struct.pack(
+                    f"{order}BBHIHH", 85, 0, 3 + len(padded_name) // 4,
+                    cmap, len(name), 0
+                ) + padded_name, "AllocNamedColor")
+                named_pixel = struct.unpack_from(f"{order}I", named_reply, 8)[0]
+
+                cells_reply = reply(conn, struct.pack(
+                    f"{order}BBHIHH", 86, 0, 3, cmap, 1, 0
+                ), "AllocColorCells")
+                assert struct.unpack_from(f"{order}H", cells_reply, 8)[0] == 1
+                cell_pixel = struct.unpack_from(f"{order}I", cells_reply, 32)[0]
+
+                planes_reply = reply(conn, struct.pack(
+                    f"{order}BBHIHHHH", 87, 0, 4, cmap, 1, 1, 1, 1
+                ), "AllocColorPlanes")
+                assert struct.unpack_from(f"{order}H", planes_reply, 8)[0] == 1
+                plane_pixel = struct.unpack_from(f"{order}I", planes_reply, 32)[0]
+                plane_mask = (
+                    struct.unpack_from(f"{order}I", planes_reply, 12)[0]
+                    | struct.unpack_from(f"{order}I", planes_reply, 16)[0]
+                    | struct.unpack_from(f"{order}I", planes_reply, 20)[0]
+                )
+
+                item = struct.pack(
+                    f"{order}IHHHBB", cell_pixel, 0xffff, 0x8000, 0x4000, 7, 0
+                )
+                assert not sync_after(conn, struct.pack(
+                    f"{order}BBHI", 89, 0, 5, cmap
+                ) + item), "StoreColors failed"
+
+                assert not sync_after(conn, struct.pack(
+                    f"{order}BBHIIH2x", 90, 7, 5, cmap, cell_pixel, len(name)
+                ) + padded_name), "StoreNamedColor failed"
+
+                assert not sync_after(conn, struct.pack(
+                    f"{order}BBHII", 88, 0, 4, cmap, plane_mask
+                ) + struct.pack(f"{order}I", plane_pixel)), "FreeColors (planes) failed"
+
+                pixels = [color_pixel, named_pixel, cell_pixel]
+                assert not sync_after(conn, struct.pack(
+                    f"{order}BBHII", 88, 0, 3 + len(pixels), cmap, 0
+                ) + struct.pack(f"{order}{len(pixels)}I", *pixels)), "FreeColors failed"
+
+                target = conn
+                if swapped:
+                    native = RawX11Connection(xvfb.display_num)
+                    target = native
+                target.send_request(struct.pack(
+                    f"{target._byte_order}BBHI", 79, 0, 2, cmap
+                ))
+                assert not sync(target), "FreeColormap failed"
+            finally:
+                if native:
+                    native.close()
+                conn.close()
+
+        assert xvfb.is_alive, "Server crashed"
+
