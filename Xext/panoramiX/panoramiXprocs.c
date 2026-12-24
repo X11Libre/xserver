@@ -1691,6 +1691,16 @@ PanoramiXPolyPoint(ClientPtr client)
     bool isRoot;
 
     X_REQUEST_HEAD_AT_LEAST(xPolyPointReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_REST_CARD16();
+
+    if ((stuff->coordMode != CoordModeOrigin) &&
+        (stuff->coordMode != CoordModePrevious)) {
+        client->errorValue = stuff->coordMode;
+        return BadValue;
+    }
+    npoint = bytes_to_int32((client->req_len << 2) - sizeof(xPolyPointReq));
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
@@ -1698,7 +1708,8 @@ PanoramiXPolyPoint(ClientPtr client)
         return (result == BadValue) ? BadDrawable : result;
 
     if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_PolyPoint]) (client);
+        return DoPolyPointReq(client, stuff->drawable, stuff->gc,
+                              stuff->coordMode, npoint, (xPoint *) &stuff[1]);
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixReadAccess);
@@ -1706,7 +1717,6 @@ PanoramiXPolyPoint(ClientPtr client)
         return result;
 
     isRoot = (draw->type == XRT_WINDOW) && draw->u.win.root;
-    npoint = bytes_to_int32((client->req_len << 2) - sizeof(xPolyPointReq));
     if (npoint > 0) {
         xPoint *origPts = calloc(npoint, sizeof(xPoint));
         if (!origPts)
@@ -1735,9 +1745,10 @@ PanoramiXPolyPoint(ClientPtr client)
                 }
             }
 
-            stuff->drawable = draw->info[walkScreenIdx].id;
-            stuff->gc = gc->info[walkScreenIdx].id;
-            result = (*SavedProcVector[X_PolyPoint]) (client);
+            result = DoPolyPointReq(client, draw->info[walkScreenIdx].id,
+                                    gc->info[walkScreenIdx].id,
+                                    stuff->coordMode, npoint,
+                                    (xPoint *) &stuff[1]);
             if (result != Success)
                 break;
         });
@@ -1745,8 +1756,7 @@ PanoramiXPolyPoint(ClientPtr client)
         free(origPts);
         return result;
     }
-    else
-        return Success;
+    return Success;
 }
 
 int
@@ -1757,6 +1767,16 @@ PanoramiXPolyLine(ClientPtr client)
     bool isRoot;
 
     X_REQUEST_HEAD_AT_LEAST(xPolyLineReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_REST_CARD16();
+
+    if ((stuff->coordMode != CoordModeOrigin) &&
+        (stuff->coordMode != CoordModePrevious)) {
+        client->errorValue = stuff->coordMode;
+        return BadValue;
+    }
+    npoint = bytes_to_int32((client->req_len << 2) - sizeof(xPolyLineReq));
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
@@ -1764,7 +1784,8 @@ PanoramiXPolyLine(ClientPtr client)
         return (result == BadValue) ? BadDrawable : result;
 
     if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_PolyLine]) (client);
+        return DoPolyLineReq(client, stuff->drawable, stuff->gc,
+                             stuff->coordMode, npoint, (xPoint *) &stuff[1]);
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixReadAccess);
@@ -1772,7 +1793,6 @@ PanoramiXPolyLine(ClientPtr client)
         return result;
 
     isRoot = IS_ROOT_DRAWABLE(draw);
-    npoint = bytes_to_int32((client->req_len << 2) - sizeof(xPolyLineReq));
     if (npoint > 0) {
         xPoint *origPts = calloc(npoint, sizeof(xPoint));
         if (!origPts)
@@ -1800,9 +1820,10 @@ PanoramiXPolyLine(ClientPtr client)
                 }
             }
 
-            stuff->drawable = draw->info[walkScreenIdx].id;
-            stuff->gc = gc->info[walkScreenIdx].id;
-            result = (*SavedProcVector[X_PolyLine]) (client);
+            result = DoPolyLineReq(client, draw->info[walkScreenIdx].id,
+                                   gc->info[walkScreenIdx].id,
+                                   stuff->coordMode, npoint,
+                                   (xPoint *) &stuff[1]);
             if (result != Success)
                 break;
         });
@@ -1810,8 +1831,7 @@ PanoramiXPolyLine(ClientPtr client)
         free(origPts);
         return result;
     }
-    else
-        return Success;
+    return Success;
 }
 
 int

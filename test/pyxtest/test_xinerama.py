@@ -18,6 +18,8 @@ from proto.x11 import (
     CreatePixmapRequest,
     FreePixmapRequest,
     PolyFillRectangleRequest,
+    PolyPointRequest,
+    PolyLineRequest,
     SetClipRectanglesRequest,
     SetDashesRequest,
     ChangeSaveSetRequest,
@@ -1322,3 +1324,73 @@ class TestPanoramiXGeometryAndCirculate:
             if swapped:
                 swapped.close()
             native.close()
+
+
+class TestPanoramiXPolyPointAndPolyLine:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen", "0", "640x480x24",
+            "-screen", "1", "640x480x24",
+            "+xinerama", "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_poly_point_and_poly_line_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            if not native.query_extension(Extension.XINERAMA):
+                pytest.skip("XINERAMA extension not available")
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            gc = swapped.alloc_id()
+            swapped.send_request(
+                CreateGCRequest(
+                    cid=gc,
+                    drawable=swapped.root_window,
+                    values={1 << 2: 0x00FF0000},
+                )
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            swapped.send_request(
+                PolyPointRequest(drawable=swapped.root_window, gc=gc,
+                                 points=[(10, 10)])
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            swapped.send_request(
+                PolyLineRequest(
+                    drawable=swapped.root_window,
+                    gc=gc,
+                    points=[(20, 20), (40, 20)],
+                )
+            )
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            assert isinstance(swapped.recv_response(timeout=5.0), X11Reply)
+
+            def pixel_at(x, y):
+                native.send_request(
+                    GetImageRequest(drawable=native.root_window, x=x, y=y)
+                )
+                reply = native.recv_response(timeout=5.0)
+                assert isinstance(reply, X11Reply), f"GetImage failed: {reply}"
+                return int.from_bytes(
+                    reply.data[32:36],
+                    byteorder="little" if native._byte_order == "<" else "big",
+                )
+
+            # Xvfb's physical screens overlap; PanoramiXGetImage reads the
+            # last physical screen first, so this checks screen 2's root.
+            assert pixel_at(10, 10) == 0x00FF0000
+            assert pixel_at(30, 20) == 0x00FF0000
+            assert pixel_at(60, 20) == 0
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
+
