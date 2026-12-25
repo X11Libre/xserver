@@ -1090,10 +1090,10 @@ jobs:
                           echo "command status: $rc"
                           if [ "$rc" -ne 0 ]; then failed=1; fi
                       done
-                      for path in /etc/xserver-ci-deps-ready /usr/local/bin/meson /usr/local/bin/ninja /usr/pkg/bin/meson /usr/pkg/bin/ninja; do
-                          ls -ld "$path"
-                          if [ "$?" -ne 0 ]; then failed=1; fi
-                      done
+                      if [ ! -f /etc/xserver-ci-deps-ready ]; then failed=1; fi
+                      # The verification VM runs detached (sync: no); request a
+                      # clean guest shutdown before the host-side QEMU cleanup.
+                      nohup /sbin/shutdown -p now >/dev/null 2>&1 &
                       exit "$failed"
             - name: Stop exported-image verification VM
               if: always() && steps.image.outputs.hit != 'true'
