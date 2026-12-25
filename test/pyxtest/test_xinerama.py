@@ -1708,3 +1708,103 @@ class TestPanoramiXColorRequests:
 
         assert xvfb.is_alive, "Server crashed"
 
+
+
+class TestPanoramiXSwappedPrimitiveRequests:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen", "0", "640x480x24",
+            "-screen", "1", "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_swapped_primitive_requests(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            if not native.query_extension(Extension.XINERAMA):
+                pytest.skip("XINERAMA extension not available")
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            order = swapped._byte_order
+
+            def sync(client, name):
+                client.send_request(bytes((43, 0, 0, 1)))
+                response = client.recv_response(timeout=5.0)
+                assert isinstance(response, X11Reply), (
+                    f"{name} failed: {response}"
+                )
+
+            window = swapped.alloc_id()
+            swapped.send_request(CreateWindowRequest(
+                wid=window,
+                parent=swapped.root_window,
+                x=10,
+                y=10,
+                width=200,
+                height=60,
+                depth=swapped.root_depth,
+            ))
+            sync(swapped, "CreateWindow")
+            swapped.send_request(MapWindowRequest(window=window))
+
+            gc = swapped.alloc_id()
+            swapped.send_request(CreateGCRequest(
+                cid=gc,
+                drawable=window,
+                values={1 << 2: 0x00FF0000},
+            ))
+            sync(swapped, "MapWindow/CreateGC")
+
+            requests = [
+                (66, 0, "IIhhhh", (window, gc, 5, 5, 25, 5), "PolySegment"),
+                (67, 0, "IIhhhh", (window, gc, 35, 5, 20, 20), "PolyRectangle"),
+                (68, 0, "IIhhhhhh",
+                 (window, gc, 65, 5, 20, 20, 0, 23040), "PolyArc"),
+                (69, 0, "II BBH hhhhhh",
+                 (window, gc, 0, 0, 0, 100, 5, 120, 5, 110, 25), "FillPoly"),
+                (71, 0, "IIhhhhhh",
+                 (window, gc, 135, 5, 20, 20, 0, 23040), "PolyFillArc"),
+            ]
+            for opcode, second, fmt, values, name in requests:
+                body = struct.pack(f"{order}{fmt}", *values)
+                request = struct.pack(
+                    f"{order}BBH", opcode, second, (4 + len(body)) // 4
+                ) + body
+                swapped.send_request(request)
+                sync(swapped, name)
+
+            def pixel_at(x, y):
+                native.send_request(GetImageRequest(drawable=window, x=x, y=y))
+                response = native.recv_response(timeout=5.0)
+                assert isinstance(response, X11Reply), (
+                    f"GetImage({x}, {y}) failed: {response}"
+                )
+                return int.from_bytes(
+                    response.data[32:36],
+                    byteorder="little" if native._byte_order == "<" else "big",
+                )
+
+            assert pixel_at(15, 5) == 0x00FF0000
+            assert pixel_at(35, 5) == 0x00FF0000
+            def has_drawn_pixel(x, y, width, height):
+                native.send_request(GetImageRequest(
+                    drawable=window, x=x, y=y, width=width, height=height
+                ))
+                response = native.recv_response(timeout=5.0)
+                assert isinstance(response, X11Reply), (
+                    f"GetImage({x}, {y}, {width}, {height}) failed: {response}"
+                )
+                return any(response.data[32:])
+
+            assert has_drawn_pixel(65, 5, 20, 20), "PolyArc drew no pixels"
+            assert pixel_at(110, 10) == 0x00FF0000
+            assert pixel_at(145, 15) == 0x00FF0000
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()

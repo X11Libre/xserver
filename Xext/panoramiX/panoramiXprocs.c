@@ -1816,270 +1816,232 @@ PanoramiXPolyLine(ClientPtr client)
         return Success;
 }
 
-int
-PanoramiXPolySegment(ClientPtr client)
+int PanoramiXPolySegment(ClientPtr client)
 {
-    int result, nsegs, i;
     PanoramiXRes *gc, *draw;
     bool isRoot;
+    int result;
 
     X_REQUEST_HEAD_AT_LEAST(xPolySegmentReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_REST_CARD16();
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
     if (result != Success)
         return (result == BadValue) ? BadDrawable : result;
 
-    if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_PolySegment]) (client);
-
-    result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
-                                     client, DixReadAccess);
-    if (result != Success)
-        return result;
-
-    isRoot = IS_ROOT_DRAWABLE(draw);
-
-    nsegs = (client->req_len << 2) - sizeof(xPolySegmentReq);
+    int nsegs = (client->req_len << 2) - sizeof(xPolySegmentReq);
     if (nsegs & 4)
         return BadLength;
     nsegs >>= 3;
-    if (nsegs > 0) {
-        xSegment *origSegs = calloc(nsegs, sizeof(xSegment));
-        if (!origSegs)
-            return BadAlloc;
-        memcpy((char *) origSegs, (char *) &stuff[1], nsegs * sizeof(xSegment));
+    xSegment *segs = (xSegment *) &stuff[1];
+    if (IS_SHARED_PIXMAP(draw))
+        return DoPolySegmentReq(client, stuff->drawable, stuff->gc, nsegs,
+                                segs);
 
-        XINERAMA_FOR_EACH_SCREEN_FORWARD({
-            if (walkScreenIdx) /* skip on screen #0 */
-                memcpy(&stuff[1], origSegs, nsegs * sizeof(xSegment));
-
-            if (isRoot) {
-                int x_off = walkScreen->x;
-                int y_off = walkScreen->y;
-
-                if (x_off || y_off) {
-                    xSegment *segs = (xSegment *) &stuff[1];
-
-                    for (i = nsegs; i--; segs++) {
-                        segs->x1 -= x_off;
-                        segs->x2 -= x_off;
-                        segs->y1 -= y_off;
-                        segs->y2 -= y_off;
-                    }
-                }
-            }
-
-            stuff->drawable = draw->info[walkScreenIdx].id;
-            stuff->gc = gc->info[walkScreenIdx].id;
-            result = (*SavedProcVector[X_PolySegment]) (client);
-            if (result != Success)
-                break;
-        });
-
-        free(origSegs);
+    result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
+                                     client, DixReadAccess);
+    if (result != Success)
         return result;
-    }
-    else
+    if (!nsegs)
         return Success;
+
+    xSegment *origSegs = malloc((size_t) nsegs * sizeof(*origSegs));
+    if (!origSegs)
+        return BadAlloc;
+    memcpy(origSegs, segs, (size_t) nsegs * sizeof(*origSegs));
+    isRoot = IS_ROOT_DRAWABLE(draw);
+
+    XINERAMA_FOR_EACH_SCREEN_FORWARD({
+        if (walkScreenIdx)
+            memcpy(segs, origSegs, (size_t) nsegs * sizeof(*origSegs));
+        if (isRoot) {
+            for (int i = 0; i < nsegs; i++) {
+                segs[i].x1 -= walkScreen->x;
+                segs[i].x2 -= walkScreen->x;
+                segs[i].y1 -= walkScreen->y;
+                segs[i].y2 -= walkScreen->y;
+            }
+        }
+        result = DoPolySegmentReq(client, draw->info[walkScreenIdx].id,
+                                  gc->info[walkScreenIdx].id, nsegs, segs);
+        if (result != Success)
+            break;
+    });
+
+    free(origSegs);
+    return result;
 }
 
-int
-PanoramiXPolyRectangle(ClientPtr client)
+int PanoramiXPolyRectangle(ClientPtr client)
 {
-    int result, nrects, i;
     PanoramiXRes *gc, *draw;
     bool isRoot;
+    int result;
 
     X_REQUEST_HEAD_AT_LEAST(xPolyRectangleReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_REST_CARD16();
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
     if (result != Success)
         return (result == BadValue) ? BadDrawable : result;
 
-    if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_PolyRectangle]) (client);
-
-    result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
-                                     client, DixReadAccess);
-    if (result != Success)
-        return result;
-
-    isRoot = IS_ROOT_DRAWABLE(draw);
-
-    nrects = (client->req_len << 2) - sizeof(xPolyRectangleReq);
+    int nrects = (client->req_len << 2) - sizeof(xPolyRectangleReq);
     if (nrects & 4)
         return BadLength;
     nrects >>= 3;
-    if (nrects > 0) {
-        xRectangle *origRecs = calloc(nrects, sizeof(xRectangle));
-        if (!origRecs)
-            return BadAlloc;
-        memcpy((char *) origRecs, (char *) &stuff[1],
-               nrects * sizeof(xRectangle));
+    xRectangle *rects = (xRectangle *) &stuff[1];
+    if (IS_SHARED_PIXMAP(draw))
+        return DoPolyRectangleReq(client, stuff->drawable, stuff->gc, nrects,
+                                  rects);
 
-        XINERAMA_FOR_EACH_SCREEN_FORWARD({
-            if (walkScreenIdx) /* skip on screen #0 */
-                memcpy(&stuff[1], origRecs, nrects * sizeof(xRectangle));
-
-            if (isRoot) {
-                int x_off = walkScreen->x;
-                int y_off = walkScreen->y;
-
-                if (x_off || y_off) {
-                    xRectangle *rects = (xRectangle *) &stuff[1];
-
-                    for (i = nrects; i--; rects++) {
-                        rects->x -= x_off;
-                        rects->y -= y_off;
-                    }
-                }
-            }
-
-            stuff->drawable = draw->info[walkScreenIdx].id;
-            stuff->gc = gc->info[walkScreenIdx].id;
-            result = (*SavedProcVector[X_PolyRectangle]) (client);
-            if (result != Success)
-                break;
-        });
-
-        free(origRecs);
+    result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
+                                     client, DixReadAccess);
+    if (result != Success)
         return result;
-    }
-    else
+    if (!nrects)
         return Success;
+
+    xRectangle *origRects = malloc((size_t) nrects * sizeof(*origRects));
+    if (!origRects)
+        return BadAlloc;
+    memcpy(origRects, rects, (size_t) nrects * sizeof(*origRects));
+    isRoot = IS_ROOT_DRAWABLE(draw);
+
+    XINERAMA_FOR_EACH_SCREEN_FORWARD({
+        if (walkScreenIdx)
+            memcpy(rects, origRects, (size_t) nrects * sizeof(*origRects));
+        if (isRoot) {
+            for (int i = 0; i < nrects; i++) {
+                rects[i].x -= walkScreen->x;
+                rects[i].y -= walkScreen->y;
+            }
+        }
+        result = DoPolyRectangleReq(client, draw->info[walkScreenIdx].id,
+                                    gc->info[walkScreenIdx].id, nrects, rects);
+        if (result != Success)
+            break;
+    });
+
+    free(origRects);
+    return result;
 }
 
-int
-PanoramiXPolyArc(ClientPtr client)
+int PanoramiXPolyArc(ClientPtr client)
 {
-    int result, narcs, i;
     PanoramiXRes *gc, *draw;
     bool isRoot;
+    int result;
 
     X_REQUEST_HEAD_AT_LEAST(xPolyArcReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_REST_CARD16();
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
     if (result != Success)
         return (result == BadValue) ? BadDrawable : result;
 
-    if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_PolyArc]) (client);
-
-    result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
-                                     client, DixReadAccess);
-    if (result != Success)
-        return result;
-
-    isRoot = IS_ROOT_DRAWABLE(draw);
-
-    narcs = (client->req_len << 2) - sizeof(xPolyArcReq);
+    int narcs = (client->req_len << 2) - sizeof(xPolyArcReq);
     if (narcs % sizeof(xArc))
         return BadLength;
     narcs /= sizeof(xArc);
-    if (narcs > 0) {
-        xArc *origArcs = calloc(narcs, sizeof(xArc));
-        if (!origArcs)
-            return BadAlloc;
-        memcpy((char *) origArcs, (char *) &stuff[1], narcs * sizeof(xArc));
+    xArc *arcs = (xArc *) &stuff[1];
+    if (IS_SHARED_PIXMAP(draw))
+        return DoPolyArcReq(client, stuff->drawable, stuff->gc, narcs, arcs);
 
-        XINERAMA_FOR_EACH_SCREEN_FORWARD({
-            if (walkScreenIdx) /* skip screen #0 */
-                memcpy(&stuff[1], origArcs, narcs * sizeof(xArc));
-
-            if (isRoot) {
-                int x_off = walkScreen->x;
-                int y_off = walkScreen->y;
-
-                if (x_off || y_off) {
-                    xArc *arcs = (xArc *) &stuff[1];
-
-                    for (i = narcs; i--; arcs++) {
-                        arcs->x -= x_off;
-                        arcs->y -= y_off;
-                    }
-                }
-            }
-            stuff->drawable = draw->info[walkScreenIdx].id;
-            stuff->gc = gc->info[walkScreenIdx].id;
-            result = (*SavedProcVector[X_PolyArc]) (client);
-            if (result != Success)
-                break;
-        });
-
-        free(origArcs);
+    result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
+                                     client, DixReadAccess);
+    if (result != Success)
         return result;
-    }
-    else
+    if (!narcs)
         return Success;
+
+    xArc *origArcs = malloc((size_t) narcs * sizeof(*origArcs));
+    if (!origArcs)
+        return BadAlloc;
+    memcpy(origArcs, arcs, (size_t) narcs * sizeof(*origArcs));
+    isRoot = IS_ROOT_DRAWABLE(draw);
+
+    XINERAMA_FOR_EACH_SCREEN_FORWARD({
+        if (walkScreenIdx)
+            memcpy(arcs, origArcs, (size_t) narcs * sizeof(*origArcs));
+        if (isRoot) {
+            for (int i = 0; i < narcs; i++) {
+                arcs[i].x -= walkScreen->x;
+                arcs[i].y -= walkScreen->y;
+            }
+        }
+        result = DoPolyArcReq(client, draw->info[walkScreenIdx].id,
+                              gc->info[walkScreenIdx].id, narcs, arcs);
+        if (result != Success)
+            break;
+    });
+
+    free(origArcs);
+    return result;
 }
 
-int
-PanoramiXFillPoly(ClientPtr client)
+int PanoramiXFillPoly(ClientPtr client)
 {
-    int result, count;
     PanoramiXRes *gc, *draw;
     bool isRoot;
+    int result;
 
     X_REQUEST_HEAD_AT_LEAST(xFillPolyReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_REST_CARD16();
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
     if (result != Success)
         return (result == BadValue) ? BadDrawable : result;
 
+    int count = bytes_to_int32((client->req_len << 2) - sizeof(xFillPolyReq));
+    xPoint *points = (xPoint *) &stuff[1];
     if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_FillPoly]) (client);
+        return DoFillPolyReq(client, stuff->drawable, stuff->gc, stuff->shape,
+                             stuff->coordMode, count, points);
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixReadAccess);
     if (result != Success)
         return result;
+    if (!count)
+        return Success;
 
+    xPoint *origPoints = malloc((size_t) count * sizeof(*origPoints));
+    if (!origPoints)
+        return BadAlloc;
+    memcpy(origPoints, points, (size_t) count * sizeof(*origPoints));
     isRoot = IS_ROOT_DRAWABLE(draw);
 
-    count = bytes_to_int32((client->req_len << 2) - sizeof(xFillPolyReq));
-    if (count > 0) {
-        DDXPointPtr locPts = calloc(count, sizeof(xPoint));
-        if (!locPts)
-            return BadAlloc;
-        memcpy((char *) locPts, (char *) &stuff[1],
-               count * sizeof(xPoint));
-
-        XINERAMA_FOR_EACH_SCREEN_FORWARD({
-            if (walkScreenIdx) /* skip screen #0 */
-                memcpy(&stuff[1], locPts, count * sizeof(xPoint));
-
-            if (isRoot) {
-                int x_off = walkScreen->x;
-                int y_off = walkScreen->y;
-
-                if (x_off || y_off) {
-                    DDXPointPtr pnts = (DDXPointPtr) &stuff[1];
-                    int i = (stuff->coordMode == CoordModePrevious) ? 1 : count;
-
-                    while (i--) {
-                        pnts->x -= x_off;
-                        pnts->y -= y_off;
-                        pnts++;
-                    }
-                }
+    XINERAMA_FOR_EACH_SCREEN_FORWARD({
+        if (walkScreenIdx)
+            memcpy(points, origPoints, (size_t) count * sizeof(*origPoints));
+        if (isRoot) {
+            int npoints = (stuff->coordMode == CoordModePrevious) ? 1 : count;
+            for (int i = 0; i < npoints; i++) {
+                points[i].x -= walkScreen->x;
+                points[i].y -= walkScreen->y;
             }
+        }
+        result = DoFillPolyReq(client, draw->info[walkScreenIdx].id,
+                               gc->info[walkScreenIdx].id, stuff->shape,
+                               stuff->coordMode, count, points);
+        if (result != Success)
+            break;
+    });
 
-            stuff->drawable = draw->info[walkScreenIdx].id;
-            stuff->gc = gc->info[walkScreenIdx].id;
-            result = (*SavedProcVector[X_FillPoly]) (client);
-            if (result != Success)
-                break;
-        });
-
-        free(locPts);
-        return result;
-    }
-    else
-        return Success;
+    free(origPoints);
+    return result;
 }
 
 int
@@ -2155,70 +2117,61 @@ PanoramiXPolyFillRectangle(ClientPtr client)
         return Success;
 }
 
-int
-PanoramiXPolyFillArc(ClientPtr client)
+int PanoramiXPolyFillArc(ClientPtr client)
 {
     PanoramiXRes *gc, *draw;
     bool isRoot;
-    int result, narcs, i;
+    int result;
 
     X_REQUEST_HEAD_AT_LEAST(xPolyFillArcReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_REST_CARD16();
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
     if (result != Success)
         return (result == BadValue) ? BadDrawable : result;
 
+    int narcs = (client->req_len << 2) - sizeof(xPolyFillArcReq);
+    if (narcs % sizeof(xArc))
+        return BadLength;
+    narcs /= sizeof(xArc);
+    xArc *arcs = (xArc *) &stuff[1];
     if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_PolyFillArc]) (client);
+        return DoPolyFillArcReq(client, stuff->drawable, stuff->gc, narcs,
+                                arcs);
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixReadAccess);
     if (result != Success)
         return result;
+    if (!narcs)
+        return Success;
 
+    xArc *origArcs = malloc((size_t) narcs * sizeof(*origArcs));
+    if (!origArcs)
+        return BadAlloc;
+    memcpy(origArcs, arcs, (size_t) narcs * sizeof(*origArcs));
     isRoot = IS_ROOT_DRAWABLE(draw);
 
-    narcs = (client->req_len << 2) - sizeof(xPolyFillArcReq);
-    if (narcs % sizeof(xArc))
-        return BadLength;
-    narcs /= sizeof(xArc);
-    if (narcs > 0) {
-        xArc *origArcs = calloc(narcs, sizeof(xArc));
-        if (!origArcs)
-            return BadAlloc;
-        memcpy((char *) origArcs, (char *) &stuff[1], narcs * sizeof(xArc));
-
-        XINERAMA_FOR_EACH_SCREEN_FORWARD({
-            if (walkScreenIdx) /* skip screen #0 */
-                memcpy(&stuff[1], origArcs, narcs * sizeof(xArc));
-
-            if (isRoot) {
-                int x_off = walkScreen->x;
-                int y_off = walkScreen->y;
-
-                if (x_off || y_off) {
-                    xArc *arcs = (xArc *) &stuff[1];
-
-                    for (i = narcs; i--; arcs++) {
-                        arcs->x -= x_off;
-                        arcs->y -= y_off;
-                    }
-                }
+    XINERAMA_FOR_EACH_SCREEN_FORWARD({
+        if (walkScreenIdx)
+            memcpy(arcs, origArcs, (size_t) narcs * sizeof(*origArcs));
+        if (isRoot) {
+            for (int i = 0; i < narcs; i++) {
+                arcs[i].x -= walkScreen->x;
+                arcs[i].y -= walkScreen->y;
             }
+        }
+        result = DoPolyFillArcReq(client, draw->info[walkScreenIdx].id,
+                                  gc->info[walkScreenIdx].id, narcs, arcs);
+        if (result != Success)
+            break;
+    });
 
-            stuff->drawable = draw->info[walkScreenIdx].id;
-            stuff->gc = gc->info[walkScreenIdx].id;
-            result = (*SavedProcVector[X_PolyFillArc]) (client);
-            if (result != Success)
-                break;
-        });
-
-        free(origArcs);
-        return result;
-    }
-    else
-        return Success;
+    free(origArcs);
+    return result;
 }
 
 int
