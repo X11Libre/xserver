@@ -1848,105 +1848,61 @@ ProcPolyLine(ClientPtr client)
     return Success;
 }
 
-int
-ProcPolySegment(ClientPtr client)
+int ProcPolySegment(ClientPtr client)
 {
-    X_REQUEST_HEAD_AT_LEAST(xPolyPointReq);
-
+    X_REQUEST_HEAD_AT_LEAST(xPolySegmentReq);
     X_REQUEST_FIELD_CARD32(drawable);
     X_REQUEST_FIELD_CARD32(gc);
     X_REQUEST_REST_CARD16();
 
-    int nsegs;
-    GCPtr pGC;
-    DrawablePtr pDraw;
-
-    VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
-    nsegs = (client->req_len << 2) - sizeof(xPolySegmentReq);
+    int nsegs = (client->req_len << 2) - sizeof(xPolySegmentReq);
     if (nsegs & 4)
         return BadLength;
     nsegs >>= 3;
-    if (nsegs)
-        (*pGC->ops->PolySegment) (pDraw, pGC, nsegs, (xSegment *) &stuff[1]);
-    return Success;
+    return DoPolySegmentReq(client, stuff->drawable, stuff->gc, nsegs,
+                            (xSegment *) &stuff[1]);
 }
 
-int
-ProcPolyRectangle(ClientPtr client)
+int ProcPolyRectangle(ClientPtr client)
 {
-    X_REQUEST_HEAD_AT_LEAST(xPolyPointReq);
-
+    X_REQUEST_HEAD_AT_LEAST(xPolyRectangleReq);
     X_REQUEST_FIELD_CARD32(drawable);
     X_REQUEST_FIELD_CARD32(gc);
     X_REQUEST_REST_CARD16();
 
-    int nrects;
-    GCPtr pGC;
-    DrawablePtr pDraw;
-
-    VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
-    nrects = (client->req_len << 2) - sizeof(xPolyRectangleReq);
+    int nrects = (client->req_len << 2) - sizeof(xPolyRectangleReq);
     if (nrects & 4)
         return BadLength;
     nrects >>= 3;
-    if (nrects)
-        (*pGC->ops->PolyRectangle) (pDraw, pGC,
-                                    nrects, (xRectangle *) &stuff[1]);
-    return Success;
+    return DoPolyRectangleReq(client, stuff->drawable, stuff->gc, nrects,
+                              (xRectangle *) &stuff[1]);
 }
 
-int
-ProcPolyArc(ClientPtr client)
+int ProcPolyArc(ClientPtr client)
 {
-    X_REQUEST_HEAD_AT_LEAST(xPolyPointReq);
-
+    X_REQUEST_HEAD_AT_LEAST(xPolyArcReq);
     X_REQUEST_FIELD_CARD32(drawable);
     X_REQUEST_FIELD_CARD32(gc);
     X_REQUEST_REST_CARD16();
 
-    int narcs;
-    GCPtr pGC;
-    DrawablePtr pDraw;
-
-    VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
-    narcs = (client->req_len << 2) - sizeof(xPolyArcReq);
+    int narcs = (client->req_len << 2) - sizeof(xPolyArcReq);
     if (narcs % sizeof(xArc))
         return BadLength;
     narcs /= sizeof(xArc);
-    if (narcs)
-        (*pGC->ops->PolyArc) (pDraw, pGC, narcs, (xArc *) &stuff[1]);
-    return Success;
+    return DoPolyArcReq(client, stuff->drawable, stuff->gc, narcs,
+                        (xArc *) &stuff[1]);
 }
 
-int
-ProcFillPoly(ClientPtr client)
+int ProcFillPoly(ClientPtr client)
 {
-    int things;
-    GCPtr pGC;
-    DrawablePtr pDraw;
-
     X_REQUEST_HEAD_AT_LEAST(xFillPolyReq);
     X_REQUEST_FIELD_CARD32(drawable);
     X_REQUEST_FIELD_CARD32(gc);
     X_REQUEST_REST_CARD16();
-    if ((stuff->shape != Complex) && (stuff->shape != Nonconvex) &&
-        (stuff->shape != Convex)) {
-        client->errorValue = stuff->shape;
-        return BadValue;
-    }
-    if ((stuff->coordMode != CoordModeOrigin) &&
-        (stuff->coordMode != CoordModePrevious)) {
-        client->errorValue = stuff->coordMode;
-        return BadValue;
-    }
 
-    VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
-    things = bytes_to_int32((client->req_len << 2) - sizeof(xFillPolyReq));
-    if (things)
-        (*pGC->ops->FillPolygon) (pDraw, pGC, stuff->shape,
-                                  stuff->coordMode, things,
-                                  (DDXPointPtr) &stuff[1]);
-    return Success;
+    int count = bytes_to_int32((client->req_len << 2) - sizeof(xFillPolyReq));
+    return DoFillPolyReq(client, stuff->drawable, stuff->gc, stuff->shape,
+                         stuff->coordMode, count, (xPoint *) &stuff[1]);
 }
 
 int
@@ -1972,6 +1928,126 @@ DoPolyFillRectangleReq(ClientPtr client, XID drawable, XID gc,
     return Success;
 }
 
+int DoPolySegmentReq(ClientPtr client, XID drawable, XID gc,
+                     int nsegs, xSegment *segs)
+{
+    DrawablePtr pDraw;
+    GCPtr pGC;
+    int rc;
+
+    rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+    if (nsegs)
+        (*pGC->ops->PolySegment)(pDraw, pGC, nsegs, segs);
+    return Success;
+}
+
+int DoPolyRectangleReq(ClientPtr client, XID drawable, XID gc,
+                       int nrects, xRectangle *rects)
+{
+    DrawablePtr pDraw;
+    GCPtr pGC;
+    int rc;
+
+    rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+    if (nrects)
+        (*pGC->ops->PolyRectangle)(pDraw, pGC, nrects, rects);
+    return Success;
+}
+
+int DoPolyArcReq(ClientPtr client, XID drawable, XID gc,
+                 int narcs, xArc *arcs)
+{
+    DrawablePtr pDraw;
+    GCPtr pGC;
+    int rc;
+
+    rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+    if (narcs)
+        (*pGC->ops->PolyArc)(pDraw, pGC, narcs, arcs);
+    return Success;
+}
+
+int DoFillPolyReq(ClientPtr client, XID drawable, XID gc, CARD8 shape,
+                  CARD8 coordMode, int count, xPoint *points)
+{
+    DrawablePtr pDraw;
+    GCPtr pGC;
+    int rc;
+
+    if ((shape != Complex) && (shape != Nonconvex) && (shape != Convex)) {
+        client->errorValue = shape;
+        return BadValue;
+    }
+    if ((coordMode != CoordModeOrigin) && (coordMode != CoordModePrevious)) {
+        client->errorValue = coordMode;
+        return BadValue;
+    }
+
+    rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+    if (count)
+        (*pGC->ops->FillPolygon)(pDraw, pGC, shape, coordMode, count,
+                                 (DDXPointPtr) points);
+    return Success;
+}
+
+int DoPolyFillArcReq(ClientPtr client, XID drawable, XID gc,
+                     int narcs, xArc *arcs)
+{
+    DrawablePtr pDraw;
+    GCPtr pGC;
+    int rc;
+
+    rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+    if (narcs)
+        (*pGC->ops->PolyFillArc)(pDraw, pGC, narcs, arcs);
+    return Success;
+}
+
 int
 ProcPolyFillRectangle(ClientPtr client)
 {
@@ -1989,27 +2065,19 @@ ProcPolyFillRectangle(ClientPtr client)
                                   (xRectangle *) &stuff[1]);
 }
 
-int
-ProcPolyFillArc(ClientPtr client)
+int ProcPolyFillArc(ClientPtr client)
 {
-    X_REQUEST_HEAD_AT_LEAST(xPolyPointReq);
-
+    X_REQUEST_HEAD_AT_LEAST(xPolyFillArcReq);
     X_REQUEST_FIELD_CARD32(drawable);
     X_REQUEST_FIELD_CARD32(gc);
     X_REQUEST_REST_CARD16();
 
-    int narcs;
-    GCPtr pGC;
-    DrawablePtr pDraw;
-
-    VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
-    narcs = (client->req_len << 2) - sizeof(xPolyFillArcReq);
+    int narcs = (client->req_len << 2) - sizeof(xPolyFillArcReq);
     if (narcs % sizeof(xArc))
         return BadLength;
     narcs /= sizeof(xArc);
-    if (narcs)
-        (*pGC->ops->PolyFillArc) (pDraw, pGC, narcs, (xArc *) &stuff[1]);
-    return Success;
+    return DoPolyFillArcReq(client, stuff->drawable, stuff->gc, narcs,
+                            (xArc *) &stuff[1]);
 }
 
 /* 64-bit server notes: the protocol restricts padding of images to

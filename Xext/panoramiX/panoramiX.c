@@ -149,6 +149,11 @@ static int (*SavedSwappedAllocColorPlanesProc)(ClientPtr client);
 static int (*SavedSwappedFreeColorsProc)(ClientPtr client);
 static int (*SavedSwappedStoreColorsProc)(ClientPtr client);
 static int (*SavedSwappedStoreNamedColorProc)(ClientPtr client);
+static int (*SavedSwappedPolySegmentProc)(ClientPtr client);
+static int (*SavedSwappedPolyRectangleProc)(ClientPtr client);
+static int (*SavedSwappedPolyArcProc)(ClientPtr client);
+static int (*SavedSwappedFillPolyProc)(ClientPtr client);
+static int (*SavedSwappedPolyFillArcProc)(ClientPtr client);
 
 static DevPrivateKeyRec PanoramiXGCKeyRec;
 static DevPrivateKeyRec PanoramiXScreenKeyRec;
@@ -621,6 +626,16 @@ PanoramiXExtensionInit(void)
     SavedSwappedStoreNamedColorProc =
         SwappedProcVector[X_StoreNamedColor];
     SwappedProcVector[X_StoreNamedColor] = PanoramiXStoreNamedColor;
+    SavedSwappedPolySegmentProc = SwappedProcVector[X_PolySegment];
+    SwappedProcVector[X_PolySegment] = PanoramiXPolySegment;
+    SavedSwappedPolyRectangleProc = SwappedProcVector[X_PolyRectangle];
+    SwappedProcVector[X_PolyRectangle] = PanoramiXPolyRectangle;
+    SavedSwappedPolyArcProc = SwappedProcVector[X_PolyArc];
+    SwappedProcVector[X_PolyArc] = PanoramiXPolyArc;
+    SavedSwappedFillPolyProc = SwappedProcVector[X_FillPoly];
+    SwappedProcVector[X_FillPoly] = PanoramiXFillPoly;
+    SavedSwappedPolyFillArcProc = SwappedProcVector[X_PolyFillArc];
+    SwappedProcVector[X_PolyFillArc] = PanoramiXPolyFillArc;
 
     ProcVector[X_CreateWindow] = PanoramiXCreateWindow;
     ProcVector[X_ChangeWindowAttributes] = PanoramiXChangeWindowAttributes;
@@ -1008,6 +1023,11 @@ PanoramiXResetProc(ExtensionEntry * extEntry)
     SwappedProcVector[X_FreeColors] = SavedSwappedFreeColorsProc;
     SwappedProcVector[X_StoreColors] = SavedSwappedStoreColorsProc;
     SwappedProcVector[X_StoreNamedColor] = SavedSwappedStoreNamedColorProc;
+    SwappedProcVector[X_PolySegment] = SavedSwappedPolySegmentProc;
+    SwappedProcVector[X_PolyRectangle] = SavedSwappedPolyRectangleProc;
+    SwappedProcVector[X_PolyArc] = SavedSwappedPolyArcProc;
+    SwappedProcVector[X_FillPoly] = SavedSwappedFillPolyProc;
+    SwappedProcVector[X_PolyFillArc] = SavedSwappedPolyFillArcProc;
 }
 
 int
