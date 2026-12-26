@@ -52,6 +52,30 @@ while true; do
     exit "$rc"
 done
 
+# The hosted Ubuntu lanes deliberately use llvmpipe, which does not provide
+# the DMA-BUF export/native-fence extensions needed by the independent
+# consumer. Re-run only this integration test in strict mode so CI verifies
+# that the capability skip becomes a hard failure instead of silently passing.
+# If a future software stack supports the complete path, a real pass is valid.
+if [ "${LIBGL_ALWAYS_SOFTWARE:-0}" = "1" ] && [ "${GALLIUM_DRIVER:-}" = "llvmpipe" ]; then
+    for suffix in txt json junit.xml; do
+        if [ -f "$MESON_BUILDDIR/meson-logs/testlog.$suffix" ]; then
+            cp "$MESON_BUILDDIR/meson-logs/testlog.$suffix" "$MESON_BUILDDIR/meson-logs/testlog-full-suite.$suffix"
+        fi
+    done
+
+    strict_log="$MESON_BUILDDIR/meson-logs/testlog-hdr-strict.txt"
+    if IRIS_XEPHYR_HDR_REQUIRE_DMA=1 meson test -C "$MESON_BUILDDIR" --no-rebuild --print-errorlogs "Xephyr HDR DMA-BUF integration" > "$strict_log" 2>&1; then
+        echo "=== strict HDR DMA-BUF integration passed"
+    elif grep -Fq 'Xephyr HDR DMA-BUF integration: TRANSFORM_PASS;DMA_SKIP:' "$strict_log"; then
+        echo "=== strict HDR DMA-BUF mode correctly rejects unavailable DMA-BUF/native-fence support"
+    else
+        cat "$strict_log"
+        echo "=== strict HDR DMA-BUF mode failed for an unexpected reason" >&2
+        exit 1
+    fi
+fi
+
 .github/scripts/check-ddx-build.sh
 
 .github/scripts/manpages-check

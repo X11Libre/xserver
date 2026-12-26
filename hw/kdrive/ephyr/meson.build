@@ -64,6 +64,35 @@ xephyr_server = executable(
     install: true,
 )
 
+
+# Test-only binary exercising GLAMOR's real DMA-BUF and native-fence path.
+if host_machine.system() == 'linux' and build_glamor and get_option('tests') and libdrm_dep.found()
+    xephyr_hdr_integration_server = executable(
+        'Xephyr-hdr-integration-test',
+        srcs + ['../../../test/iris-xephyr-integration.c'],
+        c_args: ['-DIRIS_XEPHYR_HDR_INTEGRATION_TEST'],
+        include_directories: [
+            inc,
+            include_directories('../src')
+        ],
+        dependencies: xephyr_dep,
+        link_with: [
+            libxserver_main,
+            libxserver_exa,
+            xephyr_glamor,
+            kdrive,
+            libxserver_fb,
+            libxserver,
+            libxserver_config,
+            libxserver_xkeyboard_stubs,
+            libxserver_xi_stubs,
+            libxserver_glx,
+            libglxvnd,
+        ],
+        install: false,
+    )
+endif
+
 xephyr_man = configure_file(
     input: 'man/Xephyr.man',
     output: 'Xephyr.1',
