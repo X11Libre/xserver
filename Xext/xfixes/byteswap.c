@@ -17,6 +17,7 @@ void XFixesSwapSelectionNotifyEvent(xEvent* _from, xEvent* _to)
     xXFixesSelectionNotifyEvent *to = (xXFixesSelectionNotifyEvent*) _to;
 
     to->type = from->type;
+    to->subtype = from->subtype;
     cpswaps(from->sequenceNumber, to->sequenceNumber);
     cpswapl(from->window, to->window);
     cpswapl(from->owner, to->owner);
