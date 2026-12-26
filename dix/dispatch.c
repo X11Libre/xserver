@@ -2091,13 +2091,65 @@ int ProcPolyFillArc(ClientPtr client)
  * Also, we need to make sure that the image is aligned on a 64-bit
  * boundary, even if the scanlines are padded to our satisfaction.
  */
-int
-ProcPutImage(ClientPtr client)
+int DoPutImageReq(ClientPtr client, XID drawable, XID gc, CARD8 depth,
+              int dstX, int dstY, int width, int height,
+              CARD8 leftPad, CARD8 format, char *image)
 {
     GCPtr pGC;
     DrawablePtr pDraw;
-    char *tmpImage;
+    int rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
 
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+
+    size_t length;                /* length of scanline server padded */
+
+    if (format == XYBitmap) {
+        if ((depth != 1) ||
+            (leftPad >= (unsigned int) screenInfo.bitmapScanlinePad))
+            return BadMatch;
+        length = BitmapBytePad(width + leftPad);
+    }
+    else if (format == XYPixmap) {
+        if ((pDraw->depth != depth) ||
+            (leftPad >= (unsigned int) screenInfo.bitmapScanlinePad))
+            return BadMatch;
+        length = BitmapBytePad(width + leftPad);
+        length *= depth;
+    }
+    else if (format == ZPixmap) {
+        if ((pDraw->depth != depth) || (leftPad != 0))
+            return BadMatch;
+        length = PixmapBytePad(width, depth);
+    }
+    else {
+        client->errorValue = format;
+        return BadValue;
+    }
+
+    if (height != 0 && length >= (INT32_MAX / height))
+        return BadLength;
+
+    if ((bytes_to_int32(length * height) +
+         bytes_to_int32(sizeof(xPutImageReq))) != client->req_len)
+        return BadLength;
+
+    (*pGC->ops->PutImage) (pDraw, pGC, depth, dstX, dstY,
+                           width, height, leftPad, format, image);
+
+    return Success;
+}
+
+int
+ProcPutImage(ClientPtr client)
+{
     X_REQUEST_HEAD_AT_LEAST(xPutImageReq);
     X_REQUEST_FIELD_CARD32(drawable);
     X_REQUEST_FIELD_CARD32(gc);
@@ -2105,48 +2157,10 @@ ProcPutImage(ClientPtr client)
     X_REQUEST_FIELD_CARD16(height);
     X_REQUEST_FIELD_CARD16(dstX);
     X_REQUEST_FIELD_CARD16(dstY);
-    VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
 
-    size_t length;                /* length of scanline server padded */
-
-    if (stuff->format == XYBitmap) {
-        if ((stuff->depth != 1) ||
-            (stuff->leftPad >= (unsigned int) screenInfo.bitmapScanlinePad))
-            return BadMatch;
-        length = BitmapBytePad(stuff->width + stuff->leftPad);
-    }
-    else if (stuff->format == XYPixmap) {
-        if ((pDraw->depth != stuff->depth) ||
-            (stuff->leftPad >= (unsigned int) screenInfo.bitmapScanlinePad))
-            return BadMatch;
-        length = BitmapBytePad(stuff->width + stuff->leftPad);
-        length *= stuff->depth;
-    }
-    else if (stuff->format == ZPixmap) {
-        if ((pDraw->depth != stuff->depth) || (stuff->leftPad != 0))
-            return BadMatch;
-        length = PixmapBytePad(stuff->width, stuff->depth);
-    }
-    else {
-        client->errorValue = stuff->format;
-        return BadValue;
-    }
-
-    tmpImage = (char *) &stuff[1];
-    size_t lengthProto = length; /* length of scanline protocol padded */
-
-    if (stuff->height != 0 && lengthProto >= (INT32_MAX / stuff->height))
-        return BadLength;
-
-    if ((bytes_to_int32(lengthProto * stuff->height) +
-         bytes_to_int32(sizeof(xPutImageReq))) != client->req_len)
-        return BadLength;
-
-    (*pGC->ops->PutImage) (pDraw, pGC, stuff->depth, stuff->dstX, stuff->dstY,
-                           stuff->width, stuff->height,
-                           stuff->leftPad, stuff->format, tmpImage);
-
-    return Success;
+    return DoPutImageReq(client, stuff->drawable, stuff->gc, stuff->depth,
+                         stuff->dstX, stuff->dstY, stuff->width, stuff->height,
+                         stuff->leftPad, stuff->format, (char *) &stuff[1]);
 }
 
 /* size of buffer to use with GetImage, measured in bytes. There's obviously
@@ -2155,7 +2169,7 @@ ProcPutImage(ClientPtr client)
  */
 #define IMAGE_BUFSIZE                (64*1024)
 
-static int
+int
 DoGetImage(ClientPtr client, int format, Drawable drawable,
            int x, int y, int width, int height,
            Mask planemask)

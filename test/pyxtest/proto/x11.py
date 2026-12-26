@@ -894,6 +894,30 @@ class PolyFillRectangleRequest:
 
 
 @dataclass
+class PutImageRequest:
+    """X11 PutImage request (opcode 72)."""
+
+    drawable: int
+    gc: int
+    width: int
+    height: int
+    dst_x: int
+    dst_y: int
+    data: bytes
+    depth: int = 24
+    format: int = 2
+    left_pad: int = 0
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        return struct.pack(
+            f"{byte_order}BBHIIHHhhBBH",
+            72, self.format, (24 + len(self.data)) // 4,
+            self.drawable, self.gc, self.width, self.height,
+            self.dst_x, self.dst_y, self.left_pad, self.depth, 0,
+        ) + self.data
+
+
+@dataclass
 class GetImageRequest:
     """X11 GetImage request (opcode 73)."""
 

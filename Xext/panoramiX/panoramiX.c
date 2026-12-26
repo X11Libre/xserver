@@ -137,6 +137,8 @@ static int (*SavedSwappedDestroySubwindowsProc)(ClientPtr client);
 static int (*SavedSwappedConfigureWindowProc)(ClientPtr client);
 static int (*SavedSwappedChangeWindowAttributesProc)(ClientPtr client);
 static int (*SavedSwappedReparentWindowProc)(ClientPtr client);
+static int (*SavedSwappedPutImageProc)(ClientPtr client);
+static int (*SavedSwappedGetImageProc)(ClientPtr client);
 static int (*SavedSwappedCreateColormapProc)(ClientPtr client);
 static int (*SavedSwappedCopyColormapAndFreeProc)(ClientPtr client);
 static int (*SavedSwappedFreeColormapProc)(ClientPtr client);
@@ -592,6 +594,10 @@ PanoramiXExtensionInit(void)
         PanoramiXChangeWindowAttributes;
     SavedSwappedReparentWindowProc = SwappedProcVector[X_ReparentWindow];
     SwappedProcVector[X_ReparentWindow] = PanoramiXReparentWindow;
+    SavedSwappedPutImageProc = SwappedProcVector[X_PutImage];
+    SwappedProcVector[X_PutImage] = PanoramiXPutImage;
+    SavedSwappedGetImageProc = SwappedProcVector[X_GetImage];
+    SwappedProcVector[X_GetImage] = PanoramiXGetImage;
     SavedSwappedCreateColormapProc = SwappedProcVector[X_CreateColormap];
     SwappedProcVector[X_CreateColormap] = PanoramiXCreateColormap;
     SavedSwappedCopyColormapAndFreeProc =
@@ -1010,6 +1016,8 @@ PanoramiXResetProc(ExtensionEntry * extEntry)
     SwappedProcVector[X_ChangeWindowAttributes] =
         SavedSwappedChangeWindowAttributesProc;
     SwappedProcVector[X_ReparentWindow] = SavedSwappedReparentWindowProc;
+    SwappedProcVector[X_PutImage] = SavedSwappedPutImageProc;
+    SwappedProcVector[X_GetImage] = SavedSwappedGetImageProc;
     SwappedProcVector[X_CreateColormap] = SavedSwappedCreateColormapProc;
     SwappedProcVector[X_CopyColormapAndFree] =
         SavedSwappedCopyColormapAndFreeProc;
