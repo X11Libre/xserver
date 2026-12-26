@@ -8,7 +8,9 @@
 
 set -e
 
-./.github/scripts/solaris/install-pkg.sh
+if [ ! -f /etc/xserver-ci-deps-ready ]; then
+    ./.github/scripts/solaris/install-pkg.sh
+fi
 
 echo "--> running xserver build ...."
 
@@ -32,3 +34,5 @@ meson compile -v -C "$MESON_BUILDDIR" $jobcount $ninja_args
 # tests not wired up for this platform yet
 # meson test -C "$MESON_BUILDDIR" --print-errorlogs $MESON_TEST_ARGS
 meson install --no-rebuild -C "$MESON_BUILDDIR" $MESON_INSTALL_ARGS
+
+printf 'success\n' > .ci-vm-build-success

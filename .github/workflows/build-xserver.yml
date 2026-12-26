@@ -3,6 +3,7 @@
 name: Build X servers
 
 permissions:
+    actions: write
     contents: write
 
 env:
@@ -12,6 +13,7 @@ env:
     GOXPROTO_REF:    v0.0.8
 
 on:
+
     push:
         branches:
             - master
@@ -19,6 +21,7 @@ on:
             - 'qemu/**'
         tags:
             - '**'
+
     pull_request:
 
 # If a ref is pushed again (or a PR gets a new commit) while its previous run is
@@ -29,6 +32,7 @@ concurrency:
     cancel-in-progress: true
 
 jobs:
+
     xserver-build-ubuntu-no-gbm:
         needs: ubuntu-deps-image
         if: >-
@@ -181,9 +185,9 @@ jobs:
                   echo "::endgroup::"
                   exit "$rc"
 
-            # Xephyr's glamor Xv adaptor advertises NV12.  Exercise it under
+            # Xephyr's glamor Xv adaptor advertises NV12. Exercise it under
             # llvmpipe so Xv regression tests can run against a real Xv server
-            # without a physical GPU or an Xwayland dependency.
+            # without physical GPU hardware or an Xwayland dependency.
             - name: XVideo NV12 runtime test (Xephyr glamor)
               run: |
                   apt-get update
@@ -272,6 +276,7 @@ jobs:
     # Xorg and the library modules of the base and head commits (warnings,
     # green) and turns red when that comparison itself breaks. Tags skip it;
     # the driver jobs always run for tags.
+
     abi-changes-check:
         runs-on: ubuntu-latest
         needs: ubuntu-deps-image
@@ -991,6 +996,488 @@ jobs:
             - name: Verify the prepared VM image can be pulled
               run: docker pull "ghcr.io/x11libre/xserver-freebsd-vm-image:${{ steps.tag.outputs.tag }}"
 
+    dragonflybsd-deps-vm-image:
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        concurrency:
+            group: dragonflybsd-deps-vm-image-${{ github.event.pull_request.head.ref || github.ref_name }}
+            cancel-in-progress: false
+        permissions:
+            actions: write
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Compute prepared VM image fingerprint
+              id: tag
+              shell: bash
+              run: set -euo pipefail; echo "tag=$(./.github/scripts/vm-image/image-fingerprint.sh dragonflybsd 6.4.2 4ab776fa9f914fbea72f13715b451e77e7ef5c41 2.0.7 .github/scripts/vm-image/image-fingerprint.sh .github/scripts/vm-image/prepare-vm-image.sh .github/scripts/DragonFlyBSD/install-pkg.sh .github/scripts/vm-image/stop-qemu.sh .github/scripts/vm-image/export-prepared-image.sh .github/docker/prepared-vm-image/Dockerfile)" >> "$GITHUB_OUTPUT"
+            - name: Check whether the prepared VM image already exists
+              id: image
+              shell: bash
+              run: |
+                  img="ghcr.io/x11libre/xserver-dragonflybsd-vm-image"
+                  if docker manifest inspect "$img:${{ steps.tag.outputs.tag }}" >/dev/null 2>&1 &&
+                     docker pull "$img:${{ steps.tag.outputs.tag }}" >/dev/null 2>&1; then
+                      echo "hit=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "hit=false" >> "$GITHUB_OUTPUT"
+                  fi
+            - name: Prepare dragonflybsd VM image
+              if: steps.image.outputs.hit != 'true'
+              uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
+              with:
+                  release: "6.4.2"
+                  sync: scp
+                  copyback: false
+                  data-dir: ${{ runner.temp }}/vmactions-data
+                  disable-cache: false
+                  cache-dir: ${{ runner.temp }}/vmactions-cache
+                  prepare: ./.github/scripts/vm-image/prepare-vm-image.sh
+                  cache-after-prepare: true
+                  run: |
+                      set -eu
+                      command -v meson
+                      command -v ninja
+                      pkg-config --version
+                      test -f /etc/xserver-ci-deps-ready
+            - name: Export prepared dragonflybsd VM image after stopping QEMU
+              if: steps.image.outputs.hit != 'true'
+              env:
+                  VM_IMAGE_CACHE_DIR: ${{ runner.temp }}/vmactions-cache
+              run: sh ./.github/scripts/vm-image/export-prepared-image.sh dragonflybsd 2.0.7 6.4.2 "$RUNNER_TEMP/vm-image-context"
+            - name: Seed exported dragonflybsd image for boot verification
+              if: steps.image.outputs.hit != 'true'
+              run: |
+                  data_dir="$RUNNER_TEMP/vmactions-export-verify"
+                  mkdir -p "$data_dir/dragonflybsd/v2.0.7"
+                  cp "$RUNNER_TEMP/vm-image-context/vm-image.qcow2" "$data_dir/dragonflybsd/v2.0.7/dragonflybsd-6.4.2.qcow2"
+            - name: Verify exported dragonflybsd image boots
+              if: steps.image.outputs.hit != 'true'
+              uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
+              with:
+                  release: "6.4.2"
+                  data-dir: ${{ runner.temp }}/vmactions-export-verify
+                  disable-cache: true
+                  debug: true
+                  sync: no
+                  run: |
+                      set +e
+                      failed=0
+                      echo "=== exported VM image diagnostic ==="
+                      echo "PATH=$PATH"
+                      uname -a
+                      id
+                      for cmd in meson ninja pkg-config; do
+                          printf '%s: ' "$cmd"
+                          command -v "$cmd"
+                          rc=$?
+                          echo "command status: $rc"
+                          if [ "$rc" -ne 0 ]; then failed=1; fi
+                      done
+                      if [ ! -f /etc/xserver-ci-deps-ready ]; then failed=1; fi
+                      # The verification VM runs detached (sync: no); request a
+                      # clean guest shutdown before the host-side QEMU cleanup.
+                      nohup /sbin/shutdown -p now >/dev/null 2>&1 &
+                      exit "$failed"
+            - name: Stop exported-image verification VM
+              if: always() && steps.image.outputs.hit != 'true'
+              run: sh ./.github/scripts/vm-image/stop-qemu.sh
+            - name: Publish prepared VM image to GHCR
+              if: steps.image.outputs.hit != 'true'
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  src="$RUNNER_TEMP/vm-image-context/vm-image.qcow2"
+                  test -s "$src"
+                  context="$RUNNER_TEMP/vm-image-context"
+                  mkdir -p "$context"
+                  # vmactions leaves its cache archive in the workspace; free it and the source image before Docker uploads the large context.
+                  rm -f "$GITHUB_WORKSPACE/cache.tzst" "$GITHUB_WORKSPACE/manifest.txt"
+                  rm -rf "$RUNNER_TEMP/vmactions-data" "$RUNNER_TEMP/vmactions-cache"
+                  cp ".github/docker/prepared-vm-image/Dockerfile" "$context/Dockerfile"
+                  img="ghcr.io/x11libre/xserver-dragonflybsd-vm-image"
+                  tag="${{ steps.tag.outputs.tag }}"
+                  docker build --progress=plain --pull --no-cache -t "$img:$tag" "$context"
+                  docker push "$img:$tag"
+            - name: Verify the prepared VM image can be pulled
+              run: docker pull "ghcr.io/x11libre/xserver-dragonflybsd-vm-image:${{ steps.tag.outputs.tag }}"
+            - name: Cancel remaining workflow after failure
+              if: failure()
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
+    netbsd-deps-vm-image:
+        needs: dragonflybsd-deps-vm-image
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        concurrency:
+            group: netbsd-deps-vm-image-${{ github.event.pull_request.head.ref || github.ref_name }}
+            cancel-in-progress: false
+        permissions:
+            actions: write
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Compute prepared VM image fingerprint
+              id: tag
+              shell: bash
+              run: set -euo pipefail; echo "tag=$(./.github/scripts/vm-image/image-fingerprint.sh netbsd 11.0 20ee93a005c9fc78743e6e05269f4cb023b87413 2.2.6 .github/scripts/vm-image/image-fingerprint.sh .github/scripts/vm-image/prepare-vm-image.sh .github/scripts/netbsd/install-pkg.sh .github/scripts/util.sh .github/scripts/conf.sh .github/scripts/git-smart-checkout.sh .github/scripts/vm-image/stop-qemu.sh .github/scripts/vm-image/export-prepared-image.sh .github/docker/prepared-vm-image/Dockerfile)" >> "$GITHUB_OUTPUT"
+            - name: Check whether the prepared VM image already exists
+              id: image
+              shell: bash
+              run: |
+                  img="ghcr.io/x11libre/xserver-netbsd-vm-image-v2"
+                  if docker manifest inspect "$img:${{ steps.tag.outputs.tag }}" >/dev/null 2>&1 &&
+                     docker pull "$img:${{ steps.tag.outputs.tag }}" >/dev/null 2>&1; then
+                      echo "hit=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "hit=false" >> "$GITHUB_OUTPUT"
+                  fi
+            - name: Prepare netbsd VM image
+              if: steps.image.outputs.hit != 'true'
+              uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
+              with:
+                  release: "11.0"
+                  data-dir: ${{ runner.temp }}/vmactions-data
+                  disable-cache: false
+                  cache-dir: ${{ runner.temp }}/vmactions-cache
+                  cache-after-prepare: true
+                  prepare: ./.github/scripts/vm-image/prepare-vm-image.sh
+                  run: command -v meson && command -v ninja && pkg-config --version && test -f /etc/xserver-ci-deps-ready
+            - name: Export prepared netbsd VM image after stopping QEMU
+              if: steps.image.outputs.hit != 'true'
+              env:
+                  VM_IMAGE_CACHE_DIR: ${{ runner.temp }}/vmactions-cache
+              run: sh ./.github/scripts/vm-image/export-prepared-image.sh netbsd 2.2.6 11.0 "$RUNNER_TEMP/vm-image-context"
+            - name: Seed exported netbsd image for boot verification
+              if: steps.image.outputs.hit != 'true'
+              run: |
+                  data_dir="$RUNNER_TEMP/vmactions-export-verify"
+                  mkdir -p "$data_dir/netbsd/v2.2.6"
+                  cp "$RUNNER_TEMP/vm-image-context/vm-image.qcow2" "$data_dir/netbsd/v2.2.6/netbsd-11.0.qcow2"
+            - name: Verify exported netbsd image boots
+              if: steps.image.outputs.hit != 'true'
+              uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
+              with:
+                  release: "11.0"
+                  data-dir: ${{ runner.temp }}/vmactions-export-verify
+                  disable-cache: true
+                  debug: true
+                  sync: no
+                  run: |
+                      set +e
+                      failed=0
+                      echo "=== exported VM image diagnostic ==="
+                      echo "PATH=$PATH"
+                      uname -a
+                      id
+                      for cmd in meson ninja pkg-config; do
+                          printf '%s: ' "$cmd"
+                          command -v "$cmd"
+                          rc=$?
+                          echo "command status: $rc"
+                          if [ "$rc" -ne 0 ]; then failed=1; fi
+                      done
+                      for path in /etc/xserver-ci-deps-ready /usr/local/bin/meson /usr/local/bin/ninja /usr/pkg/bin/meson /usr/pkg/bin/ninja; do
+                          ls -ld "$path"
+                          if [ "$?" -ne 0 ]; then failed=1; fi
+                      done
+                      exit "$failed"
+            - name: Stop exported-image verification VM
+              if: always() && steps.image.outputs.hit != 'true'
+              run: sh ./.github/scripts/vm-image/stop-qemu.sh
+            - name: Publish prepared VM image to GHCR
+              if: steps.image.outputs.hit != 'true'
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  src="$RUNNER_TEMP/vm-image-context/vm-image.qcow2"
+                  test -s "$src"
+                  context="$RUNNER_TEMP/vm-image-context"
+                  mkdir -p "$context"
+                  # vmactions leaves its cache archive in the workspace; free it and the source image before Docker uploads the large context.
+                  rm -f "$GITHUB_WORKSPACE/cache.tzst" "$GITHUB_WORKSPACE/manifest.txt"
+                  rm -rf "$RUNNER_TEMP/vmactions-data" "$RUNNER_TEMP/vmactions-cache"
+                  cp ".github/docker/prepared-vm-image/Dockerfile" "$context/Dockerfile"
+                  img="ghcr.io/x11libre/xserver-netbsd-vm-image-v2"
+                  tag="${{ steps.tag.outputs.tag }}"
+                  docker build --progress=plain --pull --no-cache -t "$img:$tag" "$context"
+                  docker push "$img:$tag"
+            - name: Verify the prepared VM image can be pulled
+              run: docker pull "ghcr.io/x11libre/xserver-netbsd-vm-image-v2:${{ steps.tag.outputs.tag }}"
+            - name: Cancel remaining workflow after failure
+              if: failure()
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
+    openbsd-deps-vm-image:
+        needs: netbsd-deps-vm-image
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        concurrency:
+            group: openbsd-deps-vm-image-${{ github.event.pull_request.head.ref || github.ref_name }}
+            cancel-in-progress: false
+        permissions:
+            actions: write
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Compute prepared VM image fingerprint
+              id: tag
+              shell: bash
+              run: set -euo pipefail; echo "tag=$(./.github/scripts/vm-image/image-fingerprint.sh openbsd 8.0 f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3 2.1.1 .github/scripts/vm-image/image-fingerprint.sh .github/scripts/vm-image/prepare-vm-image.sh .github/scripts/openbsd/install-pkg.sh .github/scripts/vm-image/stop-qemu.sh .github/scripts/vm-image/export-prepared-image.sh .github/docker/prepared-vm-image/Dockerfile)" >> "$GITHUB_OUTPUT"
+            - name: Check whether the prepared VM image already exists
+              id: image
+              shell: bash
+              run: |
+                  img="ghcr.io/x11libre/xserver-openbsd-vm-image"
+                  if docker manifest inspect "$img:${{ steps.tag.outputs.tag }}" >/dev/null 2>&1 &&
+                     docker pull "$img:${{ steps.tag.outputs.tag }}" >/dev/null 2>&1; then
+                      echo "hit=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "hit=false" >> "$GITHUB_OUTPUT"
+                  fi
+            - name: Prepare openbsd VM image
+              if: steps.image.outputs.hit != 'true'
+              uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
+              with:
+                  release: "8.0"
+                  data-dir: ${{ runner.temp }}/vmactions-data
+                  disable-cache: false
+                  cache-dir: ${{ runner.temp }}/vmactions-cache
+                  cache-after-prepare: true
+                  prepare: ./.github/scripts/vm-image/prepare-vm-image.sh
+                  run: command -v meson && command -v ninja && pkg-config --version && test -f /etc/xserver-ci-deps-ready
+            - name: Export prepared openbsd VM image after stopping QEMU
+              if: steps.image.outputs.hit != 'true'
+              env:
+                  VM_IMAGE_CACHE_DIR: ${{ runner.temp }}/vmactions-cache
+              run: sh ./.github/scripts/vm-image/export-prepared-image.sh openbsd 2.1.1 8.0 "$RUNNER_TEMP/vm-image-context"
+            - name: Seed exported openbsd image for boot verification
+              if: steps.image.outputs.hit != 'true'
+              run: |
+                  data_dir="$RUNNER_TEMP/vmactions-export-verify"
+                  mkdir -p "$data_dir/openbsd/v2.1.1"
+                  cp "$RUNNER_TEMP/vm-image-context/vm-image.qcow2" "$data_dir/openbsd/v2.1.1/openbsd-8.0.qcow2"
+            - name: Verify exported openbsd image boots
+              if: steps.image.outputs.hit != 'true'
+              uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
+              with:
+                  release: "8.0"
+                  data-dir: ${{ runner.temp }}/vmactions-export-verify
+                  disable-cache: true
+                  debug: true
+                  sync: no
+                  run: |
+                      set +e
+                      failed=0
+                      echo "=== exported VM image diagnostic ==="
+                      echo "PATH=$PATH"
+                      uname -a
+                      id
+                      for cmd in meson ninja pkg-config; do
+                          printf '%s: ' "$cmd"
+                          command -v "$cmd"
+                          rc=$?
+                          echo "command status: $rc"
+                          if [ "$rc" -ne 0 ]; then failed=1; fi
+                      done
+                      for path in /etc/xserver-ci-deps-ready /usr/local/bin/meson /usr/local/bin/ninja /usr/pkg/bin/meson /usr/pkg/bin/ninja; do
+                          ls -ld "$path"
+                          if [ "$?" -ne 0 ]; then failed=1; fi
+                      done
+                      exit "$failed"
+            - name: Stop exported-image verification VM
+              if: always() && steps.image.outputs.hit != 'true'
+              run: sh ./.github/scripts/vm-image/stop-qemu.sh
+            - name: Publish prepared VM image to GHCR
+              if: steps.image.outputs.hit != 'true'
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  src="$RUNNER_TEMP/vm-image-context/vm-image.qcow2"
+                  test -s "$src"
+                  context="$RUNNER_TEMP/vm-image-context"
+                  mkdir -p "$context"
+                  # vmactions leaves its cache archive in the workspace; free it and the source image before Docker uploads the large context.
+                  rm -f "$GITHUB_WORKSPACE/cache.tzst" "$GITHUB_WORKSPACE/manifest.txt"
+                  rm -rf "$RUNNER_TEMP/vmactions-data" "$RUNNER_TEMP/vmactions-cache"
+                  cp ".github/docker/prepared-vm-image/Dockerfile" "$context/Dockerfile"
+                  img="ghcr.io/x11libre/xserver-openbsd-vm-image"
+                  tag="${{ steps.tag.outputs.tag }}"
+                  docker build --progress=plain --pull --no-cache -t "$img:$tag" "$context"
+                  docker push "$img:$tag"
+            - name: Verify the prepared VM image can be pulled
+              run: docker pull "ghcr.io/x11libre/xserver-openbsd-vm-image:${{ steps.tag.outputs.tag }}"
+            - name: Cancel remaining workflow after failure
+              if: failure()
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
+    openindiana-deps-vm-image:
+        needs: openbsd-deps-vm-image
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
+        runs-on: ubuntu-latest
+        timeout-minutes: 120
+        concurrency:
+            group: openindiana-deps-vm-image-${{ github.event.pull_request.head.ref || github.ref_name }}
+            cancel-in-progress: false
+        permissions:
+            actions: write
+            contents: read
+            packages: write
+        outputs:
+            tag: ${{ steps.tag.outputs.tag }}
+        steps:
+            - uses: actions/checkout@v6
+            - name: Reclaim runner disk space for the OpenIndiana VM image
+              run: |
+                  sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache/CodeQL /usr/local/share/powershell
+                  sudo apt-get clean
+                  df -h "$RUNNER_TEMP"
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Compute prepared VM image fingerprint
+              id: tag
+              shell: bash
+              run: set -euo pipefail; echo "tag=$(./.github/scripts/vm-image/image-fingerprint.sh openindiana 202604-build b0669479e0325a25198dc7ed2a4b6089e98f91b3 2.1.5 .github/scripts/vm-image/image-fingerprint.sh .github/scripts/vm-image/prepare-vm-image.sh .github/scripts/solaris/install-pkg.sh .github/scripts/vm-image/stop-qemu.sh .github/scripts/vm-image/export-prepared-image.sh .github/docker/prepared-vm-image/Dockerfile)" >> "$GITHUB_OUTPUT"
+            - name: Check whether the prepared VM image already exists
+              id: image
+              shell: bash
+              run: |
+                  img="ghcr.io/x11libre/xserver-openindiana-vm-image-v2"
+                  if docker manifest inspect "$img:${{ steps.tag.outputs.tag }}" >/dev/null 2>&1 &&
+                     docker pull "$img:${{ steps.tag.outputs.tag }}" >/dev/null 2>&1; then
+                      echo "hit=true" >> "$GITHUB_OUTPUT"
+                  else
+                      echo "hit=false" >> "$GITHUB_OUTPUT"
+                  fi
+            - name: Prepare openindiana VM image
+              if: steps.image.outputs.hit != 'true'
+              uses: vmactions/openindiana-vm@b0669479e0325a25198dc7ed2a4b6089e98f91b3
+              with:
+                  release: "202604-build"
+                  data-dir: /tmp/vmactions-data
+                  disable-cache: false
+                  cache-dir: /tmp/vmactions-cache
+                  cache-after-prepare: true
+                  prepare: ./.github/scripts/vm-image/prepare-vm-image.sh
+                  run: command -v meson && command -v ninja && pkg-config --version && test -f /etc/xserver-ci-deps-ready
+            - name: Export prepared openindiana VM image after stopping QEMU
+              if: steps.image.outputs.hit != 'true'
+              env:
+                  VM_IMAGE_CACHE_DIR: /tmp/vmactions-cache
+              run: sh ./.github/scripts/vm-image/export-prepared-image.sh openindiana 2.1.5 202604-build "$RUNNER_TEMP/vm-image-context"
+            - name: Seed exported openindiana image for boot verification
+              if: steps.image.outputs.hit != 'true'
+              run: |
+                  data_dir="/tmp/vmactions-export-verify"
+                  mkdir -p "$data_dir/openindiana/v2.1.5"
+                  qemu-img create -f qcow2 -F qcow2 -b "$RUNNER_TEMP/vm-image-context/vm-image.qcow2" "$data_dir/openindiana/v2.1.5/openindiana-202604-build.qcow2"
+            - name: Verify exported openindiana image boots
+              if: steps.image.outputs.hit != 'true'
+              uses: vmactions/openindiana-vm@b0669479e0325a25198dc7ed2a4b6089e98f91b3
+              with:
+                  release: "202604-build"
+                  data-dir: /tmp/vmactions-export-verify
+                  disable-cache: true
+                  debug: true
+                  run: command -v meson && command -v ninja && pkg-config --version && test -f /etc/xserver-ci-deps-ready
+            - name: Stop exported-image verification VM
+              if: always() && steps.image.outputs.hit != 'true'
+              run: sh ./.github/scripts/vm-image/stop-qemu.sh
+            - name: Publish prepared VM image to GHCR
+              if: steps.image.outputs.hit != 'true'
+              shell: bash
+              run: |
+                  set -euo pipefail
+                  src="$RUNNER_TEMP/vm-image-context/vm-image.qcow2"
+                  test -s "$src"
+                  context="$RUNNER_TEMP/vm-image-context"
+                  mkdir -p "$context"
+                  # vmactions leaves its cache archive in the workspace; free it and the source image before Docker uploads the large context.
+                  rm -f "$GITHUB_WORKSPACE/cache.tzst" "$GITHUB_WORKSPACE/manifest.txt"
+                  rm -rf /tmp/vmactions-data /tmp/vmactions-cache
+                  img="ghcr.io/x11libre/xserver-openindiana-vm-image-v2"
+                  tag="${{ steps.tag.outputs.tag }}"
+                  cp ".github/docker/prepared-vm-image/Dockerfile" "$context/Dockerfile"
+                  docker build --progress=plain --pull --no-cache -t "$img:$tag" "$context"
+                  docker push "$img:$tag"
+            - name: Diagnose OpenIndiana image publishing
+              if: always()
+              shell: bash
+              run: |
+                  df -h "$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+                  du -sh "$RUNNER_TEMP"/* "$GITHUB_WORKSPACE"/* 2>/dev/null | sort -h | tail -n 30 || true
+            - name: Verify the prepared VM image can be pulled
+              run: docker pull "ghcr.io/x11libre/xserver-openindiana-vm-image-v2:${{ steps.tag.outputs.tag }}"
+            - name: Cancel remaining workflow after failure
+              if: failure()
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"
+
     xserver-build-freebsd:
         if: >-
             github.repository == 'X11Libre/xserver' &&
@@ -1121,63 +1608,145 @@ jobs:
               run: test -s .ci-vm-build-success
 
     xserver-build-dragonflybsd:
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
         runs-on: ubuntu-latest
+        needs: dragonflybsd-deps-vm-image
+        permissions:
+            contents: read
+            packages: read
         timeout-minutes: 90
         env:
             MESON_ARGS: -Dwerror=true -Dxephyr=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfake=true -Dxfbdev=false
         steps:
             - uses: actions/checkout@v6
             - uses: ./.github/actions/ubuntu-pkg-cache
-
-            # VM boot / image provisioning flakes transiently; retry the whole
-            # VM step up to 3x, tearing down the leftover domain between tries
-            # (see .github/actions/libvirt-cleanup). Without that teardown the
-            # retry collides with attempt 1's leftover VM
-            # ("Guest name 'dragonflybsd' is already in use") and times out.
-            - name: run in DragonFlyBSD VM (attempt 1)
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Pull prepared dragonflybsd VM image
+              run: docker pull "ghcr.io/x11libre/xserver-dragonflybsd-vm-image:${{ needs.dragonflybsd-deps-vm-image.outputs.tag }}"
+            - name: Seed prepared dragonflybsd VM image for all attempts
+              run: ./.github/scripts/vm-image/seed-prepared-image.sh "ghcr.io/x11libre/xserver-dragonflybsd-vm-image" "${{ needs.dragonflybsd-deps-vm-image.outputs.tag }}" dragonflybsd 2.0.7 6.4.2 3
+            - name: Clear dragonflybsd build marker before attempt 1
+              run: rm -f .ci-vm-build-success
+            - name: Run dragonflybsd VM build (attempt 1)
               id: dfly-1
               continue-on-error: true
-              uses: vmactions/dragonflybsd-vm@v1.3.4
+              uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
               with:
                   envs: 'MESON_ARGS'
-                  usesh: true
+                  sync: scp
                   release: "6.4.2"
-                  run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
-
-            - name: cleanup stale VM before retry
-              if: steps.dfly-1.outcome == 'failure'
+                  data-dir: ${{ runner.temp }}/vmactions-data-dragonflybsd-1
+                  disable-cache: true
+                  debug: true
+                  copyback: false
+                  run: ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
+            - name: Clear dragonflybsd build marker before attempt 2
+              if: always() && (steps.dfly-1.outcome == 'failure')
+              run: rm -f .ci-vm-build-success
+            - name: Cleanup stale dragonflybsd VM before attempt 2
+              if: always() && (steps.dfly-1.outcome == 'failure')
               uses: ./.github/actions/libvirt-cleanup
-              with:
-                  guest: dragonflybsd
-
-            - name: run in DragonFlyBSD VM (attempt 2)
-              id: dfly-2
-              if: steps.dfly-1.outcome == 'failure'
               continue-on-error: true
-              uses: vmactions/dragonflybsd-vm@v1.3.4
-              with:
-                  envs: 'MESON_ARGS'
-                  usesh: true
-                  release: "6.4.2"
-                  run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
-
-            - name: cleanup stale VM before final retry
-              if: steps.dfly-1.outcome == 'failure' && steps.dfly-2.outcome == 'failure'
-              uses: ./.github/actions/libvirt-cleanup
               with:
                   guest: dragonflybsd
-
-            - name: run in DragonFlyBSD VM (attempt 3)
-              if: steps.dfly-1.outcome == 'failure' && steps.dfly-2.outcome == 'failure'
-              uses: vmactions/dragonflybsd-vm@v1.3.4
+            - name: Run dragonflybsd VM build (attempt 2)
+              id: dfly-2
+              if: always() && (steps.dfly-1.outcome == 'failure')
+              continue-on-error: true
+              uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
               with:
                   envs: 'MESON_ARGS'
-                  usesh: true
+                  sync: scp
                   release: "6.4.2"
-                  run:     ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
+                  data-dir: ${{ runner.temp }}/vmactions-data-dragonflybsd-2
+                  disable-cache: true
+                  debug: true
+                  copyback: false
+                  run: ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
+            - name: Clear dragonflybsd build marker before attempt 3
+              if: always() && (steps.dfly-1.outcome == 'failure') && (steps.dfly-2.outcome == 'failure')
+              run: rm -f .ci-vm-build-success
+            - name: Cleanup stale dragonflybsd VM before attempt 3
+              if: always() && (steps.dfly-1.outcome == 'failure') && (steps.dfly-2.outcome == 'failure')
+              uses: ./.github/actions/libvirt-cleanup
+              continue-on-error: true
+              with:
+                  guest: dragonflybsd
+            - name: Run dragonflybsd VM build (attempt 3)
+              id: dfly-3
+              if: always() && (steps.dfly-1.outcome == 'failure') && (steps.dfly-2.outcome == 'failure')
+              uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
+              with:
+                  envs: 'MESON_ARGS'
+                  sync: scp
+                  release: "6.4.2"
+                  data-dir: ${{ runner.temp }}/vmactions-data-dragonflybsd-3
+                  disable-cache: true
+                  debug: true
+                  copyback: false
+                  run: ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
+            - name: Diagnose DragonFlyBSD VM images and serial consoles
+              if: always()
+              shell: bash
+              run: |
+                  for attempt in 1 2 3; do
+                      dir="$RUNNER_TEMP/vmactions-data-dragonflybsd-$attempt/dragonflybsd/v2.0.7"
+                      image="$dir/dragonflybsd-6.4.2.qcow2"
+                      serial="$dir/dragonflybsd-6.4.2.serial.log"
+                      if [ -s "$image" ]; then
+                          echo "=== DragonFlyBSD attempt $attempt image ==="
+                          sha256sum "$image"
+                          qemu-img info "$image" || true
+                          if [ "$attempt" = 1 ]; then
+                              qemu-img check "$image" || echo "qemu-img check failed for ${os}"
+                          fi
+                      fi
+                      if [ -s "$serial" ]; then
+                          echo "=== DragonFlyBSD attempt $attempt serial console (last 300 lines) ==="
+                          tail -n 300 "$serial"
+                      else
+                          echo "No serial console log for DragonFlyBSD attempt $attempt"
+                      fi
+                  done
+            - name: Upload dragonflybsd VM boot diagnostics
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ${{ github.job }}-boot-diagnostics
+                  path: |
+                      ${{ runner.temp }}/vmactions-data-dragonflybsd-*/*/v*/*.boot-debug-first-timeout.ppm
+                      ${{ runner.temp }}/vmactions-data-dragonflybsd-*/*/v*/*.serial.log
+                  if-no-files-found: warn
+                  retention-days: 7
 
     xserver-build-netbsd:
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
         runs-on: ubuntu-latest
+        needs: netbsd-deps-vm-image
+        permissions:
+            contents: read
+            packages: read
         timeout-minutes: 90
         env:
             MESON_ARGS: -Dwerror=true -Dxephyr=true -Dxorg=true -Dxvfb=true -Dxnest=true -Dxfake=true -Dxfbdev=false
@@ -1185,130 +1754,275 @@ jobs:
         steps:
             - uses: actions/checkout@v6
             - uses: ./.github/actions/ubuntu-pkg-cache
-
-            # VM boot / image provisioning flakes transiently; retry the whole
-            # VM step up to 3x, tearing down the leftover domain between tries
-            # (see .github/actions/libvirt-cleanup).
-            - name: run in netbsd VM (attempt 1)
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Pull prepared netbsd VM image
+              run: docker pull "ghcr.io/x11libre/xserver-netbsd-vm-image-v2:${{ needs.netbsd-deps-vm-image.outputs.tag }}"
+            - name: Seed prepared netbsd VM image for all attempts
+              run: ./.github/scripts/vm-image/seed-prepared-image.sh "ghcr.io/x11libre/xserver-netbsd-vm-image-v2" "${{ needs.netbsd-deps-vm-image.outputs.tag }}" netbsd 2.2.6 11.0 3
+            - name: Clear netbsd build marker before attempt 1
+              run: rm -f .ci-vm-build-success
+            - name: Run netbsd VM build (attempt 1)
               id: netbsd-1
               continue-on-error: true
-              uses: vmactions/netbsd-vm@v1.5.0
+              uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
               with:
                   envs: 'MESON_ARGS LDFLAGS'
-                  usesh: true
-                  release: '11.0'
-                  run:     ./.github/scripts/netbsd/run-xserver-build.sh
-
-            - name: cleanup stale VM before retry
-              if: steps.netbsd-1.outcome == 'failure'
+                  release: "11.0"
+                  data-dir: ${{ runner.temp }}/vmactions-data-netbsd-1
+                  disable-cache: true
+                  debug: true
+                  copyback: false
+                  run: ./.github/scripts/netbsd/run-xserver-build.sh
+            - name: Clear netbsd build marker before attempt 2
+              if: always() && (steps.netbsd-1.outcome == 'failure')
+              run: rm -f .ci-vm-build-success
+            - name: Cleanup stale netbsd VM before attempt 2
+              if: always() && (steps.netbsd-1.outcome == 'failure')
               uses: ./.github/actions/libvirt-cleanup
-              with:
-                  guest: netbsd
-
-            - name: run in netbsd VM (attempt 2)
-              id: netbsd-2
-              if: steps.netbsd-1.outcome == 'failure'
               continue-on-error: true
-              uses: vmactions/netbsd-vm@v1.5.0
-              with:
-                  envs: 'MESON_ARGS LDFLAGS'
-                  usesh: true
-                  release: '11.0'
-                  run:     ./.github/scripts/netbsd/run-xserver-build.sh
-
-            - name: cleanup stale VM before final retry
-              if: steps.netbsd-1.outcome == 'failure' && steps.netbsd-2.outcome == 'failure'
-              uses: ./.github/actions/libvirt-cleanup
               with:
                   guest: netbsd
-
-            - name: run in netbsd VM (attempt 3)
-              if: steps.netbsd-1.outcome == 'failure' && steps.netbsd-2.outcome == 'failure'
-              uses: vmactions/netbsd-vm@v1.5.0
+            - name: Run netbsd VM build (attempt 2)
+              id: netbsd-2
+              if: always() && (steps.netbsd-1.outcome == 'failure')
+              continue-on-error: true
+              uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
               with:
                   envs: 'MESON_ARGS LDFLAGS'
-                  usesh: true
-                  release: '11.0'
-                  run:     ./.github/scripts/netbsd/run-xserver-build.sh
+                  release: "11.0"
+                  data-dir: ${{ runner.temp }}/vmactions-data-netbsd-2
+                  disable-cache: true
+                  debug: true
+                  copyback: false
+                  run: ./.github/scripts/netbsd/run-xserver-build.sh
+            - name: Clear netbsd build marker before attempt 3
+              if: always() && (steps.netbsd-1.outcome == 'failure') && (steps.netbsd-2.outcome == 'failure')
+              run: rm -f .ci-vm-build-success
+            - name: Cleanup stale netbsd VM before attempt 3
+              if: always() && (steps.netbsd-1.outcome == 'failure') && (steps.netbsd-2.outcome == 'failure')
+              uses: ./.github/actions/libvirt-cleanup
+              continue-on-error: true
+              with:
+                  guest: netbsd
+            - name: Run netbsd VM build (attempt 3)
+              id: netbsd-3
+              if: always() && (steps.netbsd-1.outcome == 'failure') && (steps.netbsd-2.outcome == 'failure')
+              uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
+              with:
+                  envs: 'MESON_ARGS LDFLAGS'
+                  release: "11.0"
+                  data-dir: ${{ runner.temp }}/vmactions-data-netbsd-3
+                  disable-cache: true
+                  debug: true
+                  copyback: false
+                  run: ./.github/scripts/netbsd/run-xserver-build.sh
+            - name: Diagnose NetBSD VM images and serial consoles
+              if: always()
+              shell: bash
+              run: |
+                  for attempt in 1 2 3; do
+                      dir="$RUNNER_TEMP/vmactions-data-netbsd-$attempt/netbsd/v2.2.6"
+                      image="$dir/netbsd-11.0.qcow2"
+                      serial="$dir/netbsd-11.0.serial.log"
+                      if [ -s "$image" ]; then
+                          echo "=== NetBSD attempt $attempt image ==="
+                          sha256sum "$image"
+                          qemu-img info "$image" || true
+                          if [ "$attempt" = 1 ]; then
+                              qemu-img check "$image" || echo "qemu-img check failed for ${os}"
+                          fi
+                      fi
+                      if [ -s "$serial" ]; then
+                          echo "=== NetBSD attempt $attempt serial console (last 300 lines) ==="
+                          tail -n 300 "$serial"
+                      else
+                          echo "No serial console log for NetBSD attempt $attempt"
+                      fi
+                  done
+            - name: Upload netbsd VM boot diagnostics
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ${{ github.job }}-boot-diagnostics
+                  path: |
+                      ${{ runner.temp }}/vmactions-data-netbsd-*/*/v*/*.boot-debug-first-timeout.ppm
+                      ${{ runner.temp }}/vmactions-data-netbsd-*/*/v*/*.serial.log
+                  if-no-files-found: warn
+                  retention-days: 7
 
     # illumos / Solaris build, run in an OpenIndiana VM (vmactions, same
     # mechanism as the BSD jobs above). Exercises the Solaris-specific os/ code
     # paths (procfs/psinfo, the sunos meson branch) that no other CI covers.
     # OpenIndiana packages the full X stack incl. Mesa, so GLX stays enabled.
+
     xserver-build-solaris:
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
         runs-on: ubuntu-latest
+        needs: openindiana-deps-vm-image
+        permissions:
+            contents: read
+            packages: read
+        timeout-minutes: 90
         env:
             MESON_ARGS: -Dwerror=true -Dxvfb=true -Dxnest=true -Dxorg=false -Dxephyr=false -Dxfake=true -Dxfbdev=false -Ddrm=false -Ddri1=false -Ddri2=true -Ddri3=true
         steps:
             - uses: actions/checkout@v6
             - uses: ./.github/actions/ubuntu-pkg-cache
-            - name: run in OpenIndiana (illumos) VM
-              id: vm
-              uses: vmactions/openindiana-vm@v1
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Pull prepared openindiana VM image
+              run: docker pull "ghcr.io/x11libre/xserver-openindiana-vm-image-v2:${{ needs.openindiana-deps-vm-image.outputs.tag }}"
+            - name: Seed prepared openindiana VM image for all attempts
+              run: ./.github/scripts/vm-image/seed-prepared-image.sh "ghcr.io/x11libre/xserver-openindiana-vm-image-v2" "${{ needs.openindiana-deps-vm-image.outputs.tag }}" openindiana 2.1.5 202604-build 1
+            - name: Clear openindiana build marker before attempt 1
+              run: rm -f .ci-vm-build-success
+            - name: Run openindiana VM build (attempt 1)
+              id: solaris-1
+              uses: vmactions/openindiana-vm@b0669479e0325a25198dc7ed2a4b6089e98f91b3
               with:
-                  # -build release ships build-essential pre-baked, so the heavy
-                  # developer/gcc-14 download is avoided (pkg install is a no-op).
-                  release: "202604-build"
                   envs: 'MESON_ARGS'
-                  usesh: true
-                  run:     ./.github/scripts/solaris/run-xserver-build.sh
-
+                  release: "202604-build"
+                  data-dir: ${{ runner.temp }}/vmactions-data-openindiana-1
+                  disable-cache: true
+                  debug: true
+                  copyback: false
+                  run: ./.github/scripts/solaris/run-xserver-build.sh
     # OpenBSD build, run in an OpenBSD VM (vmactions, same mechanism as the
     # other BSD jobs). OpenBSD ships X.Org (xenocara) in base, so only build
     # tooling is installed; X libs (incl. Mesa) come from /usr/X11R6. glx stays
     # enabled (indirect/software GLX against the base Mesa); dri2/dri3 stay off
     # (direct rendering needs a working DRM/KMS, n/a in the headless VM).
+
     xserver-build-openbsd:
+        if: >-
+            github.repository == 'X11Libre/xserver' &&
+            (
+              github.event_name != 'pull_request' ||
+              (
+                github.event.pull_request.head.repo.full_name == github.repository &&
+                github.event.pull_request.head.ref != 'master' &&
+                !startsWith(github.event.pull_request.head.ref, 'release/') &&
+                !startsWith(github.event.pull_request.head.ref, 'qemu/')
+              )
+            )
         runs-on: ubuntu-latest
+        needs: openbsd-deps-vm-image
+        permissions:
+            contents: read
+            packages: read
         timeout-minutes: 90
         env:
             MESON_ARGS: -Dwerror=true -Dxvfb=true -Dxnest=true -Dxorg=false -Dxephyr=false -Dxfake=true -Dxfbdev=false -Ddri2=false -Ddri3=false
         steps:
             - uses: actions/checkout@v6
             - uses: ./.github/actions/ubuntu-pkg-cache
-
-            # VM boot / image provisioning flakes transiently; retry the whole
-            # VM step up to 3x, tearing down the leftover domain between tries
-            # (see .github/actions/libvirt-cleanup). Only the last attempt is
-            # allowed to fail the job; a success short-circuits the rest.
-            - name: run in OpenBSD VM (attempt 1)
+            - name: Log in to GHCR
+              run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+            - name: Pull prepared openbsd VM image
+              run: docker pull "ghcr.io/x11libre/xserver-openbsd-vm-image:${{ needs.openbsd-deps-vm-image.outputs.tag }}"
+            - name: Seed prepared openbsd VM image for all attempts
+              run: ./.github/scripts/vm-image/seed-prepared-image.sh "ghcr.io/x11libre/xserver-openbsd-vm-image" "${{ needs.openbsd-deps-vm-image.outputs.tag }}" openbsd 2.1.1 8.0 3
+            - name: Clear openbsd build marker before attempt 1
+              run: rm -f .ci-vm-build-success
+            - name: Run openbsd VM build (attempt 1)
               id: openbsd-1
               continue-on-error: true
-              uses: vmactions/openbsd-vm@v1
+              uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
               with:
                   envs: 'MESON_ARGS'
-                  usesh: true
-                  run:     ./.github/scripts/openbsd/run-xserver-build.sh
-
-            - name: cleanup stale VM before retry
-              if: steps.openbsd-1.outcome == 'failure'
+                  release: "8.0"
+                  data-dir: ${{ runner.temp }}/vmactions-data-openbsd-1
+                  disable-cache: true
+                  debug: true
+                  copyback: false
+                  run: ./.github/scripts/openbsd/run-xserver-build.sh
+            - name: Clear openbsd build marker before attempt 2
+              if: always() && (steps.openbsd-1.outcome == 'failure')
+              run: rm -f .ci-vm-build-success
+            - name: Cleanup stale openbsd VM before attempt 2
+              if: always() && (steps.openbsd-1.outcome == 'failure')
               uses: ./.github/actions/libvirt-cleanup
-              with:
-                  guest: openbsd
-
-            - name: run in OpenBSD VM (attempt 2)
-              id: openbsd-2
-              if: steps.openbsd-1.outcome == 'failure'
               continue-on-error: true
-              uses: vmactions/openbsd-vm@v1
-              with:
-                  envs: 'MESON_ARGS'
-                  usesh: true
-                  run:     ./.github/scripts/openbsd/run-xserver-build.sh
-
-            - name: cleanup stale VM before final retry
-              if: steps.openbsd-1.outcome == 'failure' && steps.openbsd-2.outcome == 'failure'
-              uses: ./.github/actions/libvirt-cleanup
               with:
                   guest: openbsd
-
-            - name: run in OpenBSD VM (attempt 3)
-              if: steps.openbsd-1.outcome == 'failure' && steps.openbsd-2.outcome == 'failure'
-              uses: vmactions/openbsd-vm@v1
+            - name: Run openbsd VM build (attempt 2)
+              id: openbsd-2
+              if: always() && (steps.openbsd-1.outcome == 'failure')
+              continue-on-error: true
+              uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
               with:
                   envs: 'MESON_ARGS'
-                  usesh: true
-                  run:     ./.github/scripts/openbsd/run-xserver-build.sh
+                  release: "8.0"
+                  data-dir: ${{ runner.temp }}/vmactions-data-openbsd-2
+                  disable-cache: true
+                  debug: true
+                  copyback: false
+                  run: ./.github/scripts/openbsd/run-xserver-build.sh
+            - name: Clear openbsd build marker before attempt 3
+              if: always() && (steps.openbsd-1.outcome == 'failure') && (steps.openbsd-2.outcome == 'failure')
+              run: rm -f .ci-vm-build-success
+            - name: Cleanup stale openbsd VM before attempt 3
+              if: always() && (steps.openbsd-1.outcome == 'failure') && (steps.openbsd-2.outcome == 'failure')
+              uses: ./.github/actions/libvirt-cleanup
+              continue-on-error: true
+              with:
+                  guest: openbsd
+            - name: Run openbsd VM build (attempt 3)
+              id: openbsd-3
+              if: always() && (steps.openbsd-1.outcome == 'failure') && (steps.openbsd-2.outcome == 'failure')
+              uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
+              with:
+                  envs: 'MESON_ARGS'
+                  release: "8.0"
+                  data-dir: ${{ runner.temp }}/vmactions-data-openbsd-3
+                  disable-cache: true
+                  debug: true
+                  copyback: false
+                  run: ./.github/scripts/openbsd/run-xserver-build.sh
+            - name: Diagnose OpenBSD VM images and serial consoles
+              if: always()
+              shell: bash
+              run: |
+                  for attempt in 1 2 3; do
+                      dir="$RUNNER_TEMP/vmactions-data-openbsd-$attempt/openbsd/v2.1.1"
+                      image="$dir/openbsd-8.0.qcow2"
+                      serial="$dir/openbsd-8.0.serial.log"
+                      if [ -s "$image" ]; then
+                          echo "=== OpenBSD attempt $attempt image ==="
+                          sha256sum "$image"
+                          qemu-img info "$image" || true
+                          if [ "$attempt" = 1 ]; then
+                              qemu-img check "$image" || echo "qemu-img check failed for ${os}"
+                          fi
+                      fi
+                      if [ -s "$serial" ]; then
+                          echo "=== OpenBSD attempt $attempt serial console (last 300 lines) ==="
+                          tail -n 300 "$serial"
+                      else
+                          echo "No serial console log for OpenBSD attempt $attempt"
+                      fi
+                  done
+            - name: Upload openbsd VM boot diagnostics
+              if: always()
+              uses: actions/upload-artifact@v4
+              with:
+                  name: ${{ github.job }}-boot-diagnostics
+                  path: |
+                      ${{ runner.temp }}/vmactions-data-openbsd-*/*/v*/*.boot-debug-first-timeout.ppm
+                      ${{ runner.temp }}/vmactions-data-openbsd-*/*/v*/*.serial.log
+                  if-no-files-found: warn
+                  retention-days: 7
 
     alpine-deps-image:
         if: >-
