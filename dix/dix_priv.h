@@ -88,6 +88,13 @@ extern _X_EXPORT bool autosetDPI;
  */
 extern CallbackListPtr PostInitRootWindowCallback;
 
+/*
+ * @brief callback after core input devices have been initialized and started
+ *
+ * Called once per screen (supplied as arg), before the server enters dispatch.
+ */
+extern CallbackListPtr PostInitInputCallback;
+
 static inline _X_NOTSAN Bool
 InputCheckPending(void)
 {
