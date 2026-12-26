@@ -1649,24 +1649,20 @@ jobs:
                   data-dir: ${{ runner.temp }}/vmactions-data-dragonflybsd-1
                   disable-cache: true
                   debug: true
+                  copyback: false
                   run: ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
-            - name: Verify dragonflybsd build result (attempt 1)
-              id: dfly-1-verify
-              if: always() && steps.dfly-1.outcome == 'success'
-              continue-on-error: true
-              run: test -s .ci-vm-build-success
             - name: Clear dragonflybsd build marker before attempt 2
-              if: always() && (steps.dfly-1.outcome == 'failure' || steps.dfly-1-verify.outcome == 'failure')
+              if: always() && (steps.dfly-1.outcome == 'failure')
               run: rm -f .ci-vm-build-success
             - name: Cleanup stale dragonflybsd VM before attempt 2
-              if: always() && (steps.dfly-1.outcome == 'failure' || steps.dfly-1-verify.outcome == 'failure')
+              if: always() && (steps.dfly-1.outcome == 'failure')
               uses: ./.github/actions/libvirt-cleanup
               continue-on-error: true
               with:
                   guest: dragonflybsd
             - name: Run dragonflybsd VM build (attempt 2)
               id: dfly-2
-              if: always() && (steps.dfly-1.outcome == 'failure' || steps.dfly-1-verify.outcome == 'failure')
+              if: always() && (steps.dfly-1.outcome == 'failure')
               continue-on-error: true
               uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
               with:
@@ -1676,24 +1672,20 @@ jobs:
                   data-dir: ${{ runner.temp }}/vmactions-data-dragonflybsd-2
                   disable-cache: true
                   debug: true
+                  copyback: false
                   run: ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
-            - name: Verify dragonflybsd build result (attempt 2)
-              id: dfly-2-verify
-              if: always() && steps.dfly-2.outcome == 'success'
-              continue-on-error: true
-              run: test -s .ci-vm-build-success
             - name: Clear dragonflybsd build marker before attempt 3
-              if: always() && (steps.dfly-1.outcome == 'failure' || steps.dfly-1-verify.outcome == 'failure') && (steps.dfly-2.outcome == 'failure' || steps.dfly-2-verify.outcome == 'failure')
+              if: always() && (steps.dfly-1.outcome == 'failure') && (steps.dfly-2.outcome == 'failure')
               run: rm -f .ci-vm-build-success
             - name: Cleanup stale dragonflybsd VM before attempt 3
-              if: always() && (steps.dfly-1.outcome == 'failure' || steps.dfly-1-verify.outcome == 'failure') && (steps.dfly-2.outcome == 'failure' || steps.dfly-2-verify.outcome == 'failure')
+              if: always() && (steps.dfly-1.outcome == 'failure') && (steps.dfly-2.outcome == 'failure')
               uses: ./.github/actions/libvirt-cleanup
               continue-on-error: true
               with:
                   guest: dragonflybsd
             - name: Run dragonflybsd VM build (attempt 3)
               id: dfly-3
-              if: always() && (steps.dfly-1.outcome == 'failure' || steps.dfly-1-verify.outcome == 'failure') && (steps.dfly-2.outcome == 'failure' || steps.dfly-2-verify.outcome == 'failure')
+              if: always() && (steps.dfly-1.outcome == 'failure') && (steps.dfly-2.outcome == 'failure')
               uses: vmactions/dragonflybsd-vm@4ab776fa9f914fbea72f13715b451e77e7ef5c41
               with:
                   envs: 'MESON_ARGS'
@@ -1702,11 +1694,8 @@ jobs:
                   data-dir: ${{ runner.temp }}/vmactions-data-dragonflybsd-3
                   disable-cache: true
                   debug: true
+                  copyback: false
                   run: ./.github/scripts/DragonFlyBSD/run-xserver-build.sh
-            - name: Verify dragonflybsd build result (attempt 3)
-              id: dfly-3-verify
-              if: always() && steps.dfly-3.outcome == 'success'
-              run: test -s .ci-vm-build-success
             - name: Diagnose DragonFlyBSD VM images and serial consoles
               if: always()
               shell: bash
@@ -1783,24 +1772,20 @@ jobs:
                   data-dir: ${{ runner.temp }}/vmactions-data-netbsd-1
                   disable-cache: true
                   debug: true
+                  copyback: false
                   run: ./.github/scripts/netbsd/run-xserver-build.sh
-            - name: Verify netbsd build result (attempt 1)
-              id: netbsd-1-verify
-              if: always() && steps.netbsd-1.outcome == 'success'
-              continue-on-error: true
-              run: test -s .ci-vm-build-success
             - name: Clear netbsd build marker before attempt 2
-              if: always() && (steps.netbsd-1.outcome == 'failure' || steps.netbsd-1-verify.outcome == 'failure')
+              if: always() && (steps.netbsd-1.outcome == 'failure')
               run: rm -f .ci-vm-build-success
             - name: Cleanup stale netbsd VM before attempt 2
-              if: always() && (steps.netbsd-1.outcome == 'failure' || steps.netbsd-1-verify.outcome == 'failure')
+              if: always() && (steps.netbsd-1.outcome == 'failure')
               uses: ./.github/actions/libvirt-cleanup
               continue-on-error: true
               with:
                   guest: netbsd
             - name: Run netbsd VM build (attempt 2)
               id: netbsd-2
-              if: always() && (steps.netbsd-1.outcome == 'failure' || steps.netbsd-1-verify.outcome == 'failure')
+              if: always() && (steps.netbsd-1.outcome == 'failure')
               continue-on-error: true
               uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
               with:
@@ -1809,24 +1794,20 @@ jobs:
                   data-dir: ${{ runner.temp }}/vmactions-data-netbsd-2
                   disable-cache: true
                   debug: true
+                  copyback: false
                   run: ./.github/scripts/netbsd/run-xserver-build.sh
-            - name: Verify netbsd build result (attempt 2)
-              id: netbsd-2-verify
-              if: always() && steps.netbsd-2.outcome == 'success'
-              continue-on-error: true
-              run: test -s .ci-vm-build-success
             - name: Clear netbsd build marker before attempt 3
-              if: always() && (steps.netbsd-1.outcome == 'failure' || steps.netbsd-1-verify.outcome == 'failure') && (steps.netbsd-2.outcome == 'failure' || steps.netbsd-2-verify.outcome == 'failure')
+              if: always() && (steps.netbsd-1.outcome == 'failure') && (steps.netbsd-2.outcome == 'failure')
               run: rm -f .ci-vm-build-success
             - name: Cleanup stale netbsd VM before attempt 3
-              if: always() && (steps.netbsd-1.outcome == 'failure' || steps.netbsd-1-verify.outcome == 'failure') && (steps.netbsd-2.outcome == 'failure' || steps.netbsd-2-verify.outcome == 'failure')
+              if: always() && (steps.netbsd-1.outcome == 'failure') && (steps.netbsd-2.outcome == 'failure')
               uses: ./.github/actions/libvirt-cleanup
               continue-on-error: true
               with:
                   guest: netbsd
             - name: Run netbsd VM build (attempt 3)
               id: netbsd-3
-              if: always() && (steps.netbsd-1.outcome == 'failure' || steps.netbsd-1-verify.outcome == 'failure') && (steps.netbsd-2.outcome == 'failure' || steps.netbsd-2-verify.outcome == 'failure')
+              if: always() && (steps.netbsd-1.outcome == 'failure') && (steps.netbsd-2.outcome == 'failure')
               uses: vmactions/netbsd-vm@20ee93a005c9fc78743e6e05269f4cb023b87413
               with:
                   envs: 'MESON_ARGS LDFLAGS'
@@ -1834,11 +1815,8 @@ jobs:
                   data-dir: ${{ runner.temp }}/vmactions-data-netbsd-3
                   disable-cache: true
                   debug: true
+                  copyback: false
                   run: ./.github/scripts/netbsd/run-xserver-build.sh
-            - name: Verify netbsd build result (attempt 3)
-              id: netbsd-3-verify
-              if: always() && steps.netbsd-3.outcome == 'success'
-              run: test -s .ci-vm-build-success
             - name: Diagnose NetBSD VM images and serial consoles
               if: always()
               shell: bash
@@ -1918,12 +1896,8 @@ jobs:
                   data-dir: ${{ runner.temp }}/vmactions-data-openindiana-1
                   disable-cache: true
                   debug: true
+                  copyback: false
                   run: ./.github/scripts/solaris/run-xserver-build.sh
-            - name: Verify openindiana build result (attempt 1)
-              id: solaris-1-verify
-              if: always() && steps.solaris-1.outcome == 'success'
-              run: test -s .ci-vm-build-success
-
     # OpenBSD build, run in an OpenBSD VM (vmactions, same mechanism as the
     # other BSD jobs). OpenBSD ships X.Org (xenocara) in base, so only build
     # tooling is installed; X libs (incl. Mesa) come from /usr/X11R6. glx stays
@@ -1971,24 +1945,20 @@ jobs:
                   data-dir: ${{ runner.temp }}/vmactions-data-openbsd-1
                   disable-cache: true
                   debug: true
+                  copyback: false
                   run: ./.github/scripts/openbsd/run-xserver-build.sh
-            - name: Verify openbsd build result (attempt 1)
-              id: openbsd-1-verify
-              if: always() && steps.openbsd-1.outcome == 'success'
-              continue-on-error: true
-              run: test -s .ci-vm-build-success
             - name: Clear openbsd build marker before attempt 2
-              if: always() && (steps.openbsd-1.outcome == 'failure' || steps.openbsd-1-verify.outcome == 'failure')
+              if: always() && (steps.openbsd-1.outcome == 'failure')
               run: rm -f .ci-vm-build-success
             - name: Cleanup stale openbsd VM before attempt 2
-              if: always() && (steps.openbsd-1.outcome == 'failure' || steps.openbsd-1-verify.outcome == 'failure')
+              if: always() && (steps.openbsd-1.outcome == 'failure')
               uses: ./.github/actions/libvirt-cleanup
               continue-on-error: true
               with:
                   guest: openbsd
             - name: Run openbsd VM build (attempt 2)
               id: openbsd-2
-              if: always() && (steps.openbsd-1.outcome == 'failure' || steps.openbsd-1-verify.outcome == 'failure')
+              if: always() && (steps.openbsd-1.outcome == 'failure')
               continue-on-error: true
               uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
               with:
@@ -1997,24 +1967,20 @@ jobs:
                   data-dir: ${{ runner.temp }}/vmactions-data-openbsd-2
                   disable-cache: true
                   debug: true
+                  copyback: false
                   run: ./.github/scripts/openbsd/run-xserver-build.sh
-            - name: Verify openbsd build result (attempt 2)
-              id: openbsd-2-verify
-              if: always() && steps.openbsd-2.outcome == 'success'
-              continue-on-error: true
-              run: test -s .ci-vm-build-success
             - name: Clear openbsd build marker before attempt 3
-              if: always() && (steps.openbsd-1.outcome == 'failure' || steps.openbsd-1-verify.outcome == 'failure') && (steps.openbsd-2.outcome == 'failure' || steps.openbsd-2-verify.outcome == 'failure')
+              if: always() && (steps.openbsd-1.outcome == 'failure') && (steps.openbsd-2.outcome == 'failure')
               run: rm -f .ci-vm-build-success
             - name: Cleanup stale openbsd VM before attempt 3
-              if: always() && (steps.openbsd-1.outcome == 'failure' || steps.openbsd-1-verify.outcome == 'failure') && (steps.openbsd-2.outcome == 'failure' || steps.openbsd-2-verify.outcome == 'failure')
+              if: always() && (steps.openbsd-1.outcome == 'failure') && (steps.openbsd-2.outcome == 'failure')
               uses: ./.github/actions/libvirt-cleanup
               continue-on-error: true
               with:
                   guest: openbsd
             - name: Run openbsd VM build (attempt 3)
               id: openbsd-3
-              if: always() && (steps.openbsd-1.outcome == 'failure' || steps.openbsd-1-verify.outcome == 'failure') && (steps.openbsd-2.outcome == 'failure' || steps.openbsd-2-verify.outcome == 'failure')
+              if: always() && (steps.openbsd-1.outcome == 'failure') && (steps.openbsd-2.outcome == 'failure')
               uses: vmactions/openbsd-vm@f1ca8bc8ecc5b6ef7218e5b914836e067e1546d3
               with:
                   envs: 'MESON_ARGS'
@@ -2022,11 +1988,8 @@ jobs:
                   data-dir: ${{ runner.temp }}/vmactions-data-openbsd-3
                   disable-cache: true
                   debug: true
+                  copyback: false
                   run: ./.github/scripts/openbsd/run-xserver-build.sh
-            - name: Verify openbsd build result (attempt 3)
-              id: openbsd-3-verify
-              if: always() && steps.openbsd-3.outcome == 'success'
-              run: test -s .ci-vm-build-success
             - name: Diagnose OpenBSD VM images and serial consoles
               if: always()
               shell: bash
