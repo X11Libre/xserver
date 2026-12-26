@@ -18,6 +18,7 @@ from proto.x11 import (
     CreatePixmapRequest,
     FreePixmapRequest,
     PolyFillRectangleRequest,
+    PutImageRequest,
     SetClipRectanglesRequest,
     SetDashesRequest,
     ChangeSaveSetRequest,
@@ -1803,6 +1804,100 @@ class TestPanoramiXSwappedPrimitiveRequests:
             assert has_drawn_pixel(65, 5, 20, 20), "PolyArc drew no pixels"
             assert pixel_at(110, 10) == 0x00FF0000
             assert pixel_at(145, 15) == 0x00FF0000
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
+
+
+class TestPanoramiXSwappedImageRequests:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_put_and_get_image_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            if not native.query_extension(Extension.XINERAMA):
+                pytest.skip("XINERAMA extension not available")
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            gc = swapped.alloc_id()
+            swapped.send_request(CreateGCRequest(
+                cid=gc,
+                drawable=swapped.root_window,
+                values={},
+            ))
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            response = swapped.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"CreateGC failed for swapped client: {response}"
+            )
+
+            swapped.send_request(PutImageRequest(
+                drawable=swapped.root_window,
+                gc=gc,
+                width=1,
+                height=1,
+                dst_x=20,
+                dst_y=20,
+                data=b"\xff\x00\x00\x00",
+            ))
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            response = swapped.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"PutImage failed for swapped client: {response}"
+            )
+
+            for conn in (native, swapped):
+                conn.send_request(GetImageRequest(
+                    drawable=conn.root_window,
+                    x=20,
+                    y=20,
+                ))
+                response = conn.recv_response(timeout=5.0)
+                client_type = "swapped" if conn is swapped else "native"
+                assert isinstance(response, X11Reply), (
+                    f"GetImage failed for {client_type} client: {response}"
+                )
+                assert any(response.data[32:36]), (
+                    "PutImage pixel not visible on the overlapping second screen"
+                )
+
+            pixmap = swapped.alloc_id()
+            swapped.send_request(CreatePixmapRequest(
+                pid=pixmap,
+                drawable=swapped.root_window,
+                depth=swapped.root_depth,
+                width=8,
+                height=8,
+            ))
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            response = swapped.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"CreatePixmap failed for swapped client: {response}"
+            )
+            swapped.send_request(GetImageRequest(
+                drawable=pixmap,
+                x=0,
+                y=0,
+            ))
+            response = swapped.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"GetImage on pixmap failed for swapped client: {response}"
+            )
             assert xvfb.is_alive, "Server crashed"
         finally:
             if swapped:
