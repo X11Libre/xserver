@@ -14,10 +14,15 @@ image_rel="$os/v$builder_version/$os-$release.qcow2"
 # data-dir is the writable disk used by the first boot and the prepared
 # disk used by the action's snapshot reboot. cache-dir starts as a pristine
 # base-image copy; do not export it unless it matches data-dir.
+# A cache-after-prepare hit boots the prepared qcow2 directly from cache-dir
+# in snapshot mode; no writable data-dir copy is created in that case.
 src="$data_dir/$image_rel"
 cache_src="$cache_dir/$image_rel"
 if [ ! -s "$src" ]; then
-    echo "Prepared VM image missing from writable data directory: $src" >&2
+    src="$cache_src"
+fi
+if [ ! -s "$src" ]; then
+    echo "Prepared VM image missing from data and cache directories: $data_dir/$image_rel" >&2
     exit 1
 fi
 
