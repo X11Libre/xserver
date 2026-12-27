@@ -32,8 +32,10 @@ and the `HDR_HARDWARE_CI_APPROVED=yes` environment secret. The hosted PR
 validation remains independent of this variable and requires no GPU runner.
 
 Dispatch the workflow from the trusted `master` branch and select the target
-branch/commit in `target_ref`; this keeps the workflow definition on
-`master` while testing the selected source. Do not expose this runner to fork
+branch/commit in `target_ref`. The job condition independently enforces
+`github.ref == 'refs/heads/master'`, so dispatching a modified workflow from a
+feature branch cannot schedule the self-hosted runner. This keeps the workflow
+definition on `master` while testing the selected source. Do not expose this runner to fork
 pull requests or untrusted code.
 
 The runner must provide:

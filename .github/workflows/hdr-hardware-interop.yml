@@ -54,12 +54,14 @@ jobs:
                   test -x .github/scripts/hdr/hardware-interop.sh
                   grep -Fq 'export IRIS_XEPHYR_HDR_REQUIRE_DMA=1' .github/scripts/hdr/hardware-interop.sh
                   grep -Fq "vars.HDR_HARDWARE_CI_ENABLED == 'true'" .github/workflows/hdr-hardware-interop.yml
+                  grep -Fq "github.ref == 'refs/heads/master'" .github/workflows/hdr-hardware-interop.yml
                   grep -Fq "grep -Fxq 'ok 2 - independent EGL DMA-BUF import and bidirectional native-fence handoff'" .github/scripts/hdr/hardware-interop.sh
 
     hardware-interop:
         name: HDR DMA-BUF and bidirectional native fences
         if: >-
             github.event_name == 'workflow_dispatch' &&
+            github.ref == 'refs/heads/master' &&
             inputs.run_hardware &&
             vars.HDR_HARDWARE_CI_ENABLED == 'true'
         runs-on: [self-hosted, linux, x64, hdr-gpu]
