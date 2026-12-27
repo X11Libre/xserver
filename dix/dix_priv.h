@@ -136,6 +136,16 @@ int DoPutImageReq(ClientPtr client, XID drawable, XID gc, CARD8 depth,
  */
 int DoGetImage(ClientPtr client, int format, Drawable drawable,
                int x, int y, int width, int height, Mask planemask);
+/**
+ * @brief Apply decoded PolyText fields to one physical drawable.
+ */
+int DoPolyTextReq(ClientPtr client, XID drawable, XID gc, int x, int y,
+                  CARD8 reqType, unsigned char *text, unsigned char *endReq);
+/**
+ * @brief Apply decoded ImageText fields to one physical drawable.
+ */
+int DoImageTextReq(ClientPtr client, XID drawable, XID gc, int nChars,
+                   unsigned char *text, int x, int y, CARD8 reqType);
 
 int DoPolyFillRectangleReq(ClientPtr client, XID drawable, XID gc,
                             int nrects, xRectangle *rects);

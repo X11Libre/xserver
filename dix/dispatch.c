@@ -2380,35 +2380,77 @@ ProcGetImage(ClientPtr client)
                       stuff->planeMask);
 }
 
-int
-ProcPolyText(ClientPtr client)
+/**
+ * @brief Apply a decoded PolyText request to one physical drawable.
+ *
+ * Shared by ProcPolyText() and PanoramiXPolyText{8,16}().
+ */
+int DoPolyTextReq(ClientPtr client, XID drawable, XID gc, int x, int y,
+                  CARD8 reqType, unsigned char *text, unsigned char *endReq)
+{
+    DrawablePtr pDraw;
+    GCPtr pGC;
+    int rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
+
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+
+    return PolyText(client, pDraw, pGC, text, endReq, x, y, reqType, drawable);
+}
+
+int ProcPolyText(ClientPtr client)
 {
     X_REQUEST_HEAD_AT_LEAST(xPolyTextReq);
-
     X_REQUEST_FIELD_CARD32(drawable);
     X_REQUEST_FIELD_CARD32(gc);
     X_REQUEST_FIELD_CARD16(x);
     X_REQUEST_FIELD_CARD16(y);
 
-    DrawablePtr pDraw;
-    GCPtr pGC;
+    char *text;
+    size_t text_len;
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_REST(text, text_len);
+    X_REQUEST_VAR_END();
 
-    VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
-
-    return PolyText(client,
-                   pDraw,
-                   pGC,
-                   (unsigned char *) &stuff[1],
-                   ((unsigned char *) stuff) + (client->req_len << 2),
-                   stuff->x, stuff->y, stuff->reqType, stuff->drawable);
+    return DoPolyTextReq(client, stuff->drawable, stuff->gc, stuff->x,
+                         stuff->y, stuff->reqType, (unsigned char *) text,
+                         (unsigned char *) text + text_len);
 }
 
-int
-ProcImageText8(ClientPtr client)
+/**
+ * @brief Apply a decoded ImageText request to one physical drawable.
+ *
+ * Shared by ProcImageText{8,16}() and PanoramiXImageText{8,16}().
+ */
+int DoImageTextReq(ClientPtr client, XID drawable, XID gc, int nChars,
+                   unsigned char *text, int x, int y, CARD8 reqType)
 {
     DrawablePtr pDraw;
     GCPtr pGC;
+    int rc = dixLookupDrawable(&pDraw, drawable, client, M_ANY, DixWriteAccess);
 
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDraw->depth) || (pGC->pScreen != pDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDraw->serialNumber)
+        ValidateGC(pDraw, pGC);
+
+    return ImageText(client, pDraw, pGC, nChars, text, x, y, reqType, drawable);
+}
+
+int ProcImageText8(ClientPtr client)
+{
     X_REQUEST_HEAD_AT_LEAST(xImageTextReq);
     X_REQUEST_FIELD_CARD32(drawable);
     X_REQUEST_FIELD_CARD32(gc);
@@ -2419,22 +2461,14 @@ ProcImageText8(ClientPtr client)
     X_REQUEST_VAR_BEGIN();
     X_REQUEST_VAR_FIELD(chars, stuff->nChars);
     X_REQUEST_VAR_END();
-    VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
 
-    return ImageText(client,
-                    pDraw,
-                    pGC,
-                    stuff->nChars,
-                    (unsigned char *) chars,
-                    stuff->x, stuff->y, stuff->reqType, stuff->drawable);
+    return DoImageTextReq(client, stuff->drawable, stuff->gc, stuff->nChars,
+                          (unsigned char *) chars, stuff->x, stuff->y,
+                          stuff->reqType);
 }
 
-int
-ProcImageText16(ClientPtr client)
+int ProcImageText16(ClientPtr client)
 {
-    DrawablePtr pDraw;
-    GCPtr pGC;
-
     X_REQUEST_HEAD_AT_LEAST(xImageTextReq);
     X_REQUEST_FIELD_CARD32(drawable);
     X_REQUEST_FIELD_CARD32(gc);
@@ -2445,14 +2479,10 @@ ProcImageText16(ClientPtr client)
     X_REQUEST_VAR_BEGIN();
     X_REQUEST_VAR_FIELD(chars, stuff->nChars << 1);
     X_REQUEST_VAR_END();
-    VALIDATE_DRAWABLE_AND_GC(stuff->drawable, pDraw, DixWriteAccess);
 
-    return ImageText(client,
-                    pDraw,
-                    pGC,
-                    stuff->nChars,
-                    (unsigned char *) chars,
-                    stuff->x, stuff->y, stuff->reqType, stuff->drawable);
+    return DoImageTextReq(client, stuff->drawable, stuff->gc, stuff->nChars,
+                          (unsigned char *) chars, stuff->x, stuff->y,
+                          stuff->reqType);
 }
 
 int

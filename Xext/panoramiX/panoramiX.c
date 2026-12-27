@@ -139,6 +139,10 @@ static int (*SavedSwappedChangeWindowAttributesProc)(ClientPtr client);
 static int (*SavedSwappedReparentWindowProc)(ClientPtr client);
 static int (*SavedSwappedPutImageProc)(ClientPtr client);
 static int (*SavedSwappedGetImageProc)(ClientPtr client);
+static int (*SavedSwappedPolyText8Proc)(ClientPtr client);
+static int (*SavedSwappedPolyText16Proc)(ClientPtr client);
+static int (*SavedSwappedImageText8Proc)(ClientPtr client);
+static int (*SavedSwappedImageText16Proc)(ClientPtr client);
 static int (*SavedSwappedCreateColormapProc)(ClientPtr client);
 static int (*SavedSwappedCopyColormapAndFreeProc)(ClientPtr client);
 static int (*SavedSwappedFreeColormapProc)(ClientPtr client);
@@ -598,6 +602,14 @@ PanoramiXExtensionInit(void)
     SwappedProcVector[X_PutImage] = PanoramiXPutImage;
     SavedSwappedGetImageProc = SwappedProcVector[X_GetImage];
     SwappedProcVector[X_GetImage] = PanoramiXGetImage;
+    SavedSwappedPolyText8Proc = SwappedProcVector[X_PolyText8];
+    SwappedProcVector[X_PolyText8] = PanoramiXPolyText8;
+    SavedSwappedPolyText16Proc = SwappedProcVector[X_PolyText16];
+    SwappedProcVector[X_PolyText16] = PanoramiXPolyText16;
+    SavedSwappedImageText8Proc = SwappedProcVector[X_ImageText8];
+    SwappedProcVector[X_ImageText8] = PanoramiXImageText8;
+    SavedSwappedImageText16Proc = SwappedProcVector[X_ImageText16];
+    SwappedProcVector[X_ImageText16] = PanoramiXImageText16;
     SavedSwappedCreateColormapProc = SwappedProcVector[X_CreateColormap];
     SwappedProcVector[X_CreateColormap] = PanoramiXCreateColormap;
     SavedSwappedCopyColormapAndFreeProc =
@@ -1018,6 +1030,10 @@ PanoramiXResetProc(ExtensionEntry * extEntry)
     SwappedProcVector[X_ReparentWindow] = SavedSwappedReparentWindowProc;
     SwappedProcVector[X_PutImage] = SavedSwappedPutImageProc;
     SwappedProcVector[X_GetImage] = SavedSwappedGetImageProc;
+    SwappedProcVector[X_PolyText8] = SavedSwappedPolyText8Proc;
+    SwappedProcVector[X_PolyText16] = SavedSwappedPolyText16Proc;
+    SwappedProcVector[X_ImageText8] = SavedSwappedImageText8Proc;
+    SwappedProcVector[X_ImageText16] = SavedSwappedImageText16Proc;
     SwappedProcVector[X_CreateColormap] = SavedSwappedCreateColormapProc;
     SwappedProcVector[X_CopyColormapAndFree] =
         SavedSwappedCopyColormapAndFreeProc;

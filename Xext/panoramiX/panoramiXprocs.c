@@ -2392,23 +2392,32 @@ PanoramiXGetImage(ClientPtr client)
    at the GlyphBlt level.  That is, loading the font and getting
    the glyphs should only happen once */
 
-int
-PanoramiXPolyText8(ClientPtr client)
+int PanoramiXPolyText8(ClientPtr client)
 {
-    PanoramiXRes *gc, *draw;
+    PanoramiXRes *draw, *gc;
     bool isRoot;
     int result;
     int orig_x, orig_y;
+    char *text;
+    size_t text_len;
 
     X_REQUEST_HEAD_AT_LEAST(xPolyTextReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_REST(text, text_len);
+    X_REQUEST_VAR_END();
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
     if (result != Success)
         return (result == BadValue) ? BadDrawable : result;
-
     if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_PolyText8]) (client);
+        return DoPolyTextReq(client, stuff->drawable, stuff->gc, stuff->x,
+                             stuff->y, stuff->reqType, (unsigned char *) text,
+                             (unsigned char *) text + text_len);
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixReadAccess);
@@ -2416,18 +2425,21 @@ PanoramiXPolyText8(ClientPtr client)
         return result;
 
     isRoot = IS_ROOT_DRAWABLE(draw);
-
     orig_x = stuff->x;
     orig_y = stuff->y;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->drawable = draw->info[walkScreenIdx].id;
-        stuff->gc = gc->info[walkScreenIdx].id;
+        int x = orig_x;
+        int y = orig_y;
+
         if (isRoot) {
-            stuff->x = orig_x - walkScreen->x;
-            stuff->y = orig_y - walkScreen->y;
+            x -= walkScreen->x;
+            y -= walkScreen->y;
         }
-        result = (*SavedProcVector[X_PolyText8]) (client);
+        result = DoPolyTextReq(client, draw->info[walkScreenIdx].id,
+                               gc->info[walkScreenIdx].id, x, y,
+                               stuff->reqType, (unsigned char *) text,
+                               (unsigned char *) text + text_len);
         if (result != Success)
             break;
     });
@@ -2435,23 +2447,32 @@ PanoramiXPolyText8(ClientPtr client)
     return result;
 }
 
-int
-PanoramiXPolyText16(ClientPtr client)
+int PanoramiXPolyText16(ClientPtr client)
 {
-    PanoramiXRes *gc, *draw;
+    PanoramiXRes *draw, *gc;
     bool isRoot;
     int result;
     int orig_x, orig_y;
+    char *text;
+    size_t text_len;
 
     X_REQUEST_HEAD_AT_LEAST(xPolyTextReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_REST(text, text_len);
+    X_REQUEST_VAR_END();
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
     if (result != Success)
         return (result == BadValue) ? BadDrawable : result;
-
     if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_PolyText16]) (client);
+        return DoPolyTextReq(client, stuff->drawable, stuff->gc, stuff->x,
+                             stuff->y, stuff->reqType, (unsigned char *) text,
+                             (unsigned char *) text + text_len);
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixReadAccess);
@@ -2459,18 +2480,21 @@ PanoramiXPolyText16(ClientPtr client)
         return result;
 
     isRoot = IS_ROOT_DRAWABLE(draw);
-
     orig_x = stuff->x;
     orig_y = stuff->y;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->drawable = draw->info[walkScreenIdx].id;
-        stuff->gc = gc->info[walkScreenIdx].id;
+        int x = orig_x;
+        int y = orig_y;
+
         if (isRoot) {
-            stuff->x = orig_x - walkScreen->x;
-            stuff->y = orig_y - walkScreen->y;
+            x -= walkScreen->x;
+            y -= walkScreen->y;
         }
-        result = (*SavedProcVector[X_PolyText16]) (client);
+        result = DoPolyTextReq(client, draw->info[walkScreenIdx].id,
+                               gc->info[walkScreenIdx].id, x, y,
+                               stuff->reqType, (unsigned char *) text,
+                               (unsigned char *) text + text_len);
         if (result != Success)
             break;
     });
@@ -2478,25 +2502,31 @@ PanoramiXPolyText16(ClientPtr client)
     return result;
 }
 
-int
-PanoramiXImageText8(ClientPtr client)
+int PanoramiXImageText8(ClientPtr client)
 {
-    int result;
-    PanoramiXRes *gc, *draw;
+    PanoramiXRes *draw, *gc;
     bool isRoot;
+    int result;
     int orig_x, orig_y;
+    char *text;
 
-    X_REQUEST_HEAD_NO_CHECK(xImageTextReq);
-
-    REQUEST_FIXED_SIZE(xImageTextReq, stuff->nChars);
+    X_REQUEST_HEAD_AT_LEAST(xImageTextReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(text, stuff->nChars);
+    X_REQUEST_VAR_END();
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
     if (result != Success)
         return (result == BadValue) ? BadDrawable : result;
-
     if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_ImageText8]) (client);
+        return DoImageTextReq(client, stuff->drawable, stuff->gc,
+                              stuff->nChars, (unsigned char *) text,
+                              stuff->x, stuff->y, stuff->reqType);
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixReadAccess);
@@ -2504,18 +2534,20 @@ PanoramiXImageText8(ClientPtr client)
         return result;
 
     isRoot = IS_ROOT_DRAWABLE(draw);
-
     orig_x = stuff->x;
     orig_y = stuff->y;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->drawable = draw->info[walkScreenIdx].id;
-        stuff->gc = gc->info[walkScreenIdx].id;
+        int x = orig_x;
+        int y = orig_y;
+
         if (isRoot) {
-            stuff->x = orig_x - walkScreen->x;
-            stuff->y = orig_y - walkScreen->y;
+            x -= walkScreen->x;
+            y -= walkScreen->y;
         }
-        result = (*SavedProcVector[X_ImageText8]) (client);
+        result = DoImageTextReq(client, draw->info[walkScreenIdx].id,
+                                gc->info[walkScreenIdx].id, stuff->nChars,
+                                (unsigned char *) text, x, y, stuff->reqType);
         if (result != Success)
             break;
     });
@@ -2523,25 +2555,31 @@ PanoramiXImageText8(ClientPtr client)
     return result;
 }
 
-int
-PanoramiXImageText16(ClientPtr client)
+int PanoramiXImageText16(ClientPtr client)
 {
-    int result;
-    PanoramiXRes *gc, *draw;
+    PanoramiXRes *draw, *gc;
     bool isRoot;
+    int result;
     int orig_x, orig_y;
+    char *text;
 
-    X_REQUEST_HEAD_NO_CHECK(xImageTextReq);
-
-    REQUEST_FIXED_SIZE(xImageTextReq, stuff->nChars << 1);
+    X_REQUEST_HEAD_AT_LEAST(xImageTextReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
+    X_REQUEST_VAR_BEGIN();
+    X_REQUEST_VAR_FIELD(text, stuff->nChars << 1);
+    X_REQUEST_VAR_END();
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
     if (result != Success)
         return (result == BadValue) ? BadDrawable : result;
-
     if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_ImageText16]) (client);
+        return DoImageTextReq(client, stuff->drawable, stuff->gc,
+                              stuff->nChars, (unsigned char *) text,
+                              stuff->x, stuff->y, stuff->reqType);
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixReadAccess);
@@ -2549,18 +2587,20 @@ PanoramiXImageText16(ClientPtr client)
         return result;
 
     isRoot = IS_ROOT_DRAWABLE(draw);
-
     orig_x = stuff->x;
     orig_y = stuff->y;
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->drawable = draw->info[walkScreenIdx].id;
-        stuff->gc = gc->info[walkScreenIdx].id;
+        int x = orig_x;
+        int y = orig_y;
+
         if (isRoot) {
-            stuff->x = orig_x - walkScreen->x;
-            stuff->y = orig_y - walkScreen->y;
+            x -= walkScreen->x;
+            y -= walkScreen->y;
         }
-        result = (*SavedProcVector[X_ImageText16]) (client);
+        result = DoImageTextReq(client, draw->info[walkScreenIdx].id,
+                                gc->info[walkScreenIdx].id, stuff->nChars,
+                                (unsigned char *) text, x, y, stuff->reqType);
         if (result != Success)
             break;
     });

@@ -18,6 +18,8 @@ from proto.x11 import (
     CreatePixmapRequest,
     FreePixmapRequest,
     PolyFillRectangleRequest,
+    PolyText8Request,
+    PolyText16Request,
     PutImageRequest,
     SetClipRectanglesRequest,
     SetDashesRequest,
@@ -26,6 +28,9 @@ from proto.x11 import (
     ConfigureWindowRequest,
     GetGeometryRequest,
     GetImageRequest,
+    ImageText8Request,
+    ImageText16Request,
+    OpenFontRequest,
     CreateWindowRequest,
     DestroySubwindowsRequest,
     DestroyWindowRequest,
@@ -1898,6 +1903,101 @@ class TestPanoramiXSwappedImageRequests:
             assert isinstance(response, X11Reply), (
                 f"GetImage on pixmap failed for swapped client: {response}"
             )
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
+
+
+
+class TestPanoramiXSwappedTextRequests:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_poly_and_image_text_swapped(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            if not native.query_extension(Extension.XINERAMA):
+                pytest.skip("XINERAMA extension not available")
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            font = swapped.alloc_id()
+            swapped.send_request(OpenFontRequest(fid=font, name="fixed"))
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            response = swapped.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"OpenFont failed for swapped client: {response}"
+            )
+
+            gc = swapped.alloc_id()
+            swapped.send_request(CreateGCRequest(
+                cid=gc,
+                drawable=swapped.root_window,
+                values={
+                    CreateGCRequest.GCForeground: 0xFFFFFF,
+                    CreateGCRequest.GCFont: font,
+                },
+            ))
+            swapped.send_request(bytes((43, 0, 0, 1)))
+            response = swapped.recv_response(timeout=5.0)
+            assert isinstance(response, X11Reply), (
+                f"CreateGC failed for swapped client: {response}"
+            )
+
+            requests = [
+                (PolyText8Request(swapped.root_window, gc, 10, 30, "A"), 10),
+                (
+                    PolyText16Request(
+                        swapped.root_window, gc, 10, 60, b"\x00B"
+                    ),
+                    40,
+                ),
+                (ImageText8Request(swapped.root_window, gc, 10, 90, "C"), 70),
+                (
+                    ImageText16Request(
+                        swapped.root_window, gc, 10, 120, b"\x00D"
+                    ),
+                    100,
+                ),
+            ]
+            for request, image_y in requests:
+                swapped.send_request(request)
+                swapped.send_request(bytes((43, 0, 0, 1)))
+                response = swapped.recv_response(timeout=5.0)
+                assert isinstance(response, X11Reply), (
+                    f"{type(request).__name__} failed for swapped client: "
+                    f"{response}"
+                )
+
+                native.send_request(GetImageRequest(
+                    drawable=native.root_window,
+                    x=0,
+                    y=image_y,
+                    width=100,
+                    height=25,
+                ))
+                response = native.recv_response(timeout=5.0)
+                assert isinstance(response, X11Reply), (
+                    f"GetImage after {type(request).__name__} failed: "
+                    f"{response}"
+                )
+                assert any(response.data[32:]), (
+                    f"{type(request).__name__} did not draw visible pixels"
+                )
+
             assert xvfb.is_alive, "Server crashed"
         finally:
             if swapped:

@@ -38,7 +38,9 @@ CreateGC = 55
 ChangeGC = 56
 CopyGC = 57
 PolyText8 = 74
+PolyText16 = 75
 ImageText8 = 76
+ImageText16 = 77
 QueryExtension = 98
 ChangeKeyboardMapping = 100
 ForceScreenSaverOpcode = 115
@@ -321,6 +323,41 @@ class ImageText8Request:
 
 
 @dataclass
+class ImageText16Request:
+    """X11 ImageText16 request (opcode 77)."""
+
+    drawable: int
+    gc: int
+    x: int
+    y: int
+    text: bytes
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        if len(self.text) % 2:
+            raise ValueError(
+                "ImageText16 text must contain complete CHAR2B values"
+            )
+        n_chars = len(self.text) // 2
+        if n_chars > 255:
+            raise ValueError("ImageText16 text exceeds the protocol limit")
+        padded = _pad(self.text)
+        req_len = (16 + len(padded)) // 4
+        return (
+            struct.pack(
+                f"{byte_order}BBH II hh",
+                ImageText16,
+                n_chars,
+                req_len,
+                self.drawable,
+                self.gc,
+                self.x,
+                self.y,
+            )
+            + padded
+        )
+
+
+@dataclass
 class ChangeKeyboardMappingRequest:
     """X11 ChangeKeyboardMapping request (opcode 100).
 
@@ -489,6 +526,42 @@ class PolyText8Request:
             struct.pack(
                 f"{byte_order}BBH II hh",
                 PolyText8,
+                0,
+                req_len,
+                self.drawable,
+                self.gc,
+                self.x,
+                self.y,
+            )
+            + padded
+        )
+
+
+@dataclass
+class PolyText16Request:
+    """X11 PolyText16 request (opcode 75)."""
+
+    drawable: int
+    gc: int
+    x: int
+    y: int
+    text: bytes
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        if len(self.text) % 2:
+            raise ValueError(
+                "PolyText16 text must contain complete CHAR2B values"
+            )
+        n_chars = len(self.text) // 2
+        if n_chars > 255:
+            raise ValueError("PolyText16 text exceeds the protocol limit")
+        text_item = struct.pack("Bb", n_chars, 0) + self.text
+        padded = _pad(text_item)
+        req_len = (16 + len(padded)) // 4
+        return (
+            struct.pack(
+                f"{byte_order}BBH II hh",
+                PolyText16,
                 0,
                 req_len,
                 self.drawable,
