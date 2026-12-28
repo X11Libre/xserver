@@ -104,6 +104,7 @@ typedef struct _DRI2Screen {
     int refcnt;
     unsigned int numDrivers;
     const char **driverNames;
+    char *driverNameAlloc; /* Owned result from dri2_probe_driver_name(). */
     const char *deviceName;
     int fd;
     unsigned int lastSequence;
@@ -1529,11 +1530,11 @@ DRI2ScreenInit(ScreenPtr pScreen, DRI2InfoPtr info)
         if (info->driverName) {
             ds->driverNames[0] = info->driverName;
         } else {
-            /* FIXME dri2_probe_driver_name() returns a strdup-ed string,
-             * currently this gets leaked */
-            ds->driverNames[0] = ds->driverNames[1] = dri2_probe_driver_name(pScreen, info);
-            if (!ds->driverNames[0])
-                return FALSE;
+            ds->driverNameAlloc = dri2_probe_driver_name(pScreen, info);
+            if (!ds->driverNameAlloc) {
+                goto err_out;
+            }
+            ds->driverNames[0] = ds->driverNames[1] = ds->driverNameAlloc;
 
             /* There is no VDPAU driver for i965, fallback to the generic
              * OpenGL/VAAPI va_gl backend to emulate VDPAU on i965. */
@@ -1572,6 +1573,8 @@ DRI2ScreenInit(ScreenPtr pScreen, DRI2InfoPtr info)
     LogMessage(X_WARNING,
                "[DRI2] Initialization failed for info version %d.\n",
                info->version);
+    free(ds->driverNameAlloc);
+    free(ds->driverNames);
     free(ds);
     return FALSE;
 }
@@ -1586,6 +1589,7 @@ DRI2CloseScreen(ScreenPtr pScreen)
 
     if (ds->prime_id)
         prime_id_allocate_bitmask &= ~(1 << ds->prime_id);
+    free(ds->driverNameAlloc);
     free(ds->driverNames);
     free(ds);
     dixSetPrivate(&pScreen->devPrivates, &dri2ScreenPrivateKeyRec, NULL);
