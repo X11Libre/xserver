@@ -476,6 +476,8 @@ ms_do_pageflip(ScreenPtr screen,
     flipdata->screen = screen;
     flipdata->event_handler = pageflip_handler;
     flipdata->abort_handler = pageflip_abort;
+    /* Unflip has no timing/reference CRTC; any completed CRTC is sufficient. */
+    flipdata->state.reference_event_received = ref_crtc == NULL;
 
     /*
      * Take a local reference on flipdata.

@@ -81,6 +81,23 @@ static void test_partial_success_waits_for_remaining_crtc(void)
     assert(ms_pageflip_state_finish(&state) == MS_PAGEFLIP_STATE_ABORT);
 }
 
+static void test_unflip_without_reference_crtc_completes(void)
+{
+    struct ms_pageflip_state state = {
+        .pending_flips = 2,
+        .submission_done = true,
+        .any_submitted = true,
+        /* A NULL reference CRTC means no timing event is required. */
+        .reference_event_received = true,
+    };
+
+    state.pending_flips--;
+    assert(ms_pageflip_state_finish(&state) == MS_PAGEFLIP_STATE_WAIT);
+
+    state.pending_flips--;
+    assert(ms_pageflip_state_finish(&state) == MS_PAGEFLIP_STATE_COMPLETE);
+}
+
 static void test_missing_reference_event_aborts(void)
 {
     struct ms_pageflip_state state = {
@@ -491,6 +508,7 @@ const testfunc_t * modesetting_pageflip_state_test(void)
         test_partial_success_then_queue_allocation_failure_aborts,
         test_partial_success_waits_for_remaining_crtc,
         test_missing_reference_event_aborts,
+        test_unflip_without_reference_crtc_completes,
         test_no_accepted_submission_leaves_event_to_rollback_path,
         test_pending_old_and_target_are_protected_until_physical_event,
         test_late_physical_event_completes_after_logical_abort,
