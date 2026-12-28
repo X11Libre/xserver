@@ -540,6 +540,7 @@ SDamageNotifyEvent(xDamageNotifyEvent * from, xDamageNotifyEvent * to)
     cpswaps(from->sequenceNumber, to->sequenceNumber);
     cpswapl(from->drawable, to->drawable);
     cpswapl(from->damage, to->damage);
+    cpswapl(from->timestamp, to->timestamp);
     cpswaps(from->area.x, to->area.x);
     cpswaps(from->area.y, to->area.y);
     cpswaps(from->area.width, to->area.width);
