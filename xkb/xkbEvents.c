@@ -784,6 +784,8 @@ XkbSendExtensionDeviceNotify(DeviceIntPtr dev,
                 swapl(&pEv->ledState);
                 swaps(&pEv->reason);
                 swaps(&pEv->supported);
+                swaps(&pEv->ledClass);
+                swaps(&pEv->ledID);
             }
             WriteToClient(interest->client, sizeof(xEvent), pEv);
         }
