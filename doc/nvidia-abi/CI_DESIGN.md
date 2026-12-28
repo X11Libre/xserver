@@ -1,0 +1,101 @@
+# NVIDIA ABI verifier and CI split
+
+**Status:** temporary design note; no implementation or CI integration is authorized by this document.
+**Decision state:** provisional pending selection of the final repository layout.
+**Staging branch:** `spec/nvidia-abi-ci-design`, based directly on Xserver `master`.
+
+## 1. Purpose
+
+Define the proposed division of responsibility between the standalone NVIDIA ABI tooling/corpus and Xserver CI. The full verifier should not run as part of every Xserver build. Xserver should consume a pinned, reviewed ABI data snapshot and run only the compatibility check relevant to the server change.
+
+This is a design proposal, not a commitment to a particular standalone repository name, ownership model, artifact host, or required CI policy.
+
+## 2. Two distinct CI responsibilities
+
+### 2.1 Tooling/corpus CI — full verification
+
+This belongs with the eventual standalone tooling and corpus repository (or repositories, if those are separated).
+
+For every manifest or corpus update, CI should:
+
+- validate JSON structure, supported schema version, required fields, and legacy normalization;
+- reject unsafe, duplicate, or escaping module paths;
+- verify that each declared module exists in the supplied corpus and recompute its SHA-256;
+- check recorded ELF identity (class, byte order, machine, and build ID when available);
+- check module counts and derive effective inventory completeness from observed and expected counts;
+- report package provenance independently from byte integrity and inventory completeness;
+- run the synthetic-ELF and malformed-input test suite;
+- produce deterministic machine-readable verification output.
+
+The full verifier requires the exact binary corpus. It must not download packages implicitly or execute/load proprietary driver binaries. Missing source-package provenance or unknown inventory completeness should be visible warnings by default and may become failures in an explicitly strict corpus-release job.
+
+A successful hash check establishes byte integrity against the manifest; it does not prove vendor origin or package-inventory completeness.
+
+### 2.2 Xserver CI — pinned ABI compatibility check
+
+Xserver CI should consume a specific, immutable ABI-manifest snapshot published by the tooling/corpus project. The snapshot reference must be pinned (for example, to a release digest or immutable commit), never resolved from a moving branch or `latest` alias during a build.
+
+The Xserver-side check should:
+
+- determine which server symbols are being removed, unexported, renamed, or otherwise made unavailable by the proposed change;
+- query the pinned manifest for both exact undefined dynamic imports and raw runtime-name string candidates;
+- keep evidence classes separate; a string candidate is not proof of a runtime lookup;
+- report the affected driver versions and modules, with the DDX target restricted to `nvidia_drv.so` by default;
+- flag any positive hit for maintainer review rather than silently declaring the change safe;
+- report the exact manifest revision and versions checked in the CI log.
+
+The compatibility check does not need the proprietary module binaries if the pinned manifest already contains the extracted evidence. It must not fetch arbitrary driver packages as part of an Xserver build.
+
+A negative result means only that no matching evidence was found in the pinned, verified corpus. It is not a universal compatibility guarantee and must list coverage gaps.
+
+## 3. Suggested gating policy
+
+Use a staged rollout:
+
+1. **Advisory phase:** run the Xserver-side check and publish its report, but do not block merges while the corpus provenance, completeness, and policy are still being established.
+2. **Review-gated phase:** once a reviewed, immutable corpus snapshot is available, make ABI-relevant positive hits require explicit maintainer review. A raw string candidate must not be presented as a confirmed lookup, but should remain visible as a conservative compatibility warning.
+3. **Required status:** only after false-positive handling, ownership, snapshot update cadence, and maintainer override policy are agreed should the check become a required status for the relevant changes.
+
+A positive hit should mean “preserve or obtain explicit ABI review,” not “the build is broken.” The tool may offer an explicit fail-on-hit mode for the review gate, but normal interactive symbol queries should not treat a hit as a tool malfunction.
+
+## 4. Data and trust boundaries
+
+- The tooling/corpus CI owns validation of raw manifests and their matching binary corpus.
+- Xserver CI trusts only an immutable manifest snapshot whose verification report and exact revision are recorded.
+- Do not copy proprietary binaries into the Xserver repository.
+- Do not download NVIDIA packages from an unpinned URL during Xserver CI.
+- Do not attribute evidence from EGL, GLX, or other support modules to `nvidia_drv.so`.
+- Do not promote string candidates to confirmed runtime lookups without separate instruction/data-flow evidence.
+- Keep package provenance, module-inventory completeness, ELF identity, and byte integrity as separate status dimensions.
+
+## 5. Current corpus limitations
+
+The presently audited corpus covers 390.157, 470.256.02, 550.142, and 570.133.07. All 24 archived module hashes matched their manifests in the 2026-12-28 audit. This proves byte consistency for those archived files only.
+
+The source-package URL/hash fields for the four archived versions are empty, and all four manifests have an unknown expected module count despite a legacy `complete: true` assertion. Effective inventory completeness therefore remains unknown. NVIDIA 340.108 has now been located at the official vendor URL, and FreeBSD ports independently records its expected size (`70165522`) and SHA-256 (`c671d4f1b7c09bc1af079b98b447adb06d704b04f802f7045a611fa50133b71b`). The runfile bytes have not yet been obtained and recomputed here; 340.108 has not been extracted or scanned and is **not yet corpus coverage**. Do not infer its ABI from 390.157.
+
+Consequently, the current data is useful for continued engineering and advisory checks, but should not yet be treated as a provenance-pinned, complete corpus for a mandatory Xserver gate.
+
+## 6. Out of scope
+
+This note does not:
+
+- add or modify GitHub Actions workflows;
+- change Xserver build or source code;
+- add a runtime dependency on Python tooling or proprietary NVIDIA binaries to Xserver builds;
+- select or create the final standalone repository;
+- define the final manifest release/distribution mechanism;
+- change PR #4750 or its review/merge state;
+- replace the separate DDX function/structure-offset investigation.
+
+## 7. Open decisions before implementation
+
+- Final repository split: tooling and corpus together, or separate repositories?
+- Who owns corpus updates, provenance review, and manifest releases?
+- Which immutable distribution mechanism should Xserver consume?
+- Which ABI-relevant source changes trigger the Xserver-side check?
+- Should raw string-candidate hits block pending review, or remain advisory?
+- What is the explicit maintainer override/waiver mechanism?
+- What corpus coverage and provenance are required before the status becomes mandatory?
+
+Until these decisions are made, retain this as a temporary design only. Do not merge it into Xserver `master` or create a pull request.
