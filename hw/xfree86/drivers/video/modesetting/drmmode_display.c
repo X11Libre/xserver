@@ -905,6 +905,10 @@ drmmode_output_disable(xf86OutputPtr output)
 
     assert(ms->atomic_modeset);
 
+    if (ms->drmmode.pageflip_pending && !ms->pending_modeset) {
+        ms_drain_drm_events(xf86ScrnToScreen(output->scrn));
+    }
+
     if (!req)
         return 1;
 
@@ -938,6 +942,10 @@ drmmode_crtc_disable(xf86CrtcPtr crtc)
     int ret = 0;
 
     assert(ms->atomic_modeset);
+
+    if (ms->drmmode.pageflip_pending && !ms->pending_modeset) {
+        ms_drain_drm_events(xf86ScrnToScreen(crtc->scrn));
+    }
 
     if (!req)
         return 1;
