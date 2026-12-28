@@ -2387,6 +2387,7 @@ ScreenInit(ScreenPtr pScreen, int argc, char **argv)
     VisualPtr visual;
 
     pScrn->pScreen = pScreen;
+    ms->closing = false;
 
     if (!SetMaster(pScrn))
         return FALSE;

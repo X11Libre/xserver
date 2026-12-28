@@ -80,6 +80,8 @@ static void test_partial_submission_defers_fallback_until_abort(void)
     assert(ms_pageflip_state_defer_abort(&state));
     state.any_submitted = false;
     assert(!ms_pageflip_state_defer_abort(&state));
+    state.pending_flips = 1;
+    assert(ms_pageflip_state_defer_abort(&state));
 }
 
 static void test_partial_success_waits_for_remaining_crtc(void)
