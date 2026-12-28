@@ -119,6 +119,19 @@ if get_option('xvfb')
         suite: 'xvfb'
     )
 
+    if meson.get_compiler('c').has_link_argument('-Wl,-wrap')
+        test('iris-xvfb-integration',
+            xvfb_iris_integration_server,
+            args: [
+                '-displayfd', '1',
+                '-nolisten', 'tcp',
+                '-screen', 'scrn', '1280x1024x24',
+            ],
+            timeout: 60,
+            suite: 'xvfb',
+        )
+    endif
+
     if rendercheck.found()
         foreach rctest: rendercheck_tests
             test(rctest[0],
@@ -160,6 +173,46 @@ if get_option('xvfb')
                 suite: 'xephyr-glamor' + testsuite,
             )
         endforeach
+
+        if host_machine.system() == 'linux' and libdrm_dep.found()
+            iris_xephyr_hdr_consumer = executable(
+                'iris-xephyr-hdr-consumer',
+                'iris-xephyr-hdr-consumer.c',
+                include_directories: inc,
+                dependencies: [ epoxy_dep, libdrm_dep ],
+                install: false,
+            )
+            iris_xephyr_hdr_client = executable(
+                'iris-xephyr-hdr-client',
+                'iris-xephyr-hdr-client.c',
+                include_directories: inc,
+                dependencies: [ dependency('xcb') ],
+                install: false,
+            )
+            iris_xephyr_hdr_env = environment()
+            iris_xephyr_hdr_env.set('IRIS_XEPHYR_HDR_CONSUMER',
+                                    iris_xephyr_hdr_consumer.full_path())
+            test('Xephyr HDR transform smoke (optional DMA-BUF)',
+                simple_xinit,
+                args: [
+                    simple_xinit.full_path(),
+                    iris_xephyr_hdr_client.full_path(),
+                    '----',
+                    xephyr_hdr_integration_server.full_path(),
+                    '-glamor',
+                    '-schedMax', '2000',
+                    '-screen', '640x480x24',
+                    '--',
+                    xvfb_server.full_path(),
+                    '-screen', 'scrn', '1280x1024x24',
+                ],
+                env: iris_xephyr_hdr_env,
+                protocol: 'tap',
+                suite: 'xephyr-glamor',
+                timeout: 60,
+            )
+        endif
+
         # GLAMOR setup must also work when the host X server has no GLX.
         # The nested simple-xinit starts Xephyr on an Xvfb with GLX disabled,
         # then connects a trivial client to ensure Xephyr became available.
@@ -232,11 +285,16 @@ if build_xorg
      '../mi/micmap.c',
      '../include/micmap.h',
      'dri3.c',
+     'iris-buffer-export.c',
+     'iris-generation-registry.c',
+     'iris-lease-state.c',
+     'pixmap-storage.c',
      'fixes.c',
      'input.c',
      'list.c',
      'list_zeroinit.c',
      'listener.c',
+     'modesetting-pageflip-state.c',
      'misc.c',
      'sha1.c',
      'signal-logging.c',
@@ -277,6 +335,7 @@ if build_xorg
         'xi2/protocol-eventconvert.c',
         'xi2/xi2.c',
         'writefd-error.c',
+        'iris-client-state.c',
        ]
        unit_c_args += ['-DLDWRAP_TESTS']
        unit_includes += [include_directories('xi1', 'xi2')]
@@ -290,6 +349,7 @@ if build_xorg
         '-Wl,-wrap,GrabButton',
         '-Wl,-wrap,_XSERVTransSendFd',
         '-Wl,-wrap,GrabKey',
+        '-Wl,-wrap,CloseDownConnection',
        ]
        if build_xdmcp
            unit_sources += ['xdmcp.c']
@@ -315,4 +375,36 @@ if build_xorg
     )
 
     test('unit', unit)
+endif
+
+iris_color_test_deps = [xproto_dep]
+if m_dep.found()
+    iris_color_test_deps += [m_dep]
+endif
+
+iris_color_test = executable(
+    'iris-color-test',
+    'iris-color.c',
+    '../Xext/iris/iris_color.c',
+    include_directories: inc,
+    dependencies: iris_color_test_deps,
+)
+
+test('iris-color', iris_color_test)
+
+if build_glamor and epoxy_dep.found()
+    hdr_shader_test_deps = [epoxy_dep, xproto_dep]
+    if m_dep.found()
+        hdr_shader_test_deps += [m_dep]
+    endif
+    hdr_shader_test = executable(
+        'glamor-hdr-shader-test',
+        'glamor-hdr-shader.c',
+        '../Xext/iris/iris_color.c',
+        include_directories: inc,
+        dependencies: hdr_shader_test_deps,
+    )
+    test('glamor-hdr-shader', hdr_shader_test,
+         protocol: 'tap', suite: 'glamor',
+         env: ['EGL_PLATFORM=surfaceless'])
 endif

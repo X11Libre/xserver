@@ -27,12 +27,17 @@
 #ifndef GLAMOR_PRIV_H
 #define GLAMOR_PRIV_H
 
+#include <stdbool.h>
 #include <X11/Xfuncproto.h>
 
 #include "os/bug_priv.h"
 
 #include "glamor.h"
 #include "xvdix.h"
+
+/* Private entry points used by in-tree drivers/modules. */
+_X_EXPORT bool glamor_egl_wait_fence_fd(ScreenPtr screen, int fd);
+_X_EXPORT bool glamor_finish_if_initialized(ScreenPtr screen);
 
 #if XSYNC
 #include "misyncshm.h"
@@ -345,6 +350,19 @@ typedef struct glamor_screen_private {
 
     /* xv */
     glamor_program xv_prog;
+
+    /* Shared HDR conversion pipeline, lazily initialized per screen. */
+    GLuint hdr_program;
+    GLuint hdr_vao;
+    GLuint hdr_vbo;
+    GLint hdr_source_texture_uniform;
+    GLint hdr_source_to_working_uniform;
+    GLint hdr_relative_scale_uniform;
+    GLint hdr_transfer_function_uniform;
+    GLint hdr_component_range_uniform;
+    GLint hdr_component_bits_uniform;
+    GLint hdr_alpha_mode_uniform;
+    unsigned int hdr_buffer_count;
 
     struct glamor_context ctx;
 } glamor_screen_private;

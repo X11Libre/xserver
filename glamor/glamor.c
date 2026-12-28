@@ -43,6 +43,7 @@
 
 #include "glamor_priv.h"
 #include "glamor_egl_priv.h"
+#include "glamor_hdr.h"
 
 DevPrivateKeyRec glamor_screen_private_key;
 DevPrivateKeyRec glamor_pixmap_private_key;
@@ -997,6 +998,7 @@ static void glamor_close_screen(CallbackListPtr *pcbl, ScreenPtr screen, void *u
 
     glamor_priv = glamor_get_screen_private(screen);
     glamor_sync_close(screen);
+    glamor_hdr_fini(screen);
     glamor_composite_glyphs_fini(screen);
     glamor_set_glvnd_vendor(screen, NULL);
 
@@ -1197,6 +1199,19 @@ glamor_name_from_pixmap(PixmapPtr pixmap, CARD16 *stride, CARD32 *size)
         break;
     }
     return -1;
+}
+
+bool glamor_finish_if_initialized(ScreenPtr screen)
+{
+    glamor_screen_private *glamor_priv = glamor_get_screen_private(screen);
+
+    if (!glamor_priv) {
+        return false;
+    }
+
+    glamor_make_current(glamor_priv);
+    glFinish();
+    return true;
 }
 
 void

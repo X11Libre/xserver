@@ -96,6 +96,10 @@ SOFTWARE.
 
 #include "miinitext.h"
 
+#ifdef IRIS_XVFB_INTEGRATION_TEST
+void IrisXvfbIntegrationExtensionInit(void);
+#endif
+
 /* List of built-in (statically linked) extensions */
 static const ExtensionModule staticExtensions[] = {
     {GEExtensionInit, "Generic Event Extension", NULL},
@@ -165,6 +169,9 @@ static const ExtensionModule staticExtensions[] = {
 #endif
 #ifdef GLXEXT
     {GlxExtensionInit, "GLX", &noGlxExtension},
+#endif
+#ifdef IRIS_XVFB_INTEGRATION_TEST
+    {IrisXvfbIntegrationExtensionInit, "IRIS-XVFB-INTEGRATION-TEST", NULL},
 #endif
 };
 
