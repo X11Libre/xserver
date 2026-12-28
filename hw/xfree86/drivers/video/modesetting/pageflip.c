@@ -105,6 +105,9 @@ struct ms_flipdata {
     uint64_t fe_msc;
     uint64_t fe_usec;
     uint32_t old_fb_id;
+    uint32_t new_fb_id;
+    bool rollback_partial;
+    bool physical_pageflip;
 };
 
 /*
@@ -142,6 +145,47 @@ ms_pageflip_free(struct ms_crtc_pageflip *flip)
  * Complete the logical event only after submission has finished and every
  * per-CRTC callback has either completed or been aborted.
  */
+static void
+ms_pageflip_restore_old_fb(struct ms_flipdata *flipdata)
+{
+    ScrnInfoPtr scrn = xf86ScreenToScrn(flipdata->screen);
+    modesettingPtr ms = modesettingPTR(scrn);
+    xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(scrn);
+    int i;
+
+    if (ms->drmmode.fb_id != flipdata->new_fb_id) {
+        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                   "pageflip: framebuffer changed before partial-flip rollback\n");
+        ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->new_fb_id);
+        return;
+    }
+
+    ms->drmmode.fb_id = flipdata->old_fb_id;
+
+    for (i = 0; i < config->num_crtc; i++) {
+        xf86CrtcPtr crtc = config->crtc[i];
+        drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+        if (!crtc->enabled) {
+            continue;
+        }
+
+        if (drmmode_crtc->dpms_mode == DPMSModeOn) {
+            if (!crtc->funcs->set_mode_major(crtc, &crtc->mode,
+                                             crtc->rotation, crtc->x, crtc->y)) {
+                xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                           "pageflip: failed to restore CRTC %d after partial submission\n",
+                           i);
+            }
+        } else {
+            drmmode_crtc->need_modeset = TRUE;
+        }
+    }
+
+    ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->new_fb_id);
+    ms_drm_retire_fbs(ms_ent_priv(scrn));
+}
+
 static void ms_pageflip_maybe_finish(struct ms_flipdata *flipdata)
 {
     enum ms_pageflip_state_result result;
@@ -154,7 +198,17 @@ static void ms_pageflip_maybe_finish(struct ms_flipdata *flipdata)
     }
 
     ms = modesettingPTR(xf86ScreenToScrn(flipdata->screen));
+    if (flipdata->physical_pageflip) {
+        ms->drmmode.pageflip_pending = false;
+    }
+
     if (result == MS_PAGEFLIP_STATE_ABORT) {
+        if (ms_pageflip_state_needs_rollback(&flipdata->state,
+                                             flipdata->rollback_partial) &&
+            !ms->closing) {
+            ms_pageflip_restore_old_fb(flipdata);
+        }
+
         flipdata->abort_handler(ms, flipdata->event);
     } else {
         flipdata->event_handler(ms, flipdata->fe_msc,
@@ -280,11 +334,13 @@ queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc,
     flipdata->state.pending_flips++;
 
     if (do_queue_flip_on_crtc(screen, crtc, flags, seq,
-                              flipdata->old_fb_id, ms->drmmode.fb_id, TRUE,
+                              flipdata->old_fb_id, ms->drmmode.fb_id, FALSE,
                               crtc->x, crtc->y))
         return QUEUE_FLIP_DRM_FLUSH_FAILED;
 
     flipdata->state.any_submitted = TRUE;
+    flipdata->physical_pageflip = true;
+    ms->drmmode.pageflip_pending = TRUE;
     return QUEUE_FLIP_SUCCESS;
 }
 
@@ -429,6 +485,7 @@ ms_do_pageflip(ScreenPtr screen,
                ms_pageflip_handler_proc pageflip_handler,
                ms_pageflip_abort_proc pageflip_abort,
                const char *log_prefix,
+               bool rollback_partial,
                bool *deferred)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
@@ -481,6 +538,7 @@ ms_do_pageflip(ScreenPtr screen,
     flipdata->screen = screen;
     flipdata->event_handler = pageflip_handler;
     flipdata->abort_handler = pageflip_abort;
+    flipdata->rollback_partial = rollback_partial;
     /* Unflip has no timing/reference CRTC; any completed CRTC is sufficient. */
     flipdata->state.reference_event_received = ref_crtc == NULL;
 
@@ -505,6 +563,7 @@ ms_do_pageflip(ScreenPtr screen,
         }
         goto error_out;
     } else {
+        flipdata->new_fb_id = ms->drmmode.fb_id;
         if (ms->drmmode.flip_bo_import_failed &&
             new_front != screen->GetScreenPixmap(screen))
             ms->drmmode.flip_bo_import_failed = FALSE;
@@ -573,6 +632,7 @@ ms_do_pageflip(ScreenPtr screen,
     flipdata->state.submission_done = TRUE;
 
     if (flipdata->state.any_submitted) {
+        ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->old_fb_id);
         gbm_bo_destroy(new_front_bo);
         ms_pageflip_maybe_finish(flipdata);
         ms_flipdata_put(flipdata);
@@ -580,6 +640,7 @@ ms_do_pageflip(ScreenPtr screen,
     }
 
 error_undo:
+    flipdata->state.submission_failed = TRUE;
     flipdata->state.submission_done = TRUE;
 
     if (deferred) {

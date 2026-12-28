@@ -70,6 +70,7 @@ struct ms_pageflip_state {
     bool submission_done;
     bool any_submitted;
     bool aborted;
+    bool submission_failed;
     bool reference_event_received;
     bool callback_done;
 };
@@ -78,6 +79,13 @@ static inline bool ms_pageflip_state_defer_abort(
     const struct ms_pageflip_state *state)
 {
     return state->any_submitted;
+}
+
+static inline bool ms_pageflip_state_needs_rollback(
+    const struct ms_pageflip_state *state, bool rollback_partial)
+{
+    return rollback_partial && state->submission_failed &&
+        state->any_submitted;
 }
 
 enum ms_pageflip_state_result {

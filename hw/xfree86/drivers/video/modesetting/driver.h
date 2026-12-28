@@ -305,6 +305,7 @@ Bool ms_do_pageflip(ScreenPtr screen,
                     ms_pageflip_handler_proc pageflip_handler,
                     ms_pageflip_abort_proc pageflip_abort,
                     const char *log_prefix,
+                    bool rollback_partial,
                     bool *deferred);
 
 Bool

@@ -67,6 +67,25 @@ static void test_partial_success_then_queue_allocation_failure_aborts(void)
     assert(state.callback_done);
 }
 
+static void test_partial_submission_requests_scanout_rollback(void)
+{
+    struct ms_pageflip_state state = {
+        .any_submitted = true,
+        .submission_failed = true,
+        .aborted = true,
+    };
+
+    assert(ms_pageflip_state_needs_rollback(&state, true));
+    assert(!ms_pageflip_state_needs_rollback(&state, false));
+
+    state.submission_failed = false;
+    assert(!ms_pageflip_state_needs_rollback(&state, true));
+
+    state.submission_failed = true;
+    state.any_submitted = false;
+    assert(!ms_pageflip_state_needs_rollback(&state, true));
+}
+
 static void test_partial_submission_defers_fallback_until_abort(void)
 {
     struct ms_pageflip_state state = {
@@ -80,7 +99,6 @@ static void test_partial_submission_defers_fallback_until_abort(void)
     assert(ms_pageflip_state_defer_abort(&state));
     state.any_submitted = false;
     assert(!ms_pageflip_state_defer_abort(&state));
-    state.pending_flips = 0;
 }
 
 static void test_partial_success_waits_for_remaining_crtc(void)
@@ -524,6 +542,7 @@ const testfunc_t * modesetting_pageflip_state_test(void)
         test_partial_success_then_queue_allocation_failure_aborts,
         test_partial_success_waits_for_remaining_crtc,
         test_partial_submission_defers_fallback_until_abort,
+        test_partial_submission_requests_scanout_rollback,
         test_missing_reference_event_aborts,
         test_unflip_without_reference_crtc_completes,
         test_no_accepted_submission_leaves_event_to_rollback_path,

@@ -29,6 +29,8 @@
 #ifndef DRMMODE_DISPLAY_H
 #define DRMMODE_DISPLAY_H
 
+#include <stdbool.h>
+
 #include <X11/Xdefs.h>
 
 #include "xf86drmMode.h"
@@ -136,6 +138,7 @@ typedef struct {
 
     Bool dri2_flipping;
     Bool present_flipping;
+    bool pageflip_pending;
     Bool flip_bo_import_failed;
 
     Bool can_async_flip;

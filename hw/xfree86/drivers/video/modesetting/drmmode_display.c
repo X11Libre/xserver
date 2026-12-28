@@ -1503,6 +1503,11 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
 
     drmmode_crtc->dpms_mode = mode;
 
+    if (mode != DPMSModeOn && ms->drmmode.pageflip_pending &&
+        !ms->pending_modeset) {
+        ms_drain_drm_events(xf86ScrnToScreen(crtc->scrn));
+    }
+
     if (ms->atomic_modeset) {
         if (mode != DPMSModeOn && !ms->pending_modeset &&
             drmmode_crtc_disable(crtc) == 0) {
@@ -1728,17 +1733,21 @@ static void drmmmode_prepare_modeset(ScrnInfoPtr scrn)
     ScreenPtr pScreen = scrn->pScreen;
     modesettingPtr ms = modesettingPTR(scrn);
 
-    if (!ms->drmmode.present_flipping || ms->drmmode.pending_modeset)
+    if ((!ms->drmmode.present_flipping && !ms->drmmode.pageflip_pending) ||
+        ms->drmmode.pending_modeset) {
         return;
+    }
 
     /*
-     * Force present to unflip everything before we might
-     * try lighting up new displays. This makes sure fancy
-     * modifiers can't cause the modeset to fail.
+     * Force Present to unflip everything before lighting up new displays.
+     * A partially submitted pageflip has already fallen back in Present, so
+     * only drain its accepted KMS events before changing scanout.
      */
-    ms->drmmode.pending_modeset = TRUE;
-    present_check_flips(pScreen->root);
-    ms->drmmode.pending_modeset = FALSE;
+    if (ms->drmmode.present_flipping) {
+        ms->drmmode.pending_modeset = TRUE;
+        present_check_flips(pScreen->root);
+        ms->drmmode.pending_modeset = FALSE;
+    }
 
     ms_drain_drm_events(pScreen);
 }

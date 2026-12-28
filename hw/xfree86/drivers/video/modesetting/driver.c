@@ -2388,6 +2388,7 @@ ScreenInit(ScreenPtr pScreen, int argc, char **argv)
 
     pScrn->pScreen = pScreen;
     ms->closing = false;
+    ms->drmmode.pageflip_pending = false;
 
     if (!SetMaster(pScrn))
         return FALSE;

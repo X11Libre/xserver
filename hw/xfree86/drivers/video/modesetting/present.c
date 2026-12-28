@@ -53,6 +53,7 @@
 
 struct ms_present_vblank_event {
     uint64_t        event_id;
+    uint32_t        old_fb_id;
     ScreenPtr       screen;
     bool            unflip;
 };
@@ -245,11 +246,13 @@ ms_present_flip_handler(modesettingPtr ms, uint64_t msc,
  * Restore the normal framebuffer after an unflip submission was rejected.
  */
 static void
-ms_present_unflip_fallback(ScreenPtr screen, uint64_t event_id)
+ms_present_unflip_fallback(ScreenPtr screen, uint64_t event_id,
+                            uint32_t old_fb_id)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
     xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(scrn);
+    uint32_t target_fb_id = ms->drmmode.fb_id;
     int i;
 
     ms->drmmode.present_flipping = FALSE;
@@ -275,6 +278,10 @@ ms_present_unflip_fallback(ScreenPtr screen, uint64_t event_id)
         }
     }
 
+    if (old_fb_id && old_fb_id != target_fb_id) {
+        ms_drm_retire_fb(ms_ent_priv(scrn), old_fb_id);
+    }
+
     present_event_notify(event_id, 0, 0);
 }
 
@@ -289,7 +296,8 @@ ms_present_flip_abort(modesettingPtr ms, void *data)
     DebugPresent(("\t\tms:fa %lld\n", (long long) event->event_id));
 
     if (event->unflip && !ms->closing) {
-        ms_present_unflip_fallback(event->screen, event->event_id);
+        ms_present_unflip_fallback(event->screen, event->event_id,
+                                   event->old_fb_id);
     }
 
     free(event);
@@ -496,7 +504,7 @@ ms_present_flip(RRCrtcPtr crtc,
     if (!pixmap)
         return ms_do_pageflip(screen, NULL, event, xf86_crtc, FALSE,
                               ms_present_flip_handler, ms_present_flip_abort,
-                              "Present-TearFree-flip", NULL);
+                              "Present-TearFree-flip", FALSE, NULL);
 
     /* A window can only flip if it covers the entire X screen.
      * Only one window can flip at a time.
@@ -511,7 +519,7 @@ ms_present_flip(RRCrtcPtr crtc,
 
     ret = ms_do_pageflip(screen, pixmap, event, xf86_crtc, !sync_flip,
                          ms_present_flip_handler, ms_present_flip_abort,
-                         "Present-flip", NULL);
+                         "Present-flip", TRUE, NULL);
     if (ret)
         ms->drmmode.present_flipping = TRUE;
 
@@ -526,6 +534,7 @@ ms_present_unflip(ScreenPtr screen, uint64_t event_id)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     PixmapPtr pixmap = screen->GetScreenPixmap(screen);
+    uint32_t old_fb_id = ms->drmmode.fb_id;
 
     ms_present_set_screen_vrr(scrn, FALSE);
 
@@ -539,12 +548,13 @@ ms_present_unflip(ScreenPtr screen, uint64_t event_id)
         }
 
         event->event_id = event_id;
+        event->old_fb_id = old_fb_id;
         event->screen = screen;
         event->unflip = TRUE;
 
         if (ms_do_pageflip(screen, pixmap, event, NULL, FALSE,
                            ms_present_flip_handler, ms_present_flip_abort,
-                           "Present-unflip", &deferred)) {
+                           "Present-unflip", FALSE, &deferred)) {
             return;
         }
 
@@ -553,7 +563,7 @@ ms_present_unflip(ScreenPtr screen, uint64_t event_id)
         }
     }
 
-    ms_present_unflip_fallback(screen, event_id);
+    ms_present_unflip_fallback(screen, event_id, old_fb_id);
 }
 #endif
 
