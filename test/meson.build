@@ -130,6 +130,21 @@ if get_option('xvfb')
             timeout: 60,
             suite: 'xvfb',
         )
+
+        if get_option('xinerama')
+            test('iris-xvfb-integration-xinerama',
+                xvfb_iris_integration_server,
+                args: [
+                    '-displayfd', '1',
+                    '-nolisten', 'tcp',
+                    '-screen', '0', '640x480x24',
+                    '-screen', '1', '640x480x24',
+                    '+xinerama',
+                ],
+                timeout: 60,
+                suite: 'xvfb',
+            )
+        endif
     endif
 
     if rendercheck.found()
