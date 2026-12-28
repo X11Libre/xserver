@@ -79,6 +79,13 @@ typedef struct _ColormapRec {
 int DoCreateColormapReq(ClientPtr client, XID mid, XID window, VisualID visual,
                         CARD8 alloc);
 
+/**
+ * @brief Copy a colormap from decoded request fields.
+ *
+ * Shared by ProcCopyColormapAndFree() and PanoramiXCopyColormapAndFree().
+ */
+int DoCopyColormapAndFreeReq(ClientPtr client, XID mid, XID srcCmap);
+
 int dixCreateColormap(Colormap mid, ScreenPtr pScreen, VisualPtr pVisual,
                       ColormapPtr *ppcmap, int alloc, ClientPtr client);
 

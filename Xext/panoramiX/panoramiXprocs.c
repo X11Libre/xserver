@@ -2673,33 +2673,39 @@ PanoramiXCopyColormapAndFree(ClientPtr client)
     int result;
 
     X_REQUEST_HEAD_STRUCT(xCopyColormapAndFreeReq);
+    X_REQUEST_FIELD_CARD32(mid);
+    X_REQUEST_FIELD_CARD32(srcCmap);
 
     client->errorValue = stuff->srcCmap;
 
     result = dixLookupResourceByType((void **) &cmap, stuff->srcCmap,
                                      XRT_COLORMAP, client,
                                      DixReadAccess | DixWriteAccess);
-    if (result != Success)
+    if (result != Success) {
         return result;
+    }
 
-    if (!(newCmap = calloc(1, sizeof(PanoramiXRes))))
+    if (!(newCmap = calloc(1, sizeof(PanoramiXRes)))) {
         return BadAlloc;
+    }
 
     newCmap->type = XRT_COLORMAP;
     panoramix_setup_ids(newCmap, client, stuff->mid);
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->srcCmap = cmap->info[walkScreenIdx].id;
-        stuff->mid = newCmap->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_CopyColormapAndFree]) (client);
-        if (result != Success)
+        result = DoCopyColormapAndFreeReq(client,
+                                          newCmap->info[walkScreenIdx].id,
+                                          cmap->info[walkScreenIdx].id);
+        if (result != Success) {
             break;
+        }
     });
 
-    if (result == Success)
+    if (result == Success) {
         AddResource(newCmap->info[0].id, XRT_COLORMAP, newCmap);
-    else
+    } else {
         free(newCmap);
+    }
 
     return result;
 }
