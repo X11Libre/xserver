@@ -41,6 +41,7 @@
 #include "vndservervendor.h"
 
 #include "dix/dix_priv.h"
+#include "include/misc.h"
 #include "miext/extinit_priv.h"
 
 Bool noGlxExtension = FALSE;
@@ -214,6 +215,23 @@ GLXReset(ExtensionEntry *extEntry)
     }
 }
 
+/* Swap GLX buffer-swap completion events for byte-swapped clients. */
+static void GlxSwapBufferSwapCompleteEvent(xEvent *from, xEvent *to)
+{
+    xGLXBufferSwapComplete2 *wire_from = (xGLXBufferSwapComplete2 *) from;
+    xGLXBufferSwapComplete2 *wire_to = (xGLXBufferSwapComplete2 *) to;
+
+    *wire_to = *wire_from;
+    swaps(&wire_to->sequenceNumber);
+    swaps(&wire_to->event_type);
+    swapl(&wire_to->drawable);
+    swapl(&wire_to->ust_hi);
+    swapl(&wire_to->ust_lo);
+    swapl(&wire_to->msc_hi);
+    swapl(&wire_to->msc_lo);
+    swapl(&wire_to->sbc);
+}
+
 void
 GlxExtensionInit(void)
 {
@@ -246,6 +264,8 @@ GlxExtensionInit(void)
     }
 
     GlxExtensionEntry = extEntry;
+    EventSwapVector[extEntry->eventBase + GLX_BufferSwapComplete] =
+        GlxSwapBufferSwapCompleteEvent;
     GlxErrorBase = extEntry->errorBase;
     CallCallbacks(&vndInitCallbackListPtr, extEntry);
 
