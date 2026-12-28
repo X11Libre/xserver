@@ -538,12 +538,13 @@ ms_present_unflip(ScreenPtr screen, uint64_t event_id)
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
     PixmapPtr pixmap = screen->GetScreenPixmap(screen);
-    uint32_t old_fb_id = ms->drmmode.fb_id;
+    uint32_t old_fb_id;
 
     if (ms->drmmode.pageflip_pending) {
         ms_drain_drm_events(screen);
     }
 
+    old_fb_id = ms->drmmode.fb_id;
     ms_present_set_screen_vrr(scrn, FALSE);
 
     if (ms_present_check_unflip(NULL, screen->root, pixmap, TRUE, NULL)) {
