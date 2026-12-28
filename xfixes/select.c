@@ -232,6 +232,7 @@ SXFixesSelectionNotifyEvent(xXFixesSelectionNotifyEvent * from,
                             xXFixesSelectionNotifyEvent * to)
 {
     to->type = from->type;
+    to->subtype = from->subtype;
     cpswaps(from->sequenceNumber, to->sequenceNumber);
     cpswapl(from->window, to->window);
     cpswapl(from->owner, to->owner);
