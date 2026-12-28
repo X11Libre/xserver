@@ -4,6 +4,27 @@
 #include "xf86cmap.h"
 #include "fbdevhw.h"
 
+#include "xf86Module.h"
+
+static XF86ModuleVersionInfo fbdevHWVersRec = {
+    .modname      = "fbdevhw",
+    .vendor       = MODULEVENDORSTRING,
+    ._modinfo1_   = MODINFOSTRING1,
+    ._modinfo2_   = MODINFOSTRING2,
+    .xf86version  = XORG_VERSION_CURRENT,
+    .majorversion = 0,
+    .minorversion = 0,
+    .patchlevel   = 2,
+    .abiclass     = ABI_CLASS_VIDEODRV,
+    .abiversion   = ABI_VIDEODRV_VERSION,
+};
+
+_X_EXPORT XF86ModuleData fbdevhwModuleData = {
+    .vers = &fbdevHWVersRec
+};
+
+XF86_MODULE_VERSION_SUFFIX(fbdevhw, PACKAGE_VERSION_SUFFIX);
+
 /* Stubs for the static server on platforms that don't support fbdev */
 
 Bool

@@ -779,6 +779,7 @@ typedef struct {
 extern XF86ModuleData vgahwModuleData;
 #endif
 extern XF86ModuleData shadowfbModuleData;
+extern XF86ModuleData fbdevhwModuleData;
 
 /* Modules linked into the server register their module data here. */
 static const BuiltinModule builtin_modules[] = {
@@ -786,6 +787,7 @@ static const BuiltinModule builtin_modules[] = {
     { "vgahw", &vgahwModuleData },
 #endif
     { "shadowfb", &shadowfbModuleData },
+    { "fbdevhw", &fbdevhwModuleData },
     { NULL, NULL }
 };
 
