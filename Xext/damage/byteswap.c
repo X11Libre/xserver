@@ -18,6 +18,7 @@ void DamageSwapNotifyEvent(xEvent *_from, xEvent *_to)
     xDamageNotifyEvent *to = (xDamageNotifyEvent*)_to;
 
     to->type = from->type;
+    to->level = from->level;
     cpswaps(from->sequenceNumber, to->sequenceNumber);
     cpswapl(from->drawable, to->drawable);
     cpswapl(from->damage, to->damage);
