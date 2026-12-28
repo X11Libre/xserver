@@ -625,7 +625,6 @@ static void test_run(ScreenPtr screen)
                                                 CompositeRedirectManual) == Success,
                        "manual root unredirect failed on a physical PanoramiX screen");
         });
-        CloseDownClient(test_client);
         exit(0);
     }
 #endif
