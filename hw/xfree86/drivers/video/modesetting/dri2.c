@@ -569,7 +569,7 @@ ms_dri2_schedule_flip(ms_dri2_frame_event_ptr info)
                        info->crtc, FALSE,
                        ms_dri2_flip_handler,
                        ms_dri2_flip_abort,
-                       "DRI2-flip")) {
+                       "DRI2-flip", NULL)) {
         ms->drmmode.dri2_flipping = TRUE;
         return TRUE;
     }
