@@ -328,7 +328,7 @@ ms_present_check_unflip(RRCrtcPtr crtc,
     if (!ms->drmmode.pageflip)
         return FALSE;
 
-    if (ms->drmmode.dri2_flipping)
+    if (ms->drmmode.dri2_flipping || ms->drmmode.pageflip_pending)
         return FALSE;
 
     if (!scrn->vtSema)
@@ -485,6 +485,9 @@ ms_present_flip(RRCrtcPtr crtc,
     bool ret;
     struct ms_present_vblank_event *event;
 
+    if (ms->drmmode.pageflip_pending)
+        return FALSE;
+
     /* A NULL pixmap means this is a fake flip to be routed through TearFree */
     if (pixmap &&
         !ms_present_check_flip(crtc, ms->flip_window, pixmap, sync_flip, NULL))
@@ -536,6 +539,10 @@ ms_present_unflip(ScreenPtr screen, uint64_t event_id)
     modesettingPtr ms = modesettingPTR(scrn);
     PixmapPtr pixmap = screen->GetScreenPixmap(screen);
     uint32_t old_fb_id = ms->drmmode.fb_id;
+
+    if (ms->drmmode.pageflip_pending) {
+        ms_drain_drm_events(screen);
+    }
 
     ms_present_set_screen_vrr(scrn, FALSE);
 
