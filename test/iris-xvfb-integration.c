@@ -36,6 +36,10 @@
 #include "Xext/composite/compositeext_priv.h"
 #include "Xext/present/present_priv.h"
 #include "Xext/iris/iris_priv.h"
+#ifdef XINERAMA
+#include "Xext/panoramiX/panoramiXsrv.h"
+#include "Xext/panoramiX/panoramiX_priv.h"
+#endif
 
 void IrisXvfbIntegrationExtensionInit(void);
 
@@ -600,6 +604,31 @@ static void test_run(ScreenPtr screen)
     test_client->closeDownMode = RetainPermanent;
     clients[1] = test_client;
     currentMaxClients = 2;
+
+#ifdef XINERAMA
+    if (PanoramiXIsEnabled()) {
+        XID context_id = FakeClientID(test_client->index);
+
+        XINERAMA_FOR_EACH_SCREEN_FORWARD({
+            TEST_CHECK(compRedirectSubwindows(test_client, walkScreen->root,
+                                              CompositeRedirectManual) == Success,
+                       "manual root redirection failed on a physical PanoramiX screen");
+        });
+        TEST_CHECK(CompositeRootSubwindowsManualRedirectOwner(test_client, screen),
+                   "PanoramiX root ownership aggregation failed");
+        TEST_CHECK(IrisContextCreate(test_client, context_id, screen) == NULL,
+                   "IRIS Context was admitted without an all-screen Surface model");
+        TEST_CHECK(IrisContextLookup(test_client, context_id) == NULL,
+                   "rejected PanoramiX Context left a resource behind");
+        XINERAMA_FOR_EACH_SCREEN_FORWARD({
+            TEST_CHECK(compUnredirectSubwindows(test_client, walkScreen->root,
+                                                CompositeRedirectManual) == Success,
+                       "manual root unredirect failed on a physical PanoramiX screen");
+        });
+        CloseDownClient(test_client);
+        exit(0);
+    }
+#endif
 
     XID context_id = FakeClientID(test_client->index);
     TEST_CHECK(IrisContextCreate(test_client, context_id, screen) == NULL,
