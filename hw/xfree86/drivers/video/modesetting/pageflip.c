@@ -156,6 +156,7 @@ ms_pageflip_restore_old_fb(struct ms_flipdata *flipdata)
     if (ms->drmmode.fb_id != flipdata->new_fb_id) {
         xf86DrvMsg(scrn->scrnIndex, X_WARNING,
                    "pageflip: framebuffer changed before partial-flip rollback\n");
+        ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->old_fb_id);
         ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->new_fb_id);
         return;
     }
@@ -183,7 +184,6 @@ ms_pageflip_restore_old_fb(struct ms_flipdata *flipdata)
     }
 
     ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->new_fb_id);
-    ms_drm_retire_fbs(ms_ent_priv(scrn));
 }
 
 static void ms_pageflip_maybe_finish(struct ms_flipdata *flipdata)
@@ -203,10 +203,17 @@ static void ms_pageflip_maybe_finish(struct ms_flipdata *flipdata)
     }
 
     if (result == MS_PAGEFLIP_STATE_ABORT) {
-        if (ms_pageflip_state_needs_rollback(&flipdata->state,
-                                             flipdata->rollback_partial) &&
-            !ms->closing) {
-            ms_pageflip_restore_old_fb(flipdata);
+        if (flipdata->state.submission_failed &&
+            flipdata->state.any_submitted) {
+            if (ms->closing) {
+                ms_drm_retire_fb(ms_ent_priv(xf86ScreenToScrn(flipdata->screen)),
+                                 flipdata->old_fb_id);
+                ms_drm_retire_fb(ms_ent_priv(xf86ScreenToScrn(flipdata->screen)),
+                                 flipdata->new_fb_id);
+            } else if (ms_pageflip_state_needs_rollback(&flipdata->state,
+                                                        flipdata->rollback_partial)) {
+                ms_pageflip_restore_old_fb(flipdata);
+            }
         }
 
         flipdata->abort_handler(ms, flipdata->event);
