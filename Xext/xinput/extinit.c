@@ -450,6 +450,7 @@ SDeviceLeaveNotifyEvent(xXILeaveEvent * from, xXILeaveEvent * to)
     swapl(&to->mods.base_mods);
     swapl(&to->mods.latched_mods);
     swapl(&to->mods.locked_mods);
+    swapl(&to->mods.effective_mods);
 }
 
 static void
