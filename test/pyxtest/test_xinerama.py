@@ -129,6 +129,72 @@ class TestPseudoramiXGetScreenSize:
         )
 
 
+class TestPanoramiXCreateColormap:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen",
+            "0",
+            "640x480x24",
+            "-screen",
+            "1",
+            "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    def test_create_colormap_native_and_swapped(self, xvfb):
+        for swapped in (False, True):
+            conn = RawX11Connection(xvfb.display_num, swapped=swapped)
+            native = None
+            try:
+                if not conn.query_extension(Extension.XINERAMA):
+                    pytest.skip("XINERAMA extension not available")
+
+                colormap = conn.alloc_id()
+                conn.send_request(
+                    struct.pack(
+                        f"{conn._byte_order}BBHIII",
+                        78,
+                        0,
+                        4,
+                        colormap,
+                        conn.root_window,
+                        conn.root_visual,
+                    )
+                )
+                conn.send_request(struct.pack(f"{conn._byte_order}BBH", 43, 0, 1))
+                responses = [conn.recv_response(timeout=5.0)]
+                responses.extend(conn.flush_responses(timeout=0.1))
+                errors = [
+                    response for response in responses
+                    if isinstance(response, X11Error)
+                ]
+                assert not errors, (
+                    f"CreateColormap failed for swapped={swapped}: {errors}"
+                )
+                assert any(isinstance(response, X11Reply) for response in responses)
+
+                if swapped:
+                    native = RawX11Connection(xvfb.display_num)
+                    native.send_request(
+                        struct.pack(
+                            f"{native._byte_order}BBHIHHHH",
+                            84, 0, 4, colormap, 0, 0, 0, 0,
+                        )
+                    )
+                    responses = [native.recv_response(timeout=5.0)]
+                    assert isinstance(responses[0], X11Reply), (
+                        "Native AllocColor could not find the virtual colormap "
+                        f"created by the swapped client: {responses[0]}"
+                    )
+            finally:
+                if native:
+                    native.close()
+                conn.close()
+
+        assert xvfb.is_alive, "Server crashed"
+
 class TestPanoramiXChangeWindowAttributes:
     @pytest.fixture
     def xserver_args(self):
