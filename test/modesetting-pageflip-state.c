@@ -524,6 +524,7 @@ const testfunc_t * modesetting_pageflip_state_test(void)
         test_reference_event_can_arrive_last,
         test_partial_success_then_queue_allocation_failure_aborts,
         test_partial_success_waits_for_remaining_crtc,
+        test_partial_submission_defers_fallback_until_abort,
         test_missing_reference_event_aborts,
         test_unflip_without_reference_crtc_completes,
         test_no_accepted_submission_leaves_event_to_rollback_path,
