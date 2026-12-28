@@ -691,6 +691,7 @@ SBarrierEvent(xXIBarrierEvent * from,
     swapl(&to->dtime);
     swapl(&to->barrier);
     swapl(&to->eventid);
+    swapl(&to->flags);
 }
 
 static void
