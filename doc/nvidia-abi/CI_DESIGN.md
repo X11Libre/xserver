@@ -38,8 +38,8 @@ Xserver CI should consume a specific, immutable ABI-manifest snapshot published 
 The Xserver-side check should:
 
 - determine which server symbols are being removed, unexported, renamed, or otherwise made unavailable by the proposed change;
-- query the pinned manifest for both exact undefined dynamic imports and raw runtime-name string candidates;
-- keep evidence classes separate; a string candidate is not proof of a runtime lookup;
+- query the pinned manifest for exact undefined dynamic imports and exact printable-string candidates, and derive embedded-string candidates from the preserved full strings;
+- keep evidence classes separate: an embedded-string hit is weaker/noisier than an exact string candidate, and neither is proof of a runtime lookup;
 - report the affected driver versions and modules, with the DDX target restricted to `nvidia_drv.so` by default;
 - flag any positive hit for maintainer review rather than silently declaring the change safe;
 - report the exact manifest revision and versions checked in the CI log.
@@ -53,7 +53,7 @@ A negative result means only that no matching evidence was found in the pinned, 
 Use a staged rollout:
 
 1. **Advisory phase:** run the Xserver-side check and publish its report, but do not block merges while the corpus provenance, completeness, and policy are still being established.
-2. **Review-gated phase:** once a reviewed, immutable corpus snapshot is available, make ABI-relevant positive hits require explicit maintainer review. A raw string candidate must not be presented as a confirmed lookup, but should remain visible as a conservative compatibility warning.
+2. **Review-gated phase:** once a reviewed, immutable corpus snapshot is available, make ABI-relevant positive hits require explicit maintainer review. Exact and embedded string candidates must remain separately labeled; embedded hits are weaker and noisier. Neither may be presented as a confirmed lookup, but both should remain visible as conservative compatibility warnings.
 3. **Required status:** only after false-positive handling, ownership, snapshot update cadence, and maintainer override policy are agreed should the check become a required status for the relevant changes.
 
 A positive hit should mean “preserve or obtain explicit ABI review,” not “the build is broken.” The tool may offer an explicit fail-on-hit mode for the review gate, but normal interactive symbol queries should not treat a hit as a tool malfunction.
@@ -65,7 +65,7 @@ A positive hit should mean “preserve or obtain explicit ABI review,” not “
 - Do not copy proprietary binaries into the Xserver repository.
 - Do not download NVIDIA packages from an unpinned URL during Xserver CI.
 - Do not attribute evidence from EGL, GLX, or other support modules to `nvidia_drv.so`.
-- Do not promote string candidates to confirmed runtime lookups without separate instruction/data-flow evidence.
+- Do not promote exact or embedded string candidates to confirmed runtime lookups without separate instruction/data-flow evidence.
 - Keep package provenance, module-inventory completeness, ELF identity, and byte integrity as separate status dimensions.
 
 ## 5. Current corpus limitations
