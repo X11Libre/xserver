@@ -81,11 +81,13 @@
         },
         "callsite_va": {
           "type": "string",
-          "pattern": "^0x[0-9a-fA-F]+$"
+          "pattern": "^0x[0-9a-fA-F]+$",
+          "description": "ELF link-time virtual address (PT_LOAD p_vaddr coordinate), not runtime VA or file offset."
         },
         "name_source_va": {
           "type": "string",
-          "pattern": "^0x[0-9a-fA-F]+$"
+          "pattern": "^0x[0-9a-fA-F]+$",
+          "description": "ELF link-time virtual address of the symbol-name bytes in a readable mapped segment; not runtime VA or file offset."
         },
         "dataflow": {
           "type": "string",
@@ -103,7 +105,8 @@
       "properties": {
         "callsite_va": {
           "type": "string",
-          "pattern": "^0x[0-9a-fA-F]+$"
+          "pattern": "^0x[0-9a-fA-F]+$",
+          "description": "ELF link-time virtual address (PT_LOAD p_vaddr coordinate), not runtime VA or file offset."
         },
         "dataflow": {
           "type": "string",

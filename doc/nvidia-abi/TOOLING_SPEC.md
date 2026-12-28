@@ -76,6 +76,16 @@ path, and module SHA-256; include the symbol, lookup API, lookup call-site addre
 symbol-name bytes, and a concise data-flow explanation. An invocation conclusion additionally
 requires the indirect-call site and the pointer-flow explanation.
 
+All fields ending in `_va` use the module's **ELF link-time virtual-address space** (`p_vaddr`),
+not a process runtime address and not a file offset. For an `ET_DYN` module or a runtime trace,
+translate observed runtime addresses back to ELF virtual addresses using the observed load bias
+before recording them. A lookup call-site and an invocation call-site must resolve into an
+executable `PT_LOAD` segment; `name_source_va` must resolve to the bytes supplying the exact symbol
+name in a readable mapped segment. If the analysis tool reports file offsets, map them through the
+ELF load-segment metadata and describe that mapping in `analysis.reference` rather than storing the
+offset in a `_va` field. This convention keeps records comparable across ASLR/load locations and
+prevents confusing file offsets with code/data addresses.
+
 The proposed sidecar contract is
 [`runtime-evidence.schema.json`](runtime-evidence.schema.json). Only records whose review status
 is `accepted` may contribute confirmed classifications. Rejected records remain auditable but
