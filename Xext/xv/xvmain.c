@@ -962,6 +962,7 @@ WriteSwappedPortNotifyEvent(xvEvent * from, xvEvent * to)
     cpswaps(from->u.portNotify.sequenceNumber, to->u.portNotify.sequenceNumber);
     cpswapl(from->u.portNotify.time, to->u.portNotify.time);
     cpswapl(from->u.portNotify.port, to->u.portNotify.port);
+    cpswapl(from->u.portNotify.attribute, to->u.portNotify.attribute);
     cpswapl(from->u.portNotify.value, to->u.portNotify.value);
 
 }
