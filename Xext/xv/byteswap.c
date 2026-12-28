@@ -32,5 +32,6 @@ void XvSwapPortNotifyEvent(xEvent* _from, xEvent *_to)
     swaps(&to->u.portNotify.sequenceNumber);
     swapl(&to->u.portNotify.time);
     swapl(&to->u.portNotify.port);
+    swapl(&to->u.portNotify.attribute);
     swapl(&to->u.portNotify.value);
 }
