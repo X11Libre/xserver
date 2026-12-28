@@ -44,6 +44,7 @@ Each queried symbol is classified independently for each module:
 |---|---|---|
 | `undefined-import` | Exact undefined dynamic symbol entry | ELF dynamic symbol table |
 | `string-candidate` | Exact printable string in the extracted string list | String extraction only |
+| `embedded-string-candidate` | Query occurs as a strict byte substring inside a longer printable string; report the full containing string and byte offset | Substring scan only; weaker and noisier than an exact string candidate |
 | `confirmed-runtime-lookup` | Code passes the exact symbol name to a lookup API | Instruction/data-flow evidence identifying string address and lookup call |
 | `confirmed-runtime-invocation` | Returned lookup pointer is subsequently invoked | Lookup evidence plus pointer flow to an indirect call |
 | `not-found` | No evidence in the checked fields | Complete scan of the selected module |
@@ -56,17 +57,27 @@ present as a string. Preserve symbol version suffixes from ELF imports (for exam
 `foo@GLIBC_2.2.5`) and compare names according to an explicitly documented normalization rule;
 never silently strip versions from stored evidence.
 
-**Exact matching rule:** symbol queries and stored evidence are case-sensitive and exact. No
-implicit demangling, case folding, prefix matching, or ELF-version stripping is permitted.
+**Exact matching rule:** ELF imports and `string-candidate` records are case-sensitive and exact.
+No implicit demangling, case folding, prefix matching, or ELF-version stripping is permitted.
 An unversioned query `foo` matches only an unversioned import named exactly `foo`; it does not
 match `foo@VERSION` or `foo@@VERSION`. A versioned query matches only the exact stored spelling.
 If an ELF parser stores the version separately, the exporter must also retain a deterministic
-canonical display spelling without discarding the raw name or version metadata. String candidates
-are compared byte-for-byte after the documented string decoding step.
+canonical display spelling without discarding the raw name or version metadata. Exact string
+candidates are compared byte-for-byte after the documented string decoding step.
+
+`embedded-string-candidate` is a separate, deliberately weaker result: the query's exact bytes
+occur strictly inside a longer printable string. It must not be merged with exact candidates or
+reported as a confirmed lookup. Preserve the complete containing string and the byte offset of the
+match within it so reviewers can distinguish a diagnostic/message fragment from a standalone
+symbol-name string. Do not normalize either the query or containing string. For example,
+`fbGetGCPrivateKey` inside `Unresolved symbol: fbGetGCPrivateKey` is an embedded candidate, not an
+exact string candidate. The original full string remains the manifest evidence; embedded matches
+are derived at query time and need not be duplicated in the manifest.
 
 Binary string extraction can produce fragments, format strings, and accidental byte sequences.
-The tool must preserve raw candidates in exported manifests. Filtering or heuristics may be
-offered as a presentation layer, but must not delete source evidence.
+The tool must preserve complete extracted strings in exported manifests. Filtering or heuristics
+may be offered as a presentation layer, but must not delete source evidence. Embedded matches must
+remain separately labeled and must never be treated as stronger than exact string candidates.
 
 ### 3.1 Reviewed runtime-evidence records
 
@@ -228,6 +239,7 @@ Accept one or more exact symbol names and one or more verified manifests/corpus 
 For each symbol and module, report:
 - exact undefined-import hits;
 - exact string-candidate hits;
+- embedded-string-candidate hits, including the full containing string and byte offset;
 - confirmed runtime lookup/invocation evidence only if supplied in a separately reviewed evidence
   record;
 - versions and modules checked;
@@ -269,8 +281,9 @@ commit proprietary binaries.
 
 At minimum:
 - undefined import detected;
-- string candidate detected without being promoted to confirmed lookup;
-- both evidence classes reported independently;
+- exact string candidate detected without being promoted to confirmed lookup;
+- an embedded symbol name in a longer printable string is reported separately from an exact string candidate;
+- both import and string evidence classes reported independently;
 - exact matching and ELF symbol-version handling, including no implicit match from an unversioned
   query to a versioned import;
 - accepted runtime-evidence record contributes only when module identity/hash matches;
@@ -347,8 +360,15 @@ found two behaviors that the standalone implementation must not preserve:
    If a symbol is both an undefined import and a printable string in the same version, the
    string-candidate hit is suppressed. The replacement must evaluate and report the two evidence
    classes independently, allowing both classifications for the same module and symbol.
+3. Its string scan uses exact full-line matching. A queried name embedded in a longer printable
+   string is missed. The current four DDX manifests contain `Unresolved symbol: fbGetGCPrivateKey`
+   as a complete printable string, while `fbGetGCPrivateKey` is not a standalone exact string
+   candidate; `wfbGetGCPrivateKey` is present as a standalone candidate. The replacement must
+   expose the former only as an `embedded-string-candidate`, retaining the containing string and
+   match offset. This is a conservative raw-string observation, not proof of a loader lookup.
 
 These are migration findings, not changes to the workspace script. Do not use its aggregate
-output as module-attributed DDX evidence. Preserve the two cases as regression tests: a support
-module-only hit must not appear in the DDX result, and a symbol present in both evidence classes
-must produce both records.
+output as module-attributed DDX evidence. Preserve the cases as regression tests: a support
+module-only hit must not appear in the DDX result; a symbol present in both imports and exact
+string evidence must produce both records; and a symbol embedded in a longer string must appear
+only in the weaker embedded-candidate class.
