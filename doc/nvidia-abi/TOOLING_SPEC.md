@@ -84,7 +84,9 @@ remain separately labeled and must never be treated as stronger than exact strin
 Instruction-level conclusions are separate from the automatically generated manifest. A reviewed
 record must bind the conclusion to the exact module using driver version, architecture, module
 path, and module SHA-256; include the symbol, lookup API, lookup call-site address, address of the
-symbol-name bytes, and a concise data-flow explanation. An invocation conclusion additionally
+first byte of the symbol-name bytes, and a concise data-flow explanation. The name pointer may
+refer to a suffix inside a longer printable string; record the exact pointer target, not merely the
+containing string's start. An invocation conclusion additionally
 requires the indirect-call site and the pointer-flow explanation.
 
 All fields ending in `_va` use the module's **ELF link-time virtual-address space** (`p_vaddr`),
@@ -286,7 +288,7 @@ At minimum:
 - both import and string evidence classes reported independently;
 - exact matching and ELF symbol-version handling, including no implicit match from an unversioned
   query to a versioned import;
-- accepted runtime-evidence record contributes only when module identity/hash matches;
+- accepted runtime-evidence record contributes only when module identity/hash matches, including a name pointer into the suffix of a longer printable string;
 - rejected, malformed, stale, and mismatched runtime-evidence records are ignored with diagnostics;
 - confirmed-runtime-invocation requires an indirect-call site and pointer-flow evidence;
 - missing module and SHA-256 mismatch rejected;
