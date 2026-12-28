@@ -2716,6 +2716,8 @@ CloseScreen(ScreenPtr pScreen)
     modesettingPtr ms = modesettingPTR(pScrn);
     modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
 
+    ms->closing = TRUE;
+
     if (!IrisScreenUnregisterQueueDrain(pScreen)) {
         FatalError("Failed to quiesce IRIS before screen teardown");
     }

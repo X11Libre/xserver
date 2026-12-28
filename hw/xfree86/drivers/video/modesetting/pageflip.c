@@ -428,7 +428,8 @@ ms_do_pageflip(ScreenPtr screen,
                Bool async,
                ms_pageflip_handler_proc pageflip_handler,
                ms_pageflip_abort_proc pageflip_abort,
-               const char *log_prefix)
+               const char *log_prefix,
+               bool *deferred)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
@@ -437,6 +438,10 @@ ms_do_pageflip(ScreenPtr screen,
     uint32_t flags;
     int i;
     struct ms_flipdata *flipdata;
+
+    if (deferred) {
+        *deferred = false;
+    }
 
     /* A NULL pixmap indicates this DRI client's pixmap is to be flipped through
      * TearFree instead. The pixmap is already copied to the primary scanout at
@@ -576,6 +581,10 @@ ms_do_pageflip(ScreenPtr screen,
 
 error_undo:
     flipdata->state.submission_done = TRUE;
+
+    if (deferred) {
+        *deferred = ms_pageflip_state_defer_abort(&flipdata->state);
+    }
 
     if (flipdata->state.any_submitted) {
         gbm_bo_destroy(new_front_bo);

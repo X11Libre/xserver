@@ -67,6 +67,21 @@ static void test_partial_success_then_queue_allocation_failure_aborts(void)
     assert(state.callback_done);
 }
 
+static void test_partial_submission_defers_fallback_until_abort(void)
+{
+    struct ms_pageflip_state state = {
+        .pending_flips = 1,
+        .any_submitted = true,
+        .aborted = true,
+    };
+
+    assert(ms_pageflip_state_defer_abort(&state));
+    state.pending_flips = 0;
+    assert(ms_pageflip_state_defer_abort(&state));
+    state.any_submitted = false;
+    assert(!ms_pageflip_state_defer_abort(&state));
+}
+
 static void test_partial_success_waits_for_remaining_crtc(void)
 {
     struct ms_pageflip_state state = {

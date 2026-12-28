@@ -135,6 +135,7 @@ typedef struct _modesettingRec {
     EntityInfoPtr pEnt;
 
     Bool noAccel;
+    bool closing;
     CloseScreenProcPtr CloseScreen;
     CreateWindowProcPtr CreateWindow;
     x_server_generation_t SaveGeneration;
@@ -303,7 +304,8 @@ Bool ms_do_pageflip(ScreenPtr screen,
                     Bool async,
                     ms_pageflip_handler_proc pageflip_handler,
                     ms_pageflip_abort_proc pageflip_abort,
-                    const char *log_prefix);
+                    const char *log_prefix,
+                    bool *deferred);
 
 Bool
 ms_tearfree_dri_abort(xf86CrtcPtr crtc,

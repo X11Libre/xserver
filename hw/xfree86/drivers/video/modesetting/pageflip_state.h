@@ -74,6 +74,12 @@ struct ms_pageflip_state {
     bool callback_done;
 };
 
+static inline bool ms_pageflip_state_defer_abort(
+    const struct ms_pageflip_state *state)
+{
+    return state->any_submitted || state->pending_flips != 0;
+}
+
 enum ms_pageflip_state_result {
     MS_PAGEFLIP_STATE_WAIT,
     MS_PAGEFLIP_STATE_NO_SUBMISSION,
