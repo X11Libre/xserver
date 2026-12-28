@@ -209,8 +209,8 @@ GLXReset(ExtensionEntry *extEntry)
     }
 }
 
-static void
-GlxSwapBufferSwapCompleteEvent(xEvent *from, xEvent *to)
+/* Swap GLX buffer-swap completion events for byte-swapped clients. */
+static void GlxSwapBufferSwapCompleteEvent(xEvent *from, xEvent *to)
 {
     xGLXBufferSwapComplete2 *wire_from = (xGLXBufferSwapComplete2 *) from;
     xGLXBufferSwapComplete2 *wire_to = (xGLXBufferSwapComplete2 *) to;
