@@ -43,6 +43,7 @@ static const IrisRenderingPolicyRec iris_rendering_policy = {
 
 #ifdef XINERAMA
 #include "Xext/panoramiX/panoramiXsrv.h"
+#include "Xext/panoramiX/panoramiX_priv.h"
 #endif
 
 #ifdef DRI2
@@ -1876,6 +1877,17 @@ IrisContextPtr IrisContextCreate(ClientPtr owner, XID id, ScreenPtr screen) {
         iris_next_context_incarnation == UINT64_MAX) {
         return NULL;
     }
+
+#ifdef XINERAMA
+    /*
+     * Surface, Generation and Lease state is currently scoped to one physical
+     * ScreenRec. Do not admit a logical PanoramiX Context until an atomic
+     * all-screen implementation exists.
+     */
+    if (PanoramiXIsEnabled()) {
+        return NULL;
+    }
+#endif
 
     screen = iris_logical_screen(screen);
     if (!CompositeRootSubwindowsManualRedirectOwner(owner, screen)) {
