@@ -1,0 +1,207 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:x11libre:nvidia-abi-runtime-evidence:v1",
+  "title": "NVIDIA ABI reviewed runtime evidence record",
+  "description": "A separately reviewed, module-hash-bound record for instruction-level runtime lookup or invocation evidence.",
+  "type": "object",
+  "required": [
+    "format",
+    "schema_version",
+    "driver_version",
+    "arch",
+    "module",
+    "symbol",
+    "classification",
+    "lookup",
+    "analysis",
+    "review"
+  ],
+  "properties": {
+    "format": {
+      "const": "nvidia-abi-runtime-evidence"
+    },
+    "schema_version": {
+      "const": 1
+    },
+    "driver_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "arch": {
+      "type": "string",
+      "minLength": 1
+    },
+    "module": {
+      "type": "object",
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "build_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1
+    },
+    "classification": {
+      "enum": [
+        "confirmed-runtime-lookup",
+        "confirmed-runtime-invocation"
+      ]
+    },
+    "lookup": {
+      "type": "object",
+      "required": [
+        "api",
+        "callsite_va",
+        "name_source_va",
+        "dataflow"
+      ],
+      "properties": {
+        "api": {
+          "enum": [
+            "dlsym",
+            "dlvsym",
+            "LoaderSymbol",
+            "other"
+          ]
+        },
+        "callsite_va": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]+$"
+        },
+        "name_source_va": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]+$"
+        },
+        "dataflow": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "invocation": {
+      "type": "object",
+      "required": [
+        "callsite_va",
+        "dataflow"
+      ],
+      "properties": {
+        "callsite_va": {
+          "type": "string",
+          "pattern": "^0x[0-9a-fA-F]+$"
+        },
+        "dataflow": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "analysis": {
+      "type": "object",
+      "required": [
+        "method",
+        "reference"
+      ],
+      "properties": {
+        "method": {
+          "enum": [
+            "static-disassembly",
+            "runtime-trace",
+            "other"
+          ]
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tool": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "review": {
+      "type": "object",
+      "required": [
+        "status",
+        "reviewer",
+        "reviewed_at"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "accepted",
+            "rejected"
+          ]
+        },
+        "reviewer": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reviewed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "comment": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "classification": {
+            "const": "confirmed-runtime-invocation"
+          }
+        },
+        "required": [
+          "classification"
+        ]
+      },
+      "then": {
+        "required": [
+          "invocation"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "classification": {
+            "const": "confirmed-runtime-lookup"
+          }
+        },
+        "required": [
+          "classification"
+        ]
+      },
+      "then": {
+        "not": {
+          "required": [
+            "invocation"
+          ]
+        }
+      }
+    }
+  ],
+  "additionalProperties": false
+}
