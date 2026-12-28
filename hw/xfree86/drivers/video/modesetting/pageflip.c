@@ -142,8 +142,7 @@ ms_pageflip_free(struct ms_crtc_pageflip *flip)
 }
 
 /*
- * Complete the logical event only after submission has finished and every
- * per-CRTC callback has either completed or been aborted.
+ * Restore scanout after a partially submitted multi-CRTC pageflip.
  */
 static void
 ms_pageflip_restore_old_fb(struct ms_flipdata *flipdata)
@@ -186,6 +185,10 @@ ms_pageflip_restore_old_fb(struct ms_flipdata *flipdata)
     ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->new_fb_id);
 }
 
+/*
+ * Complete the logical event only after submission has finished and every
+ * per-CRTC callback has either completed or been aborted.
+ */
 static void ms_pageflip_maybe_finish(struct ms_flipdata *flipdata)
 {
     enum ms_pageflip_state_result result;
@@ -340,6 +343,7 @@ queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc,
     flipdata->ref_count++;
     flipdata->state.pending_flips++;
 
+    /* Keep the old FB available until every CRTC accepted the submission. */
     if (do_queue_flip_on_crtc(screen, crtc, flags, seq,
                               flipdata->old_fb_id, ms->drmmode.fb_id, FALSE,
                               crtc->x, crtc->y))
