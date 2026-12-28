@@ -2484,39 +2484,44 @@ ProcImageText16(ClientPtr client)
 }
 
 int
-ProcCreateColormap(ClientPtr client)
+DoCreateColormapReq(ClientPtr client, XID mid, XID window, VisualID visual,
+                    CARD8 alloc)
 {
-    VisualPtr pVisual;
     ColormapPtr pmap;
-    Colormap mid;
     WindowPtr pWin;
     ScreenPtr pScreen;
+    int result;
 
-    REQUEST(xCreateColormapReq);
-    int i, result;
-
-    REQUEST_SIZE_MATCH(xCreateColormapReq);
-
-    if ((stuff->alloc != AllocNone) && (stuff->alloc != AllocAll)) {
-        client->errorValue = stuff->alloc;
+    if ((alloc != AllocNone) && (alloc != AllocAll)) {
+        client->errorValue = alloc;
         return BadValue;
     }
-    mid = stuff->mid;
     LEGAL_NEW_RESOURCE(mid, client);
-    result = dixLookupWindow(&pWin, stuff->window, client, DixGetAttrAccess);
+    result = dixLookupWindow(&pWin, window, client, DixGetAttrAccess);
     if (result != Success)
         return result;
 
     pScreen = pWin->drawable.pScreen;
-    for (i = 0, pVisual = pScreen->visuals;
-         i < pScreen->numVisuals; i++, pVisual++) {
-        if (pVisual->vid != stuff->visual)
+    for (int i = 0; i < pScreen->numVisuals; i++) {
+        VisualPtr pVisual = &pScreen->visuals[i];
+
+        if (pVisual->vid != visual)
             continue;
-        return dixCreateColormap(mid, pScreen, pVisual, &pmap,
-                                 (int) stuff->alloc, client);
+        return dixCreateColormap(mid, pScreen, pVisual, &pmap, (int) alloc,
+                                 client);
     }
-    client->errorValue = stuff->visual;
+    client->errorValue = visual;
     return BadMatch;
+}
+
+int
+ProcCreateColormap(ClientPtr client)
+{
+    REQUEST(xCreateColormapReq);
+    REQUEST_SIZE_MATCH(xCreateColormapReq);
+
+    return DoCreateColormapReq(client, stuff->mid, stuff->window,
+                               stuff->visual, stuff->alloc);
 }
 
 int
@@ -2546,24 +2551,28 @@ ProcFreeColormap(ClientPtr client)
 }
 
 int
-ProcCopyColormapAndFree(ClientPtr client)
+DoCopyColormapAndFreeReq(ClientPtr client, XID mid, XID srcCmap)
 {
-    Colormap mid;
     ColormapPtr pSrcMap;
-
-    REQUEST(xCopyColormapAndFreeReq);
     int rc;
 
-    REQUEST_SIZE_MATCH(xCopyColormapAndFreeReq);
-    mid = stuff->mid;
     LEGAL_NEW_RESOURCE(mid, client);
-    rc = dixLookupResourceByType((void **) &pSrcMap, stuff->srcCmap,
+    rc = dixLookupResourceByType((void **) &pSrcMap, srcCmap,
                                  X11_RESTYPE_COLORMAP, client,
                                  DixReadAccess | DixRemoveAccess);
     if (rc == Success)
         return CopyColormapAndFree(mid, pSrcMap, client->index);
-    client->errorValue = stuff->srcCmap;
+    client->errorValue = srcCmap;
     return rc;
+}
+
+int
+ProcCopyColormapAndFree(ClientPtr client)
+{
+    REQUEST(xCopyColormapAndFreeReq);
+    REQUEST_SIZE_MATCH(xCopyColormapAndFreeReq);
+
+    return DoCopyColormapAndFreeReq(client, stuff->mid, stuff->srcCmap);
 }
 
 int

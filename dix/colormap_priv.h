@@ -70,6 +70,10 @@ typedef struct _ColormapRec {
     PrivateRec *devPrivates;
 } ColormapRec;
 
+int DoCreateColormapReq(ClientPtr client, XID mid, XID window, VisualID visual,
+                        CARD8 alloc);
+int DoCopyColormapAndFreeReq(ClientPtr client, XID mid, XID srcCmap);
+
 int dixCreateColormap(Colormap mid, ScreenPtr pScreen, VisualPtr pVisual,
                       ColormapPtr *ppcmap, int alloc, ClientPtr client);
 
