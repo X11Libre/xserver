@@ -70,13 +70,43 @@ A positive hit should mean “preserve or obtain explicit ABI review,” not “
 
 ## 5. Current corpus limitations
 
-The canonical ABI corpus covers 390.157, 470.256.02, 550.142, and 570.133.07. All 24 archived module hashes matched their manifests in the 2026-12-28 audit. This proves byte consistency for those archived files only.
+The private Wormhole corpus now covers five driver versions: 340.108,
+390.157, 470.256.02, 550.142, and 570.133.07. Their manifests list 37
+binary modules in total (4 + 8 + 7 + 8 + 10). All 37 exact Git blobs have
+been independently fetched, byte-count checked, and SHA-256 recomputed; all
+37 match their current manifest entries. The SHA-256 implementation was
+checked against the standard `abc` test vector.
 
-The source-package URL/hash fields for those four canonical manifests are empty, and all four have an unknown expected module count despite a legacy `complete: true` assertion. Effective inventory completeness therefore remains unknown.
+All five manifests use the same `nvidia-abi-tooling tool v2` producer
+layout. This is not canonical schema v2: the documents use
+`driver_version`, `architecture`, `extraction_date`, and module
+`module`/`size_bytes` fields, and omit `schema_version`, ELF/import/string
+evidence, build IDs, and completeness metadata. The producer label `tool v2`
+is not a schema-version declaration. A named compatibility adapter or
+canonical re-export is required for all five versions, not just 340.108.
 
-The private Wormhole corpus now also contains the intended 340.108 matched legacy set: `nvidia_drv.so`, `libglx.so.340.108`, legacy client `libGL.so.340.108`, and `libnvidia-glcore.so.340.108`. Its uploaded inventory manifest records the official runfile URL, extraction method, timestamp, sizes, and module SHA-256 values that have now been independently recomputed from all four exact Git blobs and match the manifest. All four files are ELF64, little-endian, ET_DYN, EM_X86_64, with no GNU build-id notes. It is not yet canonical schema v2: it uses `driver_version`, `architecture`, `extraction_date`, and `module`/ `size_bytes` fields, and omits `schema_version`, ELF/import/string evidence, and expected inventory count. The producer label `tool v2` is not a schema-version declaration. A named compatibility adapter or canonical re-export is required; hashes must be recomputed against the exact blobs before byte-integrity verification can be claimed. Source-package SHA-256 and package-wide completeness remain unknown.
+Every manifest records a source URL, extraction method, and extraction
+timestamp. None records a source-package SHA-256 or expected package module
+count. Thus module-byte integrity is verified, but source-package provenance
+is partial and package-wide inventory completeness remains unknown. Do not
+treat the recorded module count as proof that the vendor package was fully
+extracted.
 
-Consequently, the current data is useful for continued engineering and advisory checks, but should not yet be treated as a provenance-pinned, fully verified corpus for a mandatory Xserver gate. Do not infer 340.108 ABI from 390.157; use its own DDX blob and keep the GLX/client/GLCore modules separately attributed.
+The 340.108 matched legacy set is `nvidia_drv.so`,
+`libglx.so.340.108`, legacy client `libGL.so.340.108`, and
+`libnvidia-glcore.so.340.108`. All four are ELF64, little-endian,
+ET_DYN, EM_X86_64, and have no GNU build-id notes. Its DDX has 17 confirmed
+`fbGetGCPrivateKey` and 5 confirmed `wfbGetGCPrivateKey`
+`LoaderSymbol()` lookup callsites. This is static lookup evidence; pointer
+invocation has not been proven. Do not infer 340.108 ABI from 390.157; use
+the 340.108 DDX blob itself and keep support-module evidence separately
+attributed.
+
+The corpus is useful for continued engineering and advisory checks, but
+should not yet be treated as a provenance-pinned, package-complete corpus
+for a mandatory Xserver gate. The canonical verifier must reproduce the
+37 verified byte hashes after normalization before an immutable snapshot is
+published for Xserver CI.
 
 ## 6. Out of scope
 
