@@ -486,45 +486,71 @@ rrGetScreenResources(ClientPtr client, Bool query)
         for (i = 0; i < num_modes; i++)
             nbytesNames += modes[i]->mode.nameLength;
 
-        extraLen = ((unsigned long) pScrPriv->numCrtcs + pScrPriv->numOutputs +
-                    (unsigned long) num_modes * bytes_to_int32(SIZEOF(xRRModeInfo)) +
-                    bytes_to_int32(nbytesNames)) * 4;
+        size_t modeInfoLen = bytes_to_int32(SIZEOF(xRRModeInfo)) * 4;
+        size_t namesLen = ((size_t) nbytesNames + 3) & ~(size_t) 3;
+        size_t reserveLen;
+
+        if ((size_t) num_modes > SIZE_MAX / modeInfoLen) {
+            free(modes);
+            return BadAlloc;
+        }
+        extraLen = (size_t) num_modes * modeInfoLen;
+        if (namesLen > SIZE_MAX - extraLen) {
+            free(modes);
+            return BadAlloc;
+        }
+        extraLen += namesLen;
+
+        if ((size_t) pScrPriv->numCrtcs > SIZE_MAX / sizeof(CARD32)) {
+            free(modes);
+            return BadAlloc;
+        }
+        reserveLen = (size_t) pScrPriv->numCrtcs * sizeof(CARD32);
+        if ((size_t) pScrPriv->numOutputs >
+            (SIZE_MAX - reserveLen) / sizeof(CARD32)) {
+            free(modes);
+            return BadAlloc;
+        }
+        reserveLen += (size_t) pScrPriv->numOutputs * sizeof(CARD32);
+        if (extraLen > SIZE_MAX - reserveLen) {
+            free(modes);
+            return BadAlloc;
+        }
+        reserveLen += extraLen;
+        if (reserveLen > SIZE_MAX - XLIBRE_RPCBUF_CHUNK_SIZE ||
+            !x_rpcbuf_makeroom(&rpcbuf, reserveLen)) {
+            free(modes);
+            return BadAlloc;
+        }
+
+        CARD32 *crtcs = x_rpcbuf_reserve_CARD32s(&rpcbuf, pScrPriv->numCrtcs);
+        CARD32 *outputs = x_rpcbuf_reserve_CARD32s(&rpcbuf, pScrPriv->numOutputs);
+        extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
+        if (rpcbuf.error) {
+            free(modes);
+            return BadAlloc;
+        }
+
+        if (pScrPriv->primaryOutput && pScrPriv->primaryOutput->crtc) {
+            has_primary = 1;
+            crtcs[0] = pScrPriv->primaryOutput->crtc->id;
+        }
+
+        for (i = 0; i < pScrPriv->numCrtcs; i++) {
+            if (has_primary &&
+                pScrPriv->primaryOutput->crtc == pScrPriv->crtcs[i]) {
+                has_primary = 0;
+                continue;
+            }
+            crtcs[i + has_primary] = pScrPriv->crtcs[i]->id;
+        }
+
+        for (i = 0; i < pScrPriv->numOutputs; i++)
+            outputs[i] = pScrPriv->outputs[i]->id;
 
         if (extraLen) {
-            extra = x_rpcbuf_reserve0(&rpcbuf, extraLen);
-            if (!extra) {
-                free(modes);
-                return BadAlloc;
-            }
-
-            RRCrtc *crtcs = (RRCrtc *) extra;
-            RROutput *outputs = (RROutput *) (crtcs + pScrPriv->numCrtcs);
-            xRRModeInfo *modeinfos = (xRRModeInfo *) (outputs + pScrPriv->numOutputs);
-            CARD8* names = (CARD8 *) (modeinfos + num_modes);
-
-            if (pScrPriv->primaryOutput && pScrPriv->primaryOutput->crtc) {
-                has_primary = 1;
-                crtcs[0] = pScrPriv->primaryOutput->crtc->id;
-                if (client->swapped)
-                    swapl(&crtcs[0]);
-            }
-
-            for (i = 0; i < pScrPriv->numCrtcs; i++) {
-                if (has_primary &&
-                    pScrPriv->primaryOutput->crtc == pScrPriv->crtcs[i]) {
-                    has_primary = 0;
-                    continue;
-                }
-                crtcs[i + has_primary] = pScrPriv->crtcs[i]->id;
-                if (client->swapped)
-                    swapl(&crtcs[i + has_primary]);
-            }
-
-            for (i = 0; i < pScrPriv->numOutputs; i++) {
-                outputs[i] = pScrPriv->outputs[i]->id;
-                if (client->swapped)
-                    swapl(&outputs[i]);
-            }
+            xRRModeInfo *modeinfos = (xRRModeInfo *) extra;
+            CARD8 *names = (CARD8 *) (modeinfos + num_modes);
 
             for (i = 0; i < num_modes; i++) {
                 RRModePtr mode = modes[i];
