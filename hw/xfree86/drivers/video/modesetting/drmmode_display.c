@@ -899,16 +899,22 @@ drmmode_output_disable(xf86OutputPtr output)
     modesettingPtr ms = modesettingPTR(output->scrn);
     drmmode_output_private_ptr drmmode_output = output->driver_private;
     xf86CrtcPtr crtc = drmmode_output->current_crtc;
-    drmModeAtomicReq *req = drmModeAtomicAlloc();
+    drmModeAtomicReq *req;
     uint32_t flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
     int ret = 0;
 
     assert(ms->atomic_modeset);
 
-    if (ms->drmmode.pageflip_pending && !ms->pending_modeset) {
-        ms_drain_drm_events(xf86ScrnToScreen(output->scrn));
+    if ((ms->drmmode.pageflip_pending ||
+         !xorg_list_is_empty(&ms_ent_priv(output->scrn)->pending_flips)) &&
+        !ms->pending_modeset &&
+        !ms_drain_drm_events(xf86ScrnToScreen(output->scrn))) {
+        xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
+                   "unable to drain DRM events; skipping output disable\n");
+        return -1;
     }
 
+    req = drmModeAtomicAlloc();
     if (!req)
         return 1;
 
@@ -937,16 +943,13 @@ drmmode_crtc_disable(xf86CrtcPtr crtc)
 {
     modesettingPtr ms = modesettingPTR(crtc->scrn);
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
-    drmModeAtomicReq *req = drmModeAtomicAlloc();
+    drmModeAtomicReq *req;
     uint32_t flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
     int ret = 0;
 
     assert(ms->atomic_modeset);
 
-    if (ms->drmmode.pageflip_pending && !ms->pending_modeset) {
-        ms_drain_drm_events(xf86ScrnToScreen(crtc->scrn));
-    }
-
+    req = drmModeAtomicAlloc();
     if (!req)
         return 1;
 
@@ -1509,12 +1512,16 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
 
     /* XXX Check if DPMS mode is already the right one */
 
-    drmmode_crtc->dpms_mode = mode;
-
-    if (mode != DPMSModeOn && ms->drmmode.pageflip_pending &&
-        !ms->pending_modeset) {
-        ms_drain_drm_events(xf86ScrnToScreen(crtc->scrn));
+    if (mode != DPMSModeOn && !ms->pending_modeset &&
+        (ms->drmmode.pageflip_pending ||
+         !xorg_list_is_empty(&ms_ent_priv(crtc->scrn)->pending_flips)) &&
+        !ms_drain_drm_events(xf86ScrnToScreen(crtc->scrn))) {
+        xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
+                   "unable to drain DRM events; skipping CRTC DPMS change\n");
+        return;
     }
+
+    drmmode_crtc->dpms_mode = mode;
 
     if (ms->atomic_modeset) {
         if (mode != DPMSModeOn && !ms->pending_modeset &&
@@ -1740,8 +1747,10 @@ static bool drmmmode_prepare_modeset(ScrnInfoPtr scrn)
 {
     ScreenPtr pScreen = scrn->pScreen;
     modesettingPtr ms = modesettingPTR(scrn);
+    modesettingEntPtr ms_ent = ms_ent_priv(scrn);
 
-    if ((!ms->drmmode.present_flipping && !ms->drmmode.pageflip_pending) ||
+    if ((!ms->drmmode.present_flipping && !ms->drmmode.pageflip_pending &&
+         xorg_list_is_empty(&ms_ent->pending_flips)) ||
         ms->drmmode.pending_modeset) {
         return true;
     }
