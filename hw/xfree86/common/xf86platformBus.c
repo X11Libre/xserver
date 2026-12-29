@@ -876,7 +876,7 @@ xf86platformRemoveDevice(int index)
     EntityPtr entity;
     int ent_num, i, j, scrnum;
     bool found, removed = FALSE;
-    bool *changed_screens = calloc(xf86NumScreens, sizeof(*changed_screens));
+    bool *changed_screens = NULL;
 
     for (ent_num = 0; ent_num < xf86NumEntities; ent_num++) {
         entity = xf86Entities[ent_num];
@@ -884,9 +884,11 @@ xf86platformRemoveDevice(int index)
             entity->bus.id.plat == xf86_platform_devices[index])
             break;
     }
-    if (ent_num == xf86NumEntities)
+    if (ent_num == xf86NumEntities) {
         goto out;
+    }
 
+    changed_screens = calloc(xf86NumScreens, sizeof(*changed_screens));
     for (i = 0; i < xf86NumGPUScreens;) {
         found = FALSE;
         for (j = 0; j < xf86GPUScreens[i]->numEntities; j++)
@@ -900,8 +902,9 @@ xf86platformRemoveDevice(int index)
         }
 
         scrnum = xf86GPUScreens[i]->confScreen->screennum;
-        if (changed_screens)
+        if (changed_screens) {
             changed_screens[scrnum] = TRUE;
+        }
         removed = TRUE;
 
         dixScreenRaiseClose(xf86GPUScreens[i]->pScreen);
@@ -924,8 +927,9 @@ xf86platformRemoveDevice(int index)
 
     if (changed_screens) {
         for (i = 0; i < xf86NumScreens; i++) {
-            if (!changed_screens[i])
+            if (!changed_screens[i]) {
                 continue;
+            }
             RRResourcesChanged(xf86Screens[i]->pScreen);
             RRTellChanged(xf86Screens[i]->pScreen);
         }
