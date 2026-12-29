@@ -2649,8 +2649,10 @@ AdjustFrame(ScrnInfoPtr pScrn, int x, int y)
     drmmode_adjust_frame(pScrn, &ms->drmmode, x, y);
 }
 
-static bool
-ms_entity_has_active_vt_screen(ScrnInfoPtr scrn)
+/*
+ * Keep DRM master until every Screen sharing the entity has left the VT.
+ */
+static bool ms_entity_has_active_vt_screen(ScrnInfoPtr scrn)
 {
     int entity = scrn->entityList[0];
     int i;
