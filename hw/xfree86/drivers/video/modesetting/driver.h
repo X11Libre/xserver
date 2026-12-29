@@ -169,6 +169,9 @@ typedef struct _modesettingRec {
     /* VRR support */
     Bool vrr_support;
     WindowPtr flip_window;
+#ifdef GLAMOR
+    uint64_t pending_unflip_event_id;
+#endif
 
     Bool is_connector_vrr_capable;
     uint32_t connector_prop_id;
@@ -289,6 +292,7 @@ void ms_vblank_close_screen(ScreenPtr screen);
 Bool ms_present_screen_init(ScreenPtr screen);
 
 #ifdef GLAMOR
+void ms_present_retry_unflip(ScreenPtr screen);
 
 typedef void (*ms_pageflip_handler_proc)(modesettingPtr ms,
                                          uint64_t frame,
@@ -323,6 +327,7 @@ Bool ms_do_tearfree_flip(ScreenPtr screen, xf86CrtcPtr crtc);
 int ms_flush_drm_events(ScreenPtr screen);
 bool ms_drain_drm_events(ScreenPtr screen);
 void ms_drain_drm_pageflips(ScreenPtr screen);
+bool ms_drain_drm_pageflips_nonblock(ScreenPtr screen);
 Bool ms_window_has_variable_refresh(modesettingPtr ms, WindowPtr win);
 void ms_present_set_screen_vrr(ScrnInfoPtr scrn, Bool vrr_enabled);
 Bool ms_tearfree_is_active_on_crtc(xf86CrtcPtr crtc);

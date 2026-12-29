@@ -1192,6 +1192,9 @@ msBlockHandler(ScreenPtr pScreen, void *timeout)
         dispatch_dirty(pScreen);
 
     ms_dirty_update(pScreen, timeout);
+#ifdef GLAMOR
+    ms_present_retry_unflip(pScreen);
+#endif
     ms_tearfree_do_flips(pScreen);
 }
 

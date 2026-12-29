@@ -530,25 +530,16 @@ ms_present_flip(RRCrtcPtr crtc,
 }
 
 /*
- * Queue a flip back to the normal frame buffer
+ * Complete an unflip after all accepted physical pageflips have settled.
  */
 static void
-ms_present_unflip(ScreenPtr screen, uint64_t event_id)
+ms_present_unflip_continue(ScreenPtr screen, uint64_t event_id)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
     PixmapPtr pixmap = screen->GetScreenPixmap(screen);
-    uint32_t old_fb_id;
+    uint32_t old_fb_id = ms->drmmode.fb_id;
 
-    if ((ms->drmmode.pageflip_pending ||
-         !xorg_list_is_empty(&ms_ent_priv(scrn)->pending_flips)) &&
-        !ms_drain_drm_events(screen)) {
-        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
-                   "unable to drain DRM events; deferring Present unflip\n");
-        return;
-    }
-
-    old_fb_id = ms->drmmode.fb_id;
     ms_present_set_screen_vrr(scrn, FALSE);
 
     if (ms_present_check_unflip(NULL, screen->root, pixmap, TRUE, NULL)) {
@@ -557,6 +548,7 @@ ms_present_unflip(ScreenPtr screen, uint64_t event_id)
 
         event = calloc(1, sizeof(struct ms_present_vblank_event));
         if (!event) {
+            ms_present_unflip_fallback(screen, event_id, old_fb_id);
             return;
         }
 
@@ -577,6 +569,41 @@ ms_present_unflip(ScreenPtr screen, uint64_t event_id)
     }
 
     ms_present_unflip_fallback(screen, event_id, old_fb_id);
+}
+
+/*
+ * Queue a flip back to the normal frame buffer. If an accepted physical
+ * pageflip cannot yet be drained, retain the Present event ID and retry from
+ * the BlockHandler rather than leaving Present permanently wedged.
+ */
+static void
+ms_present_unflip(ScreenPtr screen, uint64_t event_id)
+{
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingPtr ms = modesettingPTR(scrn);
+
+    if (!ms_drain_drm_pageflips_nonblock(screen)) {
+        ms->pending_unflip_event_id = event_id;
+        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                   "DRM pageflips pending; deferring Present unflip\n");
+        return;
+    }
+
+    ms_present_unflip_continue(screen, event_id);
+}
+
+void
+ms_present_retry_unflip(ScreenPtr screen)
+{
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingPtr ms = modesettingPTR(scrn);
+    uint64_t event_id = ms->pending_unflip_event_id;
+
+    if (!event_id || !ms_drain_drm_pageflips_nonblock(screen))
+        return;
+
+    ms->pending_unflip_event_id = 0;
+    ms_present_unflip_continue(screen, event_id);
 }
 #endif
 

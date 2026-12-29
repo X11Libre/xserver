@@ -125,6 +125,27 @@ ms_drain_drm_pageflips(ScreenPtr screen)
     }
 }
 
+/*
+ * Process currently readable DRM events while waiting for accepted pageflips.
+ * Unlike the blocking drain used for VT handoff, this can be called from the
+ * BlockHandler without stalling the server when no completion is ready.
+ */
+bool
+ms_drain_drm_pageflips_nonblock(ScreenPtr screen)
+{
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingEntPtr ms_ent = ms_ent_priv(scrn);
+    int ret;
+
+    while (!xorg_list_is_empty(&ms_ent->pending_flips)) {
+        ret = ms_flush_drm_events(screen);
+        if (ret <= 0)
+            return false;
+    }
+
+    return true;
+}
+
 #ifdef GLAMOR
 
 /*
