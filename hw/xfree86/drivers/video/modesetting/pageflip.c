@@ -70,6 +70,8 @@ ms_flush_drm_events_timeout(ScreenPtr screen, int timeout)
 
     /* Try to handle the event.  If there was an error, return it. */
     r = drmHandleEvent(ms->fd, &ms_ent->event_context);
+    if (r < 0 && (errno == EINTR || errno == EAGAIN))
+        return 0;
     if (r < 0)
         return r;
 
