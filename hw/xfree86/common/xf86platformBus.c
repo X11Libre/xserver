@@ -514,14 +514,23 @@ xf86ClaimPlatformSlot(struct xf86_platform_device * d, DriverPtr drvp,
 static int
 xf86UnclaimPlatformSlot(struct xf86_platform_device *d, GDevPtr dev)
 {
-    int i;
+    int i, j;
 
     for (i = 0; i < xf86NumEntities; i++) {
         const EntityPtr p = xf86Entities[i];
 
         if ((p->bus.type == BUS_PLATFORM) && (p->bus.id.plat == d)) {
-            if (dev)
-                xf86RemoveDevFromEntity(i, dev);
+            if (dev) {
+                for (j = 0; j < p->numInstances; j++) {
+                    if (p->devices[j] == dev) {
+                        xf86RemoveDevFromEntity(i, dev);
+                        break;
+                    }
+                }
+                if (p->numInstances) {
+                    return 0;
+                }
+            }
             p->bus.type = BUS_NONE;
             return 0;
         }
