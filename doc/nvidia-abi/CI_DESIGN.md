@@ -18,7 +18,8 @@ This belongs with the eventual standalone tooling and corpus repository (or repo
 
 For every manifest or corpus update, CI should:
 
-- validate JSON structure, supported schema version, required fields, and legacy normalization;
+- validate producer-specific raw input against its strict input schema (including the current Wormhole `nvidia-abi-tooling tool v2` format), then run an explicit adapter into the canonical manifest schema; never infer schema version from the producer label;
+- validate JSON structure, supported canonical schema version, required fields, and legacy normalization;
 - reject unsafe, duplicate, or escaping module paths;
 - verify that each declared module exists in the supplied corpus and recompute its SHA-256;
 - check recorded ELF identity (class, byte order, machine, and build ID when available);
@@ -78,7 +79,9 @@ been independently fetched, byte-count checked, and SHA-256 recomputed; all
 checked against the standard `abc` test vector.
 
 All five manifests use the same `nvidia-abi-tooling tool v2` producer
-layout. This is not canonical schema v2: the documents use
+layout. A strict input schema for that exact producer format and the adapter
+contract are staged in the temporary Xserver ABI-spec branch; neither is an
+implementation or a validated tooling release. This is not canonical schema v2: the documents use
 `driver_version`, `architecture`, `extraction_date`, and module
 `module`/`size_bytes` fields, and omit `schema_version`, ELF/import/string
 evidence, build IDs, and completeness metadata. The producer label `tool v2`
