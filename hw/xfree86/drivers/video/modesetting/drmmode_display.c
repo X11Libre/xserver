@@ -1278,6 +1278,9 @@ drmmode_SharedPixmapPresentOnVBlank(PixmapPtr ppix, xf86CrtcPtr crtc,
                                     drmmode_ptr drmmode)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+    if (!crtc->scrn->vtSema || !ms_ent_priv(crtc->scrn)->has_drm_master)
+        return FALSE;
     msPixmapPrivPtr ppriv = msGetPixmapPriv(drmmode, ppix);
     struct vblank_event_args *event_args;
 
@@ -1310,8 +1313,10 @@ drmmode_SharedPixmapFlip(PixmapPtr frontTarget, xf86CrtcPtr crtc,
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     msPixmapPrivPtr ppriv_front = msGetPixmapPriv(drmmode, frontTarget);
-
     struct vblank_event_args *event_args;
+
+    if (!crtc->scrn->vtSema || !ms_ent_priv(crtc->scrn)->has_drm_master)
+        return FALSE;
 
     event_args = calloc(1, sizeof(*event_args));
     if (!event_args)
