@@ -4544,7 +4544,8 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
     bool success = TRUE;
     int c;
 
-    drmmmode_prepare_modeset(pScrn);
+    if (!drmmmode_prepare_modeset(pScrn))
+        return FALSE;
 
     for (c = 0; c < config->num_crtc; c++) {
         xf86CrtcPtr crtc = config->crtc[c];
