@@ -730,7 +730,7 @@ XkbSendExtensionDeviceNotify(DeviceIntPtr dev,
     XkbInterestPtr interest;
     Time time = 0;
     CARD32 defined, state;
-    CARD16 reason;
+    CARD16 reason, ledClass, ledID;
 
     interest = dev->xkb_interest;
     if (!interest)
@@ -740,6 +740,8 @@ XkbSendExtensionDeviceNotify(DeviceIntPtr dev,
     reason = pEv->reason;
     defined = pEv->ledsDefined;
     state = pEv->ledState;
+    ledClass = pEv->ledClass;
+    ledID = pEv->ledID;
     while (interest) {
         if ((!interest->client->clientGone) &&
             (interest->client->xkbClientFlags & _XkbClientInitialized) &&
@@ -758,12 +760,16 @@ XkbSendExtensionDeviceNotify(DeviceIntPtr dev,
                 pEv->reason = reason;
                 pEv->supported = XkbXI_AllFeaturesMask;
             }
+            pEv->ledClass = ledClass;
+            pEv->ledID = ledID;
             if (interest->client->swapped) {
                 swapl(&pEv->time);
                 swapl(&pEv->ledsDefined);
                 swapl(&pEv->ledState);
                 swaps(&pEv->reason);
                 swaps(&pEv->supported);
+                swaps(&pEv->ledClass);
+                swaps(&pEv->ledID);
             }
             xmitClientEvent(interest->client, *(xEvent*)pEv);
         }
