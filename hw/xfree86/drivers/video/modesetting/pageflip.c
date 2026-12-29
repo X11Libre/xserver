@@ -107,6 +107,11 @@ ms_drain_drm_pageflips(ScreenPtr screen)
 
     while (!xorg_list_is_empty(&ms_ent->pending_flips)) {
         if (ms_flush_drm_events_timeout(screen, -1) < 0) {
+            /*
+             * Keep the physical records and their FB references: the fd may
+             * still own a live event stream, even though it cannot be drained
+             * now. Completion or final fd close will release this state.
+             */
             xf86DrvMsg(scrn->scrnIndex, X_WARNING,
                        "failed to drain pending DRM pageflips before leaving VT\n");
             return;
