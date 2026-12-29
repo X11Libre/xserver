@@ -247,18 +247,18 @@ the verification report/diagnostics and does not rewrite the source manifest.
 It emits an in-memory canonical manifest with `schema_version: 2`; that value
 describes the normalized output, not the producer input. The normalization
 diagnostic must name the adapter and identify every field mapping. It must:
-- maps `driver_version` → `version`, `architecture` → `arch`,
+- map `driver_version` → `version`, `architecture` → `arch`,
   `extraction_date` → `extracted_at`, and module `module` → repository-relative
   `path`. For the Wormhole corpus root, the path is
   `nvidia/<driver_version>/<module>`; if the caller explicitly supplies the
   version directory as corpus root, it is relative to that root instead;
-- preserves `size_bytes` as optional module metadata and copies module SHA-256;
-- maps root `source_url` and `extraction_method` into provenance without
+- preserve `size_bytes` as optional module metadata and copy module SHA-256;
+- map root `source_url` and `extraction_method` into provenance without
   inventing a source-package SHA-256;
-- derives `completeness.modules_found` from the module-entry count, sets
+- derive `completeness.modules_found` from the module-entry count, set
   `modules_expected: null` and `complete: null`, and leaves effective
   package completeness unknown;
-- does not synthesize imports, strings, build IDs, or ELF identity absent from
+- do not synthesize imports, strings, build IDs, or ELF identity absent from
   the source document.
 
 After normalization, the verifier must still recompute every module SHA-256
