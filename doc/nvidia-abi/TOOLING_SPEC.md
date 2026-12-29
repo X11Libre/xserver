@@ -111,9 +111,12 @@ references analysis; it does not replace or duplicate the full disassembly ledge
 
 ## 4. Corpus manifest
 
-The existing producer emits `format: nvidia-abi-manifest` manifests with driver version,
-architecture, extraction timestamp, producer, module paths, SHA-256 values, optional build IDs,
-undefined imports, string candidates, and optional provenance/completeness metadata.
+The canonical producer contract is `format: nvidia-abi-manifest` with driver version,
+architecture, extraction timestamp, producer, repository-relative module paths, SHA-256 values,
+optional build IDs, undefined imports, string candidates, and optional provenance/completeness
+metadata. Historical extraction inventories may use other field names and must be normalized by
+an explicit compatibility adapter before schema verification; producer-tool version is not the
+manifest schema version.
 
 The proposed schema is in [manifest.schema.json](manifest.schema.json). The schema is a contract
 for the standalone tooling; it is not a claim that every historical v1 manifest already contains
@@ -190,6 +193,41 @@ effective completeness is complete only when the discovered count equals it; oth
 incomplete. Preserve contradictory raw metadata and emit a warning. A future exporter must
 calculate these fields from its actual inventory rather than accept a caller-supplied
 `complete` assertion.
+
+### 4.4.1 Non-canonical 340.108 extraction inventory
+
+The 2026-12-29 Wormhole upload at `nvidia/340.108/manifest.json` identifies
+`producer: nvidia-abi-tooling tool v2`, but it is not itself canonical schema
+version 2. It uses `driver_version`, `architecture`, and `extraction_date`
+instead of `version`, `arch`, and `extracted_at`; module entries use
+`module` and `size_bytes` instead of `path`; it omits `schema_version`,
+undefined imports, string candidates, ELF metadata, expected module count, and
+completeness metadata. The producer string `tool v2` must not be interpreted
+as `schema_version: 2`.
+
+The inventory records the NVIDIA 340.108 runfile URL, extraction method
+`runfile --extract-only`, extraction timestamp, four module names, sizes, and
+manifest-declared SHA-256 values. The four intended matched components are
+`nvidia_drv.so`, `libglx.so.340.108`, legacy client `libGL.so.340.108`,
+and `libnvidia-glcore.so.340.108`. It does not record the source runfile
+SHA-256 or a package-wide expected module count.
+
+The standalone verifier must not silently accept this document as canonical
+schema v2. Either reject it with a precise schema diagnostic or route it through
+a named, tested legacy adapter that:
+- preserves the raw input and emits a normalization diagnostic;
+- maps `driver_version` → `version`, `architecture` → `arch`,
+  `extraction_date` → `extracted_at`, and module `module` → `path`;
+- preserves `size_bytes` as optional module metadata and copies module SHA-256;
+- maps source URL and extraction method into provenance without inventing a
+  source-package SHA-256;
+- leaves expected inventory/completeness unknown;
+- does not synthesize imports, strings, build IDs, or ELF identity absent from
+  the source document.
+
+After normalization, the verifier must still recompute every module SHA-256
+from the exact supplied corpus. Manifest-declared hashes alone are not verified
+byte integrity.
 
 ### 4.5 Determinism
 
@@ -322,33 +360,41 @@ The standalone implementation is acceptable when:
 7. Machine-readable output is stable and documented.
 8. Tests cover the required positive, negative, malformed, and incomplete-corpus cases.
 9. Documentation clearly states the exact versions and artifacts tested.
-10. No NVIDIA 340 coverage claim is made until a 340 artifact is independently identified and hashed.
+10. 340.108 coverage is reported only for the exact uploaded modules; no hash-integrity claim is made until the canonical verifier independently recomputes their hashes, and no package-wide completeness claim is made without an expected inventory.
 
-## 9. Initial corpus status (2026-12-27)
+## 9. Corpus status (updated 2026-12-29)
 
-The currently documented DDX corpus contains:
+The canonical DDX ABI manifests currently cover:
 - 390.157
 - 470.256.02
 - 550.142
 - 570.133.07
 
-NVIDIA 340.108 has been located at the official URL `https://download.nvidia.com/XFree86/Linux-x86_64/340.108/NVIDIA-Linux-x86_64-340.108.run`. FreeBSD ports independently records size `70165522` and SHA-256 `c671d4f1b7c09bc1af079b98b447adb06d704b04f802f7045a611fa50133b71b`. The bytes have not yet been obtained and recomputed in this audit environment, and no 340 module has been extracted or scanned. Therefore 340 remains **not yet verified and not yet covered by the corpus**. Do not use 390.157 as a substitute.
+The private Wormhole corpus now also contains the intended 340.108 matched
+legacy GLX/DDX/GLCore set:
+- `nvidia_drv.so`
+- `libglx.so.340.108`
+- `libGL.so.340.108` (legacy client, not GLVND `libGLX_nvidia.so`)
+- `libnvidia-glcore.so.340.108`
 
-The current manifests contain module SHA-256 values, but source package URL and source package
-SHA-256 are empty. Therefore, the current corpus has byte hashes recorded but incomplete package
-provenance. Build IDs are available for some modules and absent for others; absence is metadata,
-not corruption.
+Its inventory manifest records the official NVIDIA runfile URL, extraction
+method, timestamp, four module sizes, and SHA-256 values. However, the document
+uses a non-canonical field layout (see §4.4.1), omits a source-package SHA-256,
+and does not establish a package-wide expected module count. The hashes remain
+manifest-declared until independently recomputed from the exact supplied
+module bytes. Therefore 340.108 is now **present in the corpus**, but its
+canonical-manifest normalization and independent integrity verification remain
+outstanding.
 
-The manifests contain 5, 5, 6, and 8 module entries respectively (390.157, 470.256.02,
-550.142, and 570.133.07). All four currently record `modules_expected: null` together with
-`complete: true`. Treat the latter as a legacy producer assertion with no demonstrated expected
-inventory, not as verified completeness. The verifier's effective status for all four is
-**unknown**, while retaining each raw value in diagnostics.
+The four original canonical manifests contain module SHA-256 values, but source
+package URL and source package SHA-256 are empty. Their expected module counts
+are unknown despite a legacy `complete: true` assertion. Effective inventory
+completeness therefore remains unknown. Do not equate stored hashes with
+package provenance or package completeness.
 
-The empirical DDX function/structure offsets and disassembly are maintained separately in
-`NVIDIA_DDX_ABI_ANALYSIS.md` in the Wormhole repository. This spec intentionally does not copy
-that ledger.
-
+The empirical DDX function/structure offsets and disassembly are maintained
+separately in `NVIDIA_DDX_ABI_ANALYSIS.md` in the Wormhole repository. This
+spec intentionally does not copy that ledger.
 
 ## 10. Legacy workspace checker migration findings
 
