@@ -287,6 +287,9 @@ DDX symbol-check scope restricted to `nvidia_drv.so` unless the caller names oth
 Required behavior:
 - never download drivers implicitly;
 - never execute a driver;
+- ignore symlink aliases and inspect regular module files only; do not follow a module symlink;
+- require each selected module's ELF class, byte order, and machine architecture to match the
+  requested corpus architecture;
 - identify ELF class, byte order, machine architecture, dynamic symbols, build ID when present,
   and module SHA-256;
 - extract undefined dynamic imports and printable string candidates separately;
