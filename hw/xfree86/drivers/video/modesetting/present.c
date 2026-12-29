@@ -589,7 +589,7 @@ static void ms_present_unflip(ScreenPtr screen, uint64_t event_id)
         ms->pending_unflip_event_id = event_id;
         if (!scrn->vtSema) {
             DebugPresent(("deferring Present unflip until VT is active\n"));
-        } else if (!ms->has_drm_master) {
+        } else if (!ms_ent_priv(scrn)->has_drm_master) {
             xf86DrvMsg(scrn->scrnIndex, X_WARNING,
                        "DRM master unavailable; deferring Present unflip\n");
         } else {
