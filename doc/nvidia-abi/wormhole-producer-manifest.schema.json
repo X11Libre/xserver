@@ -62,7 +62,7 @@
         "module": {
           "type": "string",
           "minLength": 1,
-          "pattern": "^(?!\\.{1,2}$)[^/\\\\\\u0000]+$"
+          "pattern": "^(?!\\.{1,2}$)[^/\\\\:\\u0000]+$"
         },
         "size_bytes": {
           "type": "integer",
