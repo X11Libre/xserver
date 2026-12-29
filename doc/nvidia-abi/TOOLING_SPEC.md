@@ -227,7 +227,12 @@ The standalone verifier must not silently accept these producer manifests as
 canonical schema v2. Either reject them with a precise schema diagnostic or
 route them through a named, tested compatibility adapter. The supported adapter
 must identify this exact producer layout (format `nvidia-abi-manifest`,
-producer `nvidia-abi-tooling tool v2`) and validate its input before mapping:
+producer `nvidia-abi-tooling tool v2`) and validate its input against
+[`wormhole-producer-manifest.schema.json`](wormhole-producer-manifest.schema.json)
+before mapping. That schema is only for the producer input; its `v2` label is
+not the canonical manifest schema version. Validate semantic constraints that
+JSON Schema cannot express (notably duplicate module names and ambiguous roots)
+in adapter code:
 - `driver_version`, `architecture`, `extraction_date`, `source_url`,
   `extraction_method`, and `modules` must have the expected scalar/array types;
 - each module must contain a single-component `module` filename, positive
