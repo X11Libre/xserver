@@ -341,7 +341,7 @@ ms_present_check_unflip(RRCrtcPtr crtc,
     if (ms->drmmode.dri2_flipping || ms->drmmode.pageflip_pending)
         return FALSE;
 
-    if (!scrn->vtSema)
+    if (!scrn->vtSema || !ms_ent_priv(scrn)->has_drm_master)
         return FALSE;
 
     for (i = 0; i < config->num_crtc; i++) {

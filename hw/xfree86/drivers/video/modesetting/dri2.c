@@ -681,6 +681,7 @@ can_flip(ScrnInfoPtr scrn, DrawablePtr draw,
         !ms->drmmode.present_flipping &&
         !ms->drmmode.pageflip_pending &&
         scrn->vtSema &&
+        ms_ent_priv(scrn)->has_drm_master &&
         DRI2CanFlip(draw) && can_exchange(scrn, draw, front, back);
 }
 
