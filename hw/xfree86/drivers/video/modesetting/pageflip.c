@@ -59,6 +59,15 @@ ms_flush_drm_events_timeout(ScreenPtr screen, int timeout)
     if (r <= 0)
         return r;
 
+    /* drmHandleEvent() returns success when no data is available.  A poll
+     * error/hangup without readable data would otherwise leave a pending
+     * pageflip in the drain loop forever.
+     */
+    if (!(p.revents & POLLIN)) {
+        errno = EIO;
+        return -1;
+    }
+
     /* Try to handle the event.  If there was an error, return it. */
     r = drmHandleEvent(ms->fd, &ms_ent->event_context);
     if (r < 0)
