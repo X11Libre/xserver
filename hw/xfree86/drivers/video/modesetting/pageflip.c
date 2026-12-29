@@ -226,8 +226,9 @@ ms_pageflip_restore_old_fb(struct ms_flipdata *flipdata)
             drmmode_crtc_private_ptr drmmode_crtc =
                 config->crtc[i]->driver_private;
 
-            if (config->crtc[i]->enabled)
+            if (config->crtc[i]->enabled) {
                 drmmode_crtc->need_modeset = TRUE;
+            }
         }
 
         xf86DrvMsg(scrn->scrnIndex, X_WARNING,
