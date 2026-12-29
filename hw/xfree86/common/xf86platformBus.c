@@ -875,7 +875,7 @@ xf86platformRemoveDevice(int index)
 {
     EntityPtr entity;
     int ent_num, i, j, scrnum;
-    bool found;
+    bool found, removed = FALSE;
 
     for (ent_num = 0; ent_num < xf86NumEntities; ent_num++) {
         entity = xf86Entities[ent_num];
@@ -886,27 +886,31 @@ xf86platformRemoveDevice(int index)
     if (ent_num == xf86NumEntities)
         goto out;
 
-    found = FALSE;
-    for (i = 0; i < xf86NumGPUScreens; i++) {
+    for (i = 0; i < xf86NumGPUScreens;) {
+        found = FALSE;
         for (j = 0; j < xf86GPUScreens[i]->numEntities; j++)
             if (xf86GPUScreens[i]->entityList[j] == ent_num) {
                 found = TRUE;
                 break;
             }
-        if (found)
-            break;
+        if (!found) {
+            i++;
+            continue;
+        }
+
+        if (!removed)
+            scrnum = xf86GPUScreens[i]->confScreen->screennum;
+        removed = TRUE;
+
+        dixScreenRaiseClose(xf86GPUScreens[i]->pScreen);
+
+        RemoveGPUScreen(xf86GPUScreens[i]->pScreen);
+        xf86DeleteScreen(xf86GPUScreens[i]);
     }
-    if (!found) {
+    if (!removed) {
         ErrorF("failed to find screen to remove\n");
         goto out;
     }
-
-    scrnum = xf86GPUScreens[i]->confScreen->screennum;
-
-    dixScreenRaiseClose(xf86GPUScreens[i]->pScreen);
-
-    RemoveGPUScreen(xf86GPUScreens[i]->pScreen);
-    xf86DeleteScreen(xf86GPUScreens[i]);
 
     xf86UnclaimPlatformSlot(xf86_platform_devices[index], NULL);
 
@@ -917,7 +921,6 @@ xf86platformRemoveDevice(int index)
  out:
     return;
 }
-
 /* called on return from VT switch to find any new devices */
 void xf86platformVTProbe(void)
 {
