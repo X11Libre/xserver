@@ -43,11 +43,13 @@ fbListInstalledColormaps(ScreenPtr pScreen, Colormap * pmaps)
     return miListInstalledColormaps(pScreen, pmaps);
 }
 
+#ifndef FB_ACCESS_WRAPPER
 void
 fbInstallColormap(ColormapPtr pmap)
 {
     miInstallColormap(pmap);
 }
+#endif
 
 void
 fbUninstallColormap(ColormapPtr pmap)
@@ -68,6 +70,7 @@ fbInitializeColormap(ColormapPtr pmap)
     return miInitializeColormap(pmap);
 }
 
+#ifndef FB_ACCESS_WRAPPER
 Bool
 mfbCreateColormap(ColormapPtr pmap)
 {
@@ -102,6 +105,7 @@ mfbCreateColormap(ColormapPtr pmap)
 	return FALSE;
     return TRUE;
 }
+#endif
 
 int
 fbExpandDirectColors(ColormapPtr pmap,
