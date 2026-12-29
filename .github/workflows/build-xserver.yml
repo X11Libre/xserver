@@ -707,7 +707,6 @@ jobs:
                     - input-mouse:25.0.0
                     - input-synaptics:25.0.0
                     - input-vmmouse:25.0.0
-                    - input-void:25.0.0
                     - input-wacom:25.0.0
                     - video-amdgpu:25.0.0
                     - video-apm:25.0.1
