@@ -226,6 +226,13 @@ typedef struct {
 
     int cursor_width, cursor_height;
 
+    /* Last cursor plane position, and whether the plane is held off
+       (it lies completely outside the CRTC, or the kernel has a stale
+       position) */
+    int cursor_x;
+    int cursor_y;
+    Bool cursor_offscreen;
+
     Bool need_modeset;
     struct xorg_list mode_list;
 
