@@ -228,11 +228,16 @@ canonical schema v2. Either reject them with a precise schema diagnostic or
 route them through a named, tested compatibility adapter that:
 - preserves the raw input and emits a normalization diagnostic;
 - maps `driver_version` → `version`, `architecture` → `arch`,
-  `extraction_date` → `extracted_at`, and module `module` → `path`;
+  `extraction_date` → `extracted_at`, and module `module` → repository-relative
+  `path`. For the Wormhole corpus root, the path is
+  `nvidia/<driver_version>/<module>`; if the caller explicitly supplies the
+  version directory as corpus root, it is relative to that root instead;
 - preserves `size_bytes` as optional module metadata and copies module SHA-256;
-- maps source URL and extraction method into provenance without inventing a
-  source-package SHA-256;
-- leaves expected inventory/completeness unknown;
+- maps root `source_url` and `extraction_method` into provenance without
+  inventing a source-package SHA-256;
+- derives `completeness.modules_found` from the module-entry count, sets
+  `modules_expected: null` and `complete: null`, and leaves effective
+  package completeness unknown;
 - does not synthesize imports, strings, build IDs, or ELF identity absent from
   the source document.
 
