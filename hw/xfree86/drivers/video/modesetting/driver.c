@@ -2649,6 +2649,33 @@ AdjustFrame(ScrnInfoPtr pScrn, int x, int y)
     drmmode_adjust_frame(pScrn, &ms->drmmode, x, y);
 }
 
+static bool
+ms_entity_has_active_vt_screen(ScrnInfoPtr scrn)
+{
+    int entity = scrn->entityList[0];
+    int i;
+
+    for (i = 0; i < xf86NumScreens; i++) {
+        ScrnInfoPtr other = xf86Screens[i];
+
+        if (other != scrn && other->vtSema && other->numEntities == 1 &&
+            other->entityList[0] == entity) {
+            return true;
+        }
+    }
+
+    for (i = 0; i < xf86NumGPUScreens; i++) {
+        ScrnInfoPtr other = xf86GPUScreens[i];
+
+        if (other != scrn && other->vtSema && other->numEntities == 1 &&
+            other->entityList[0] == entity) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 static void
 LeaveVT(ScrnInfoPtr pScrn)
 {
@@ -2666,7 +2693,8 @@ LeaveVT(ScrnInfoPtr pScrn)
         return;
 #endif
 
-    if (ms_ent->fd_owner != MS_DRM_FD_PASSED) {
+    if (ms_ent->fd_owner != MS_DRM_FD_PASSED &&
+        !ms_entity_has_active_vt_screen(pScrn)) {
         drmDropMaster(ms->fd);
     }
 }
