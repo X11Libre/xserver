@@ -582,10 +582,14 @@ ms_present_unflip(ScreenPtr screen, uint64_t event_id)
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
 
-    if (!ms_drain_drm_pageflips_nonblock(screen)) {
+    if (!scrn->vtSema || !ms_drain_drm_pageflips_nonblock(screen)) {
         ms->pending_unflip_event_id = event_id;
-        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
-                   "DRM pageflips pending; deferring Present unflip\n");
+        if (scrn->vtSema) {
+            xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                       "DRM pageflips pending; deferring Present unflip\n");
+        } else {
+            DebugPresent(("deferring Present unflip until VT is active\n"));
+        }
         return;
     }
 
@@ -599,8 +603,10 @@ ms_present_retry_unflip(ScreenPtr screen)
     modesettingPtr ms = modesettingPTR(scrn);
     uint64_t event_id = ms->pending_unflip_event_id;
 
-    if (!event_id || !ms_drain_drm_pageflips_nonblock(screen))
+    if (!event_id || ms->closing || !scrn->vtSema ||
+        !ms_drain_drm_pageflips_nonblock(screen)) {
         return;
+    }
 
     ms->pending_unflip_event_id = 0;
     ms_present_unflip_continue(screen, event_id);
