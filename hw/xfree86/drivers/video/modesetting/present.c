@@ -540,8 +540,12 @@ ms_present_unflip(ScreenPtr screen, uint64_t event_id)
     PixmapPtr pixmap = screen->GetScreenPixmap(screen);
     uint32_t old_fb_id;
 
-    if (ms->drmmode.pageflip_pending) {
-        ms_drain_drm_events(screen);
+    if ((ms->drmmode.pageflip_pending ||
+         !xorg_list_is_empty(&ms_ent_priv(scrn)->pending_flips)) &&
+        !ms_drain_drm_events(screen)) {
+        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                   "unable to drain DRM events; deferring Present unflip\n");
+        return;
     }
 
     old_fb_id = ms->drmmode.fb_id;
