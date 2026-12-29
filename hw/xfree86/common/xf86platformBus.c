@@ -881,8 +881,9 @@ xf86platformRemoveDevice(int index)
     for (ent_num = 0; ent_num < xf86NumEntities; ent_num++) {
         entity = xf86Entities[ent_num];
         if (entity->bus.type == BUS_PLATFORM &&
-            entity->bus.id.plat == xf86_platform_devices[index])
+            entity->bus.id.plat == xf86_platform_devices[index]) {
             break;
+        }
     }
     if (ent_num == xf86NumEntities) {
         goto out;
@@ -891,11 +892,12 @@ xf86platformRemoveDevice(int index)
     changed_screens = calloc(xf86NumScreens, sizeof(*changed_screens));
     for (i = 0; i < xf86NumGPUScreens;) {
         found = FALSE;
-        for (j = 0; j < xf86GPUScreens[i]->numEntities; j++)
+        for (j = 0; j < xf86GPUScreens[i]->numEntities; j++) {
             if (xf86GPUScreens[i]->entityList[j] == ent_num) {
                 found = TRUE;
                 break;
             }
+        }
         if (!found) {
             i++;
             continue;
