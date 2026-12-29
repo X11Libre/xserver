@@ -342,10 +342,11 @@ At minimum:
 - legacy completeness metadata preserved in raw output while effective status is normalized;
 - deterministic export ordering and stable serialization;
 - unreadable/unsupported ELF and extraction failure surfaced;
-- all four current corpus versions accepted when their exact binaries are provided;
-- NVIDIA 340.108 is located and has independently published size/digest references, but remains
-  outside the corpus until the exact runfile bytes are obtained, recomputed, extracted, and the
-  64-bit DDX module is inventoried.
+- all four original canonical corpus versions accepted when their exact binaries are provided;
+- the 340.108 extraction inventory is either rejected with a precise schema diagnostic or
+  normalized by the explicit compatibility adapter in §4.4.1; all four intended modules are
+  then hash-verified from their exact bytes before byte integrity is claimed, while package-wide
+  completeness remains unknown without an expected inventory.
 
 ## 8. Acceptance criteria
 
