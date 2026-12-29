@@ -2655,6 +2655,7 @@ LeaveVT(ScrnInfoPtr pScrn)
     modesettingPtr ms = modesettingPTR(pScrn);
     modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
 
+    ms_drain_drm_pageflips(xf86ScrnToScreen(pScrn));
     xf86_hide_cursors(pScrn);
 
     pScrn->vtSema = FALSE;

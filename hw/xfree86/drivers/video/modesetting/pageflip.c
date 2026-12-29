@@ -84,6 +84,25 @@ ms_drain_drm_events(ScreenPtr screen)
         ms_flush_drm_events_timeout(screen, -1);
 }
 
+/*
+ * Drain accepted KMS pageflips before relinquishing DRM master. Unlike the
+ * general event drain, this leaves unrelated future vblank requests queued.
+ */
+void
+ms_drain_drm_pageflips(ScreenPtr screen)
+{
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingEntPtr ms_ent = ms_ent_priv(scrn);
+
+    while (!xorg_list_is_empty(&ms_ent->pending_flips)) {
+        if (ms_flush_drm_events_timeout(screen, -1) < 0) {
+            xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                       "failed to drain pending DRM pageflips before leaving VT\n");
+            return;
+        }
+    }
+}
+
 #ifdef GLAMOR
 
 /*
