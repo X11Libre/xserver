@@ -2324,11 +2324,14 @@ SetMaster(ScrnInfoPtr pScrn)
 
 #ifdef XF86_PDEV_SERVER_FD
     if (ms->pEnt->location.type == BUS_PLATFORM &&
-        (ms->pEnt->location.id.plat->flags & XF86_PDEV_SERVER_FD))
+        (ms->pEnt->location.id.plat->flags & XF86_PDEV_SERVER_FD)) {
+        ms->has_drm_master = true;
         return TRUE;
+    }
 #endif
 
     if (ms_ent->fd_owner == MS_DRM_FD_PASSED) {
+        ms->has_drm_master = true;
         return TRUE;
     }
 
@@ -2337,7 +2340,8 @@ SetMaster(ScrnInfoPtr pScrn)
         xf86DrvMsg(pScrn->scrnIndex, X_ERROR, "drmSetMaster failed: %s\n",
                    strerror(errno));
 
-    return ret == 0;
+    ms->has_drm_master = ret == 0;
+    return ms->has_drm_master;
 }
 
 /* When the root window is created, initialize the screen contents from
@@ -2699,6 +2703,7 @@ LeaveVT(ScrnInfoPtr pScrn)
     xf86_hide_cursors(pScrn);
 
     pScrn->vtSema = FALSE;
+    ms->has_drm_master = false;
 
 #ifdef XF86_PDEV_SERVER_FD
     if (ms->pEnt->location.type == BUS_PLATFORM &&

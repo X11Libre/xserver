@@ -584,7 +584,8 @@ static void ms_present_unflip(ScreenPtr screen, uint64_t event_id)
         return;
     }
 
-    if (!scrn->vtSema || !ms_drain_drm_pageflips_nonblock(screen)) {
+    if (!scrn->vtSema || !ms->has_drm_master ||
+        !ms_drain_drm_pageflips_nonblock(screen)) {
         ms->pending_unflip_event_id = event_id;
         if (scrn->vtSema) {
             xf86DrvMsg(scrn->scrnIndex, X_WARNING,
@@ -605,7 +606,7 @@ void ms_present_retry_unflip(ScreenPtr screen)
     uint64_t event_id = ms->pending_unflip_event_id;
 
     if (!event_id || ms->closing || !scrn->vtSema ||
-        !ms_drain_drm_pageflips_nonblock(screen)) {
+        !ms->has_drm_master || !ms_drain_drm_pageflips_nonblock(screen)) {
         return;
     }
 

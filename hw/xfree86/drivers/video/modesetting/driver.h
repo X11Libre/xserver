@@ -136,6 +136,7 @@ typedef struct _modesettingRec {
 
     Bool noAccel;
     bool closing;
+    bool has_drm_master;
     CloseScreenProcPtr CloseScreen;
     CreateWindowProcPtr CreateWindow;
     x_server_generation_t SaveGeneration;
