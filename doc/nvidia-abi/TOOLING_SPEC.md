@@ -225,8 +225,23 @@ SHA-256 or a package-wide expected module count.
 
 The standalone verifier must not silently accept these producer manifests as
 canonical schema v2. Either reject them with a precise schema diagnostic or
-route them through a named, tested compatibility adapter that:
-- preserves the raw input and emits a normalization diagnostic;
+route them through a named, tested compatibility adapter. The supported adapter
+must identify this exact producer layout (format `nvidia-abi-manifest`,
+producer `nvidia-abi-tooling tool v2`) and validate its input before mapping:
+- `driver_version`, `architecture`, `extraction_date`, `source_url`,
+  `extraction_method`, and `modules` must have the expected scalar/array types;
+- each module must contain a single-component `module` filename, positive
+  integer `size_bytes`, and lowercase 64-hex `sha256`;
+- module filenames must not contain separators, dot components, NULs, or
+  traversal syntax; duplicate names and duplicate normalized paths are errors;
+- unsupported producer identifiers, missing required fields, malformed values,
+  or ambiguous path roots must be rejected, not guessed.
+
+The adapter operates on a copy: it preserves the original input document for
+the verification report/diagnostics and does not rewrite the source manifest.
+It emits an in-memory canonical manifest with `schema_version: 2`; that value
+describes the normalized output, not the producer input. The normalization
+diagnostic must name the adapter and identify every field mapping. It must:
 - maps `driver_version` → `version`, `architecture` → `arch`,
   `extraction_date` → `extracted_at`, and module `module` → repository-relative
   `path`. For the Wormhole corpus root, the path is
@@ -361,6 +376,8 @@ At minimum:
 - deterministic export ordering and stable serialization;
 - unreadable/unsupported ELF and extraction failure surfaced;
 - all five current producer-format corpus manifests are either rejected with a precise schema diagnostic or normalized by the explicit compatibility adapter in §4.4.1;
+- all five current producer-format corpus manifests are normalized only by the exact supported adapter; unsupported producer labels, missing/extra malformed fields, path separators, traversal names, duplicate module names, and ambiguous corpus roots are rejected;
+- normalized producer manifests preserve the original source document in verification output, set schema_version 2 only on the normalized copy, and emit deterministic field-mapping diagnostics;
 - all 37 current module blobs reproduce their manifest sizes and SHA-256 values after normalization, while package-wide completeness remains unknown without an expected inventory.
 
 ## 8. Acceptance criteria
