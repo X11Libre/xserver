@@ -137,6 +137,7 @@ void ms_drm_entity_fd_closed(modesettingEntPtr entity)
     entity->drm_stream_id =
         ms_pageflip_stream_id_after_fd_close(entity->drm_stream_id, false);
     entity->drm_stream_fd = -1;
+    entity->has_drm_master = false;
     ms_drm_entity_clear_physical_state(entity);
 }
 

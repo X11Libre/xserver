@@ -89,6 +89,7 @@ typedef struct
     int fd;
     int fd_ref;
     ms_drm_fd_owner fd_owner;
+    bool has_drm_master;
     x_server_generation_t fd_wakeup_registered; /* server generation for which fd has been registered for wakeup handling */
     int fd_wakeup_ref;
     uint64_t event_epoch; /* advanced when the last Screen detaches */
@@ -136,7 +137,6 @@ typedef struct _modesettingRec {
 
     Bool noAccel;
     bool closing;
-    bool has_drm_master;
     CloseScreenProcPtr CloseScreen;
     CreateWindowProcPtr CreateWindow;
     x_server_generation_t SaveGeneration;
