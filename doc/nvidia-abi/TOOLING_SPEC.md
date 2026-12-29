@@ -207,7 +207,11 @@ as `schema_version: 2`.
 
 The inventory records the NVIDIA 340.108 runfile URL, extraction method
 `runfile --extract-only`, extraction timestamp, four module names, sizes, and
-manifest-declared SHA-256 values. The four intended matched components are
+SHA-256 values. All four module blobs have now been independently re-read from
+Wormhole, byte counts checked against the manifest, and SHA-256 recomputed; all
+four digests match exactly. The SHA implementation was checked against the
+standard `abc` test vector. All four files are ELF64, little-endian, ET_DYN,
+EM_X86_64; none contains a GNU build-id note. The four intended matched components are
 `nvidia_drv.so`, `libglx.so.340.108`, legacy client `libGL.so.340.108`,
 and `libnvidia-glcore.so.340.108`. It does not record the source runfile
 SHA-256 or a package-wide expected module count.
@@ -361,7 +365,7 @@ The standalone implementation is acceptable when:
 7. Machine-readable output is stable and documented.
 8. Tests cover the required positive, negative, malformed, and incomplete-corpus cases.
 9. Documentation clearly states the exact versions and artifacts tested.
-10. 340.108 coverage is reported only for the exact uploaded modules; no hash-integrity claim is made until the canonical verifier independently recomputes their hashes, and no package-wide completeness claim is made without an expected inventory.
+10. 340.108 coverage is reported only for the exact uploaded modules; the four module SHA-256 values are independently verified, and the canonical verifier must reproduce those results after normalization. No package-wide completeness claim is made without an expected inventory.
 
 ## 9. Corpus status (updated 2026-12-29)
 
