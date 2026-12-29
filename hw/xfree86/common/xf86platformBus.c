@@ -954,12 +954,19 @@ void xf86platformVTProbe(void)
 {
     int i;
 
-    for (i = 0; i < xf86_num_platform_devices; i++) {
-        if (!(xf86_platform_devices[i]->flags & XF86_PDEV_UNOWNED))
+    for (i = 0; i < xf86_num_platform_devices;) {
+        int old_num_devices = xf86_num_platform_devices;
+
+        if (!(xf86_platform_devices[i]->flags & XF86_PDEV_UNOWNED)) {
+            i++;
             continue;
+        }
 
         xf86_platform_devices[i]->flags &= ~XF86_PDEV_UNOWNED;
         xf86PlatformReprobeDevice(i, xf86_platform_devices[i]->attribs);
+        if (xf86_num_platform_devices == old_num_devices) {
+            i++;
+        }
     }
 }
 
