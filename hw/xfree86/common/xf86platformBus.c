@@ -884,7 +884,7 @@ xf86platformRemoveDevice(int index)
 {
     EntityPtr entity;
     int ent_num, i, j, scrnum;
-    bool found, removed = FALSE;
+    bool found, removed = FALSE, was_primary;
     bool *changed_screens = NULL;
 
     for (ent_num = 0; ent_num < xf86NumEntities; ent_num++) {
@@ -895,6 +895,16 @@ xf86platformRemoveDevice(int index)
         }
     }
     if (ent_num == xf86NumEntities) {
+        was_primary = primaryBus.type == BUS_PLATFORM &&
+            primaryBus.id.plat == xf86_platform_devices[index];
+        if (was_primary) {
+            primaryBus.type = BUS_NONE;
+            primaryBus.id.plat = NULL;
+        }
+        xf86_remove_platform_device(index);
+        if (was_primary) {
+            xf86platformPrimary();
+        }
         goto out;
     }
 
@@ -932,9 +942,18 @@ xf86platformRemoveDevice(int index)
         goto out;
     }
 
+    was_primary = primaryBus.type == BUS_PLATFORM &&
+        primaryBus.id.plat == xf86_platform_devices[index];
+    if (was_primary) {
+        primaryBus.type = BUS_NONE;
+        primaryBus.id.plat = NULL;
+    }
     xf86UnclaimPlatformSlot(xf86_platform_devices[index], NULL);
 
     xf86_remove_platform_device(index);
+    if (was_primary) {
+        xf86platformPrimary();
+    }
 
     if (changed_screens) {
         for (i = 0; i < xf86NumScreens; i++) {
