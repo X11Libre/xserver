@@ -1,14 +1,14 @@
 # NVIDIA ABI verifier and CI split
 
-**Status:** temporary design note; no implementation or CI integration is authorized by this document.
-**Decision state:** provisional pending selection of the final repository layout.
+**Status:** temporary design note; no Xserver implementation or CI integration is authorized by this document.
+**Decision state:** the standalone tooling target is now selected as public `X11Libre/nv-abi-check` under `AGPL-3.0-or-later`; Xserver snapshot distribution and gating policy remain provisional.
 **Staging branch:** `spec/nvidia-abi-ci-design`, based directly on Xserver `master`.
 
 ## 1. Purpose
 
 Define the proposed division of responsibility between the standalone NVIDIA ABI tooling/corpus and Xserver CI. The full verifier should not run as part of every Xserver build. Xserver should consume a pinned, reviewed ABI data snapshot and run only the compatibility check relevant to the server change.
 
-This is a design proposal, not a commitment to a particular standalone repository name, ownership model, artifact host, or required CI policy.
+The standalone tooling repository is now `X11Libre/nv-abi-check` (public, AGPL-3.0-or-later); its initial implementation is under Draft PR #1. This note remains a design proposal, not an authorization for Xserver integration or a commitment to a particular artifact host or required CI policy.
 
 ## 2. Two distinct CI responsibilities
 
@@ -118,7 +118,7 @@ This note does not:
 - add or modify GitHub Actions workflows;
 - change Xserver build or source code;
 - add a runtime dependency on Python tooling or proprietary NVIDIA binaries to Xserver builds;
-- select or create the final standalone repository;
+- change the selected standalone tooling repository or its implementation;
 - define the final manifest release/distribution mechanism;
 - change PR #4750 or its review/merge state;
 - replace the separate DDX function/structure-offset investigation.
