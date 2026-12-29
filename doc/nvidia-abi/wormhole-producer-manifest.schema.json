@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:x11libre:nvidia-abi-wormhole-producer-manifest:v2",
+  "$id": "urn:x11libre:nvidia-abi-wormhole-producer-manifest:tool-v2",
   "title": "Wormhole NVIDIA ABI producer manifest (tool v2 input)",
   "description": "Strict input schema for the five 2026-12-29 Wormhole corpus manifests. This is a producer document format, not canonical nvidia-abi manifest schema v2.",
   "type": "object",
