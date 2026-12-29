@@ -321,7 +321,7 @@ Bool ms_do_tearfree_flip(ScreenPtr screen, xf86CrtcPtr crtc);
 #endif
 
 int ms_flush_drm_events(ScreenPtr screen);
-void ms_drain_drm_events(ScreenPtr screen);
+bool ms_drain_drm_events(ScreenPtr screen);
 void ms_drain_drm_pageflips(ScreenPtr screen);
 Bool ms_window_has_variable_refresh(modesettingPtr ms, WindowPtr win);
 void ms_present_set_screen_vrr(ScrnInfoPtr scrn, Bool vrr_enabled);

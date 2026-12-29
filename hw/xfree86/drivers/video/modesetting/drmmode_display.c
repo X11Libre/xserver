@@ -1736,14 +1736,14 @@ drmmode_create_tearfree_shadow(xf86CrtcPtr crtc)
     return TRUE;
 }
 
-static void drmmmode_prepare_modeset(ScrnInfoPtr scrn)
+static bool drmmmode_prepare_modeset(ScrnInfoPtr scrn)
 {
     ScreenPtr pScreen = scrn->pScreen;
     modesettingPtr ms = modesettingPTR(scrn);
 
     if ((!ms->drmmode.present_flipping && !ms->drmmode.pageflip_pending) ||
         ms->drmmode.pending_modeset) {
-        return;
+        return true;
     }
 
     /*
@@ -1757,7 +1757,13 @@ static void drmmmode_prepare_modeset(ScrnInfoPtr scrn)
         ms->drmmode.pending_modeset = FALSE;
     }
 
-    ms_drain_drm_events(pScreen);
+    if (!ms_drain_drm_events(pScreen)) {
+        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                   "unable to drain DRM events; skipping modeset\n");
+        return false;
+    }
+
+    return true;
 }
 
 static Bool
@@ -1775,8 +1781,8 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
     bool can_test;
     int i;
 
-    if (mode)
-        drmmmode_prepare_modeset(crtc->scrn);
+    if (mode && !drmmmode_prepare_modeset(crtc->scrn))
+        return FALSE;
 
     saved_mode = crtc->mode;
     saved_x = crtc->x;

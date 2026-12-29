@@ -85,14 +85,19 @@ ms_flush_drm_events(ScreenPtr screen)
     return ms_flush_drm_events_timeout(screen, 0);
 }
 
-void
+bool
 ms_drain_drm_events(ScreenPtr screen)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingEntPtr ms_ent = ms_ent_priv(scrn);
 
-    while (!ms_drm_queue_is_empty(ms_ent))
-        ms_flush_drm_events_timeout(screen, -1);
+    while (!ms_drm_queue_is_empty(ms_ent)) {
+        if (ms_flush_drm_events_timeout(screen, -1) < 0) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 /*
