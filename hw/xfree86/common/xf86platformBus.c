@@ -95,13 +95,24 @@ int
 xf86_remove_platform_device(int dev_index)
 {
     int j;
+    bool was_primary = primaryBus.type == BUS_PLATFORM &&
+        primaryBus.id.plat == xf86_platform_devices[dev_index];
+
+    if (was_primary) {
+        primaryBus.type = BUS_NONE;
+        primaryBus.id.plat = NULL;
+    }
 
     config_odev_free_attributes(xf86_platform_devices[dev_index]->attribs);
     free(xf86_platform_devices[dev_index]);
 
-    for (j = dev_index; j < xf86_num_platform_devices - 1; j++)
+    for (j = dev_index; j < xf86_num_platform_devices - 1; j++) {
         xf86_platform_devices[j] = xf86_platform_devices[j + 1];
+    }
     xf86_num_platform_devices--;
+    if (was_primary) {
+        xf86platformPrimary();
+    }
     return 0;
 }
 
@@ -884,7 +895,7 @@ xf86platformRemoveDevice(int index)
 {
     EntityPtr entity;
     int ent_num, i, j, scrnum;
-    bool found, removed = FALSE, was_primary;
+    bool found, removed = FALSE;
     bool *changed_screens = NULL;
 
     for (ent_num = 0; ent_num < xf86NumEntities; ent_num++) {
@@ -895,16 +906,7 @@ xf86platformRemoveDevice(int index)
         }
     }
     if (ent_num == xf86NumEntities) {
-        was_primary = primaryBus.type == BUS_PLATFORM &&
-            primaryBus.id.plat == xf86_platform_devices[index];
-        if (was_primary) {
-            primaryBus.type = BUS_NONE;
-            primaryBus.id.plat = NULL;
-        }
         xf86_remove_platform_device(index);
-        if (was_primary) {
-            xf86platformPrimary();
-        }
         goto out;
     }
 
@@ -942,18 +944,8 @@ xf86platformRemoveDevice(int index)
         goto out;
     }
 
-    was_primary = primaryBus.type == BUS_PLATFORM &&
-        primaryBus.id.plat == xf86_platform_devices[index];
-    if (was_primary) {
-        primaryBus.type = BUS_NONE;
-        primaryBus.id.plat = NULL;
-    }
     xf86UnclaimPlatformSlot(xf86_platform_devices[index], NULL);
-
     xf86_remove_platform_device(index);
-    if (was_primary) {
-        xf86platformPrimary();
-    }
 
     if (changed_screens) {
         for (i = 0; i < xf86NumScreens; i++) {
