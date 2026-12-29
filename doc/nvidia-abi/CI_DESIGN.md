@@ -70,11 +70,13 @@ A positive hit should mean “preserve or obtain explicit ABI review,” not “
 
 ## 5. Current corpus limitations
 
-The presently audited corpus covers 390.157, 470.256.02, 550.142, and 570.133.07. All 24 archived module hashes matched their manifests in the 2026-12-28 audit. This proves byte consistency for those archived files only.
+The canonical ABI corpus covers 390.157, 470.256.02, 550.142, and 570.133.07. All 24 archived module hashes matched their manifests in the 2026-12-28 audit. This proves byte consistency for those archived files only.
 
-The source-package URL/hash fields for the four archived versions are empty, and all four manifests have an unknown expected module count despite a legacy `complete: true` assertion. Effective inventory completeness therefore remains unknown. NVIDIA 340.108 has now been located at the official vendor URL, and FreeBSD ports independently records its expected size (`70165522`) and SHA-256 (`c671d4f1b7c09bc1af079b98b447adb06d704b04f802f7045a611fa50133b71b`). The runfile bytes have not yet been obtained and recomputed here; 340.108 has not been extracted or scanned and is **not yet corpus coverage**. Do not infer its ABI from 390.157.
+The source-package URL/hash fields for those four canonical manifests are empty, and all four have an unknown expected module count despite a legacy `complete: true` assertion. Effective inventory completeness therefore remains unknown.
 
-Consequently, the current data is useful for continued engineering and advisory checks, but should not yet be treated as a provenance-pinned, complete corpus for a mandatory Xserver gate.
+The private Wormhole corpus now also contains the intended 340.108 matched legacy set: `nvidia_drv.so`, `libglx.so.340.108`, legacy client `libGL.so.340.108`, and `libnvidia-glcore.so.340.108`. Its uploaded inventory manifest records the official runfile URL, extraction method, timestamp, sizes, and producer-declared module SHA-256 values. It is not yet canonical schema v2: it uses `driver_version`, `architecture`, `extraction_date`, and `module`/ `size_bytes` fields, and omits `schema_version`, ELF/import/string evidence, and expected inventory count. The producer label `tool v2` is not a schema-version declaration. A named compatibility adapter or canonical re-export is required; hashes must be recomputed against the exact blobs before byte-integrity verification can be claimed. Source-package SHA-256 and package-wide completeness remain unknown.
+
+Consequently, the current data is useful for continued engineering and advisory checks, but should not yet be treated as a provenance-pinned, fully verified corpus for a mandatory Xserver gate. Do not infer 340.108 ABI from 390.157; use its own DDX blob and keep the GLX/client/GLCore modules separately attributed.
 
 ## 6. Out of scope
 
