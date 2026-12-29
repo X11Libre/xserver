@@ -269,6 +269,7 @@ XkbSendMapNotify(DeviceIntPtr kbd, xkbMapNotify * pMN)
     int i;
     CARD32 time = GetTimeInMillis();
     CARD16 changed = pMN->changed;
+    CARD16 virtualMods = pMN->virtualMods;
     XkbSrvInfoPtr xkbi = kbd->key->xkbInfo;
 
     pMN->minKeyCode = xkbi->desc->min_key_code;
@@ -288,11 +289,13 @@ XkbSendMapNotify(DeviceIntPtr kbd, xkbMapNotify * pMN)
         pMN->time = time;
         pMN->sequenceNumber = clients[i]->sequence;
         pMN->changed = changed;
+        pMN->virtualMods = virtualMods;
 
         if (clients[i]->swapped) {
             swaps(&pMN->sequenceNumber);
             swapl(&pMN->time);
             swaps(&pMN->changed);
+            swaps(&pMN->virtualMods);
         }
         WriteToClient(clients[i], sizeof(xEvent), pMN);
     }
