@@ -1098,6 +1098,7 @@ test_XIBarrierEvent(BarrierEvent *in)
     swapl(&swapped->dx.frac);
     swapl(&swapped->dy.integral);
     swapl(&swapped->dy.frac);
+    swapl(&swapped->flags);
 
     assert(memcmp(swapped, out, eventlen) == 0);
 
