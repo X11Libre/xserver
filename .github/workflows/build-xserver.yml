@@ -716,7 +716,6 @@ jobs:
                     - video-ati:25.0.0
                     - video-chips:25.0.0
                     - video-cirrus:25.0.0
-                    - video-dummy:25.0.0
                     - video-fbdev:25.0.0
                     - video-freedreno:25.0.0
                     - video-geode:25.0.0
