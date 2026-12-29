@@ -86,6 +86,13 @@ int DoCreateColormapReq(ClientPtr client, XID mid, XID window, VisualID visual,
  */
 int DoCopyColormapAndFreeReq(ClientPtr client, XID mid, XID srcCmap);
 
+/**
+ * @brief Free a colormap by its decoded resource ID.
+ *
+ * Shared by ProcFreeColormap() and PanoramiXFreeColormap().
+ */
+int DoFreeColormapReq(ClientPtr client, XID id);
+
 int dixCreateColormap(Colormap mid, ScreenPtr pScreen, VisualPtr pVisual,
                       ColormapPtr *ppcmap, int alloc, ClientPtr client);
 

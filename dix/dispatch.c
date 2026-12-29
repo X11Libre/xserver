@@ -2419,27 +2419,31 @@ ProcCreateColormap(ClientPtr client)
 }
 
 int
-ProcFreeColormap(ClientPtr client)
+DoFreeColormapReq(ClientPtr client, XID id)
 {
     ColormapPtr pmap;
     int rc;
 
-    X_REQUEST_HEAD_STRUCT(xResourceReq);
-
-    X_REQUEST_FIELD_CARD32(id);
-
-    rc = dixLookupResourceByType((void **) &pmap, stuff->id, X11_RESTYPE_COLORMAP,
+    rc = dixLookupResourceByType((void **) &pmap, id, X11_RESTYPE_COLORMAP,
                                  client, DixDestroyAccess);
-    if (rc == Success) {
-        /* Freeing a default colormap is a no-op */
-        if (!(pmap->flags & CM_IsDefault))
-            FreeResource(stuff->id, X11_RESTYPE_NONE);
-        return Success;
-    }
-    else {
-        client->errorValue = stuff->id;
+    if (rc != Success) {
+        client->errorValue = id;
         return rc;
     }
+    /* Freeing a default colormap is a no-op */
+    if (!(pmap->flags & CM_IsDefault)) {
+        FreeResource(id, X11_RESTYPE_NONE);
+    }
+    return Success;
+}
+
+int
+ProcFreeColormap(ClientPtr client)
+{
+    X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
+
+    return DoFreeColormapReq(client, stuff->id);
 }
 
 int
