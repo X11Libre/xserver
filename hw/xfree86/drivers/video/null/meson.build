@@ -21,7 +21,6 @@ null_module = shared_module(
 xorg_build_root = join_paths(meson.project_build_root(), 'hw', 'xfree86')
 symbol_test_args = [
     join_paths(xorg_build_root, 'libxorgserver.so'),
-    join_paths(xorg_build_root, 'dixmods', 'libshadow.so'),
     join_paths(xorg_build_root, 'drivers', 'video', 'null', 'null_drv.so'),
 ]
 
