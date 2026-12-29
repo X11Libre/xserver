@@ -1369,7 +1369,13 @@ FreeScreen(ScrnInfoPtr pScrn)
                 ms_drm_entity_fd_detached(ms_ent);
                 break;
             case MS_DRM_FD_BORROWED:
-                ms_drm_entity_fd_borrowed_detached(ms_ent);
+#ifdef XSERVER_PLATFORM_BUS
+                if (ms->pEnt->location.type == BUS_PLATFORM &&
+                    (ms->pEnt->location.id.plat->flags & XF86_PDEV_REMOVING))
+                    ms_drm_entity_fd_closed(ms_ent);
+                else
+#endif
+                    ms_drm_entity_fd_borrowed_detached(ms_ent);
                 break;
             case MS_DRM_FD_NONE:
                 break;

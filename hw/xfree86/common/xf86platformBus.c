@@ -925,6 +925,7 @@ xf86platformRemoveDevice(int index)
         }
 
         scrnum = xf86GPUScreens[i]->confScreen->screennum;
+        xf86_platform_devices[index]->flags |= XF86_PDEV_REMOVING;
         if (changed_screens) {
             changed_screens[scrnum] = TRUE;
         }
