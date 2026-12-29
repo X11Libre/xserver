@@ -237,8 +237,8 @@ in adapter code:
   `extraction_method`, and `modules` must have the expected scalar/array types;
 - each module must contain a single-component `module` filename, positive
   integer `size_bytes`, and lowercase 64-hex `sha256`;
-- module filenames must not contain separators, dot components, NULs, or
-  traversal syntax; duplicate names and duplicate normalized paths are errors;
+- module filenames must not contain separators, drive-prefix colons, dot
+  components, NULs, or traversal syntax; duplicate names and duplicate normalized paths are errors;
 - unsupported producer identifiers, missing required fields, malformed values,
   or ambiguous path roots must be rejected, not guessed.
 
