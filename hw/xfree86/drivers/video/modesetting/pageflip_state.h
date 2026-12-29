@@ -65,6 +65,13 @@ static inline bool ms_pageflip_event_matches(uint64_t record_stream,
     return record_stream == stream && record_seq == seq;
 }
 
+/* Restart PRIME shared-pixmap flipping when hardware modes are restored. */
+static inline bool ms_pageflip_shared_pixmap_should_reset(
+    bool set_hw, bool enabled, bool active)
+{
+    return set_hw && enabled && active;
+}
+
 struct ms_pageflip_state {
     int pending_flips;
     bool submission_done;

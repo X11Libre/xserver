@@ -62,6 +62,7 @@
 
 #include "driver.h"
 #include "pageflip_retirement.h"
+#include "pageflip_state.h"
 
 static Bool drmmode_xf86crtc_resize(ScrnInfoPtr scrn, int width, int height);
 static PixmapPtr drmmode_create_pixmap_header(ScreenPtr pScreen, int width, int height,
@@ -4566,6 +4567,17 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
 
     if (!drmmmode_prepare_modeset(pScrn))
         return FALSE;
+
+    for (c = 0; c < config->num_crtc; c++) {
+        xf86CrtcPtr crtc = config->crtc[c];
+        drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+        if (ms_pageflip_shared_pixmap_should_reset(
+                set_hw, drmmode_crtc->enable_flipping,
+                drmmode_crtc->flipping_active)) {
+            drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
+        }
+    }
 
     for (c = 0; c < config->num_crtc; c++) {
         xf86CrtcPtr crtc = config->crtc[c];
