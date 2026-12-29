@@ -37,6 +37,7 @@
 #include "edid.h"
 
 #ifdef XSERVER_PLATFORM_BUS
+#include "xf86Bus.h"
 #include "xf86Config.h"
 #include "xf86Priv.h"
 #include "xf86platformBus_priv.h"
@@ -250,6 +251,44 @@ xfree86_platform_scan_no_busid(void)
  * Its slot must still count as claimed. Entities stay in xf86Entities after
  * the test, so everything they point to is static and released at the end.
  */
+/*
+ * Removing an unclaimed platform device must also clear primaryBus if it
+ * points at the removed entry, then select a remaining fallback device.
+ */
+static void
+xfree86_remove_unclaimed_primary(void)
+{
+#ifdef XSERVER_PLATFORM_BUS
+    BusRec saved_primary_bus = primaryBus;
+    struct OdevAttributes *attribs;
+    struct xf86_platform_device *fallback;
+    int base = xf86_num_platform_devices;
+
+    attribs = config_odev_allocate_attributes();
+    attribs->path = strdup("/dev/dri/card90");
+    assert(attribs->path);
+    assert(xf86_add_platform_device(attribs, FALSE) == 0);
+    fallback = xf86_platform_devices[base];
+
+    attribs = config_odev_allocate_attributes();
+    attribs->path = strdup("/dev/dri/card91");
+    assert(attribs->path);
+    assert(xf86_add_platform_device(attribs, FALSE) == 0);
+
+    primaryBus.type = BUS_PLATFORM;
+    primaryBus.id.plat = xf86_platform_devices[base + 1];
+    xf86platformRemoveDevice(base + 1);
+
+    assert(xf86_num_platform_devices == base + 1);
+    assert(primaryBus.type == BUS_PLATFORM);
+    assert(primaryBus.id.plat == fallback);
+
+    xf86_remove_platform_device(base);
+    assert(xf86_num_platform_devices == base);
+    primaryBus = saved_primary_bus;
+#endif
+}
+
 static void
 xfree86_check_slot_gpu_screen(void)
 {
@@ -476,6 +515,7 @@ xfree86_test(void)
         xfree86_add_comment,
         xfree86_edid_ds_ranges_array_bound,
         xfree86_platform_scan_no_busid,
+        xfree86_remove_unclaimed_primary,
         xfree86_check_slot_gpu_screen,
         xfree86_platform_device_stable,
         xfree86_hotplug_driver_first_match,
