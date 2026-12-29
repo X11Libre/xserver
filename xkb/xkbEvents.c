@@ -567,7 +567,7 @@ XkbSendAccessXNotify(DeviceIntPtr kbd, xkbAccessXNotify * pEv)
     int initialized;
     XkbInterestPtr interest;
     Time time = 0;
-    CARD16 sk_delay, db_delay;
+    CARD16 sk_delay, db_delay, detail;
 
     interest = kbd->xkb_interest;
     if (!interest)
@@ -576,10 +576,11 @@ XkbSendAccessXNotify(DeviceIntPtr kbd, xkbAccessXNotify * pEv)
     initialized = 0;
     sk_delay = pEv->slowKeysDelay;
     db_delay = pEv->debounceDelay;
+    detail = pEv->detail;
     while (interest) {
         if ((!interest->client->clientGone) &&
             (interest->client->xkbClientFlags & _XkbClientInitialized) &&
-            (interest->accessXNotifyMask & (1 << pEv->detail))) {
+            (interest->accessXNotifyMask & (1 << detail))) {
             if (!initialized) {
                 pEv->type = XkbEventCode + XkbEventBase;
                 pEv->xkbType = XkbAccessXNotify;
@@ -591,11 +592,13 @@ XkbSendAccessXNotify(DeviceIntPtr kbd, xkbAccessXNotify * pEv)
             pEv->time = time;
             pEv->slowKeysDelay = sk_delay;
             pEv->debounceDelay = db_delay;
+            pEv->detail = detail;
             if (interest->client->swapped) {
                 swaps(&pEv->sequenceNumber);
                 swapl(&pEv->time);
                 swaps(&pEv->slowKeysDelay);
                 swaps(&pEv->debounceDelay);
+                swaps(&pEv->detail);
             }
             WriteToClient(interest->client, sizeof(xEvent), pEv);
         }
