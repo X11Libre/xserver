@@ -2773,6 +2773,14 @@ CloseScreen(ScreenPtr pScreen)
     modesettingEntPtr ms_ent = ms_ent_priv(pScrn);
 
     ms->closing = TRUE;
+#ifdef GLAMOR
+    if (ms->pending_unflip_fallback && ms->pending_unflip_old_fb_id) {
+        ms_drm_retire_fb(ms_ent, ms->pending_unflip_old_fb_id);
+    }
+    ms->pending_unflip_event_id = 0;
+    ms->pending_unflip_old_fb_id = 0;
+    ms->pending_unflip_fallback = false;
+#endif
 
     if (!IrisScreenUnregisterQueueDrain(pScreen)) {
         FatalError("Failed to quiesce IRIS before screen teardown");
