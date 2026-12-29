@@ -23,31 +23,55 @@ typedef void (*PixmapStoragePrivateDestroyProc)(void *private_data);
 /** Initialize the private Pixmap storage key; called by server startup only. */
 bool PixmapStorageInit(void);
 
-/** Get the Pixmap's storage identity, or NULL if none is attached. */
+/**
+ * Get the Pixmap's storage identity, or NULL if none is attached.
+ * The returned pointer is borrowed; use PixmapStorageRef() to retain it
+ * independently of the Pixmap.
+ */
 PixmapStorageRec *PixmapStorageGet(PixmapPtr pixmap);
 
-/** Create a storage identity if the Pixmap does not already have one. */
+/**
+ * Ensure that the Pixmap has a storage identity and return it.
+ * The returned pointer is borrowed, including when this call creates the
+ * identity: its initial reference belongs to the Pixmap. Use
+ * PixmapStorageRef() when the caller needs an independent reference.
+ */
 PixmapStorageRec *PixmapStorageCreate(PixmapPtr pixmap);
 
 /** Take an additional reference, or return NULL if the reference count cannot grow. */
 PixmapStorageRec *PixmapStorageRef(PixmapStorageRec *storage);
 
-/** Release a reference and destroy the record when its count reaches zero. */
+/** Release a reference previously acquired with PixmapStorageRef(). */
 void PixmapStorageUnref(PixmapStorageRec *storage);
 
-/** Replace the Pixmap's identity while retained references keep the old one. */
+/**
+ * Give the Pixmap a fresh identity. References to its previous identity remain
+ * valid; the new identity's initial reference belongs to the Pixmap.
+ */
 bool PixmapStorageReplace(PixmapPtr pixmap);
 
-/** Share the source Pixmap's storage identity with the target Pixmap. */
+/**
+ * Share the source Pixmap's storage identity with the target Pixmap.
+ * Each Pixmap owns one reference to the shared identity.
+ */
 bool PixmapStorageShare(PixmapPtr source, PixmapPtr target);
 
-/** Exchange the storage identities attached to two Pixmaps. */
+/**
+ * Exchange the storage identities owned by two Pixmaps. Outstanding external
+ * references remain attached to their respective storage identities.
+ */
 void PixmapStorageExchange(PixmapPtr a, PixmapPtr b);
 
-/** Return the private metadata associated with a storage identity. */
+/** Return borrowed private metadata, or NULL if none is attached. */
 void *PixmapStorageGetPrivate(PixmapStorageRec *storage);
 
-/** Set owned metadata once; the destroy callback runs when the record dies. */
+/**
+ * Attach owned metadata once. On success, the storage identity owns
+ * private_data and calls destroy(private_data) when its final reference is
+ * released. On failure, ownership remains with the caller. Repeating the
+ * call with the same pointer and destroy callback succeeds without changing
+ * ownership.
+ */
 bool PixmapStorageSetPrivate(PixmapStorageRec *storage, void *private_data,
                              PixmapStoragePrivateDestroyProc destroy);
 
