@@ -15,6 +15,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include <X11/Xfuncproto.h>
+
 #include "include/pixmap.h"
 
 typedef struct _PixmapStorageRec PixmapStorageRec;
@@ -36,12 +38,15 @@ PixmapStorageRec *PixmapStorageGet(PixmapPtr pixmap);
  * identity: its initial reference belongs to the Pixmap. Use
  * PixmapStorageRef() when the caller needs an independent reference.
  */
+_X_EXPORT
 PixmapStorageRec *PixmapStorageCreate(PixmapPtr pixmap);
 
 /** Take an additional reference, or return NULL if the reference count cannot grow. */
+_X_EXPORT
 PixmapStorageRec *PixmapStorageRef(PixmapStorageRec *storage);
 
 /** Release a reference previously acquired with PixmapStorageRef(). */
+_X_EXPORT
 void PixmapStorageUnref(PixmapStorageRec *storage);
 
 /**
@@ -60,6 +65,7 @@ bool PixmapStorageShare(PixmapPtr source, PixmapPtr target);
  * Exchange the storage identities owned by two Pixmaps. Outstanding external
  * references remain attached to their respective storage identities.
  */
+_X_EXPORT
 void PixmapStorageExchange(PixmapPtr a, PixmapPtr b);
 
 /** Return borrowed private metadata, or NULL if none is attached. */
