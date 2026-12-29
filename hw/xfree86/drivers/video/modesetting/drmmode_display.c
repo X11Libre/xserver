@@ -4565,9 +4565,6 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
     bool success = TRUE;
     int c;
 
-    if (!drmmmode_prepare_modeset(pScrn))
-        return FALSE;
-
     for (c = 0; c < config->num_crtc; c++) {
         xf86CrtcPtr crtc = config->crtc[c];
         drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
@@ -4578,6 +4575,9 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
             drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
         }
     }
+
+    if (!drmmmode_prepare_modeset(pScrn))
+        return FALSE;
 
     for (c = 0; c < config->num_crtc; c++) {
         xf86CrtcPtr crtc = config->crtc[c];
