@@ -296,8 +296,18 @@ ms_present_flip_abort(modesettingPtr ms, void *data)
     DebugPresent(("\t\tms:fa %lld\n", (long long) event->event_id));
 
     if (event->unflip && !ms->closing) {
-        ms_present_unflip_fallback(event->screen, event->event_id,
-                                   event->old_fb_id);
+        ScrnInfoPtr scrn = xf86ScreenToScrn(event->screen);
+        modesettingEntPtr ms_ent = ms_ent_priv(scrn);
+
+        if (!scrn->vtSema || !ms_ent->has_drm_master ||
+            !xorg_list_is_empty(&ms_ent->pending_flips)) {
+            ms->pending_unflip_event_id = event->event_id;
+            ms->pending_unflip_old_fb_id = event->old_fb_id;
+            ms->pending_unflip_fallback = true;
+        } else {
+            ms_present_unflip_fallback(event->screen, event->event_id,
+                                       event->old_fb_id);
+        }
     }
 
     free(event);
@@ -587,6 +597,8 @@ static void ms_present_unflip(ScreenPtr screen, uint64_t event_id)
     if (!scrn->vtSema || !ms_ent_priv(scrn)->has_drm_master ||
         !ms_drain_drm_pageflips_nonblock(screen)) {
         ms->pending_unflip_event_id = event_id;
+        ms->pending_unflip_old_fb_id = 0;
+        ms->pending_unflip_fallback = false;
         if (!scrn->vtSema) {
             DebugPresent(("deferring Present unflip until VT is active\n"));
         } else if (!ms_ent_priv(scrn)->has_drm_master) {
@@ -607,6 +619,8 @@ void ms_present_retry_unflip(ScreenPtr screen)
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
     uint64_t event_id = ms->pending_unflip_event_id;
+    uint32_t old_fb_id = ms->pending_unflip_old_fb_id;
+    bool fallback = ms->pending_unflip_fallback;
 
     if (!event_id || ms->closing || !scrn->vtSema ||
         !ms_ent_priv(scrn)->has_drm_master ||
@@ -615,7 +629,14 @@ void ms_present_retry_unflip(ScreenPtr screen)
     }
 
     ms->pending_unflip_event_id = 0;
-    ms_present_unflip_continue(screen, event_id);
+    ms->pending_unflip_old_fb_id = 0;
+    ms->pending_unflip_fallback = false;
+
+    if (fallback) {
+        ms_present_unflip_fallback(screen, event_id, old_fb_id);
+    } else {
+        ms_present_unflip_continue(screen, event_id);
+    }
 }
 #endif
 

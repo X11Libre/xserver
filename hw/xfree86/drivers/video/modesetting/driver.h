@@ -172,6 +172,8 @@ typedef struct _modesettingRec {
     WindowPtr flip_window;
 #ifdef GLAMOR
     uint64_t pending_unflip_event_id;
+    uint32_t pending_unflip_old_fb_id;
+    bool pending_unflip_fallback;
 #endif
 
     Bool is_connector_vrr_capable;

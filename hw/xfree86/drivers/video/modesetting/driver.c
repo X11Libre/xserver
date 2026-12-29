@@ -2406,6 +2406,11 @@ ScreenInit(ScreenPtr pScreen, int argc, char **argv)
     pScrn->pScreen = pScreen;
     ms->closing = false;
     ms->drmmode.pageflip_pending = false;
+#ifdef GLAMOR
+    ms->pending_unflip_event_id = 0;
+    ms->pending_unflip_old_fb_id = 0;
+    ms->pending_unflip_fallback = false;
+#endif
 
     if (!SetMaster(pScrn))
         return FALSE;
