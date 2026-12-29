@@ -1371,8 +1371,10 @@ FreeScreen(ScrnInfoPtr pScrn)
             case MS_DRM_FD_BORROWED:
 #ifdef XSERVER_PLATFORM_BUS
                 if (ms->pEnt->location.type == BUS_PLATFORM &&
-                    (ms->pEnt->location.id.plat->flags & XF86_PDEV_REMOVING))
+                    (ms->pEnt->location.id.plat->flags & XF86_PDEV_REMOVING)) {
+                    /* Platform attribute teardown closes this FD after FreeScreen. */
                     ms_drm_entity_fd_closed(ms_ent);
+                }
                 else
 #endif
                     ms_drm_entity_fd_borrowed_detached(ms_ent);
