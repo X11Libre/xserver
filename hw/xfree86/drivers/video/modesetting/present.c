@@ -341,8 +341,9 @@ ms_present_check_unflip(RRCrtcPtr crtc,
     if (ms->drmmode.dri2_flipping || ms->drmmode.pageflip_pending)
         return FALSE;
 
-    if (!scrn->vtSema || !ms_ent_priv(scrn)->has_drm_master)
+    if (!scrn->vtSema || !ms_ent_priv(scrn)->has_drm_master) {
         return FALSE;
+    }
 
     for (i = 0; i < config->num_crtc; i++) {
         drmmode_crtc_private_ptr drmmode_crtc = config->crtc[i]->driver_private;
