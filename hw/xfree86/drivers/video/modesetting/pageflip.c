@@ -85,8 +85,7 @@ ms_flush_drm_events(ScreenPtr screen)
     return ms_flush_drm_events_timeout(screen, 0);
 }
 
-bool
-ms_drain_drm_events(ScreenPtr screen)
+bool ms_drain_drm_events(ScreenPtr screen)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingEntPtr ms_ent = ms_ent_priv(scrn);
@@ -105,8 +104,7 @@ ms_drain_drm_events(ScreenPtr screen)
  * Drain accepted KMS pageflips before relinquishing DRM master. Unlike the
  * general event drain, this leaves unrelated future vblank requests queued.
  */
-void
-ms_drain_drm_pageflips(ScreenPtr screen)
+void ms_drain_drm_pageflips(ScreenPtr screen)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingEntPtr ms_ent = ms_ent_priv(scrn);
@@ -130,8 +128,7 @@ ms_drain_drm_pageflips(ScreenPtr screen)
  * Unlike the blocking drain used for VT handoff, this can be called from the
  * BlockHandler without stalling the server when no completion is ready.
  */
-bool
-ms_drain_drm_pageflips_nonblock(ScreenPtr screen)
+bool ms_drain_drm_pageflips_nonblock(ScreenPtr screen)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingEntPtr ms_ent = ms_ent_priv(scrn);

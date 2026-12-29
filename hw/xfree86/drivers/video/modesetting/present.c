@@ -532,8 +532,7 @@ ms_present_flip(RRCrtcPtr crtc,
 /*
  * Complete an unflip after all accepted physical pageflips have settled.
  */
-static void
-ms_present_unflip_continue(ScreenPtr screen, uint64_t event_id)
+static void ms_present_unflip_continue(ScreenPtr screen, uint64_t event_id)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
@@ -576,8 +575,7 @@ ms_present_unflip_continue(ScreenPtr screen, uint64_t event_id)
  * pageflip cannot yet be drained, retain the Present event ID and retry from
  * the BlockHandler rather than leaving Present permanently wedged.
  */
-static void
-ms_present_unflip(ScreenPtr screen, uint64_t event_id)
+static void ms_present_unflip(ScreenPtr screen, uint64_t event_id)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
@@ -600,8 +598,7 @@ ms_present_unflip(ScreenPtr screen, uint64_t event_id)
     ms_present_unflip_continue(screen, event_id);
 }
 
-void
-ms_present_retry_unflip(ScreenPtr screen)
+void ms_present_retry_unflip(ScreenPtr screen)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
