@@ -44,13 +44,13 @@ repository's existing merge requirements allow it.
 
 ## Merge gate
 
-The workflow waits for the latest run of every observed `push` and
-`pull_request` workflow on the exact PR head SHA. At minimum, both event runs
-of **Build X servers** must exist and succeed. On `master`, `release/*`, and
-`qemu/*` head branches, the corresponding **Build foreign architectures**
-push run is also required. The current CI intentionally runs the full internal
-build matrix on `push`; the same-repository `pull_request` run skips duplicate
-build jobs.
+The workflow waits only for **Build X servers** runs on the exact PR head SHA.
+On `master`, `release/*`, and `qemu/*` head branches, both the `push` and
+`pull_request` runs must exist and succeed; on ordinary feature branches, the
+`pull_request` run is sufficient. The same-repository `pull_request` run
+skips duplicate build jobs. **Build foreign architectures** (including its
+Arch package build) is a push-only supplementary workflow and is deliberately
+not part of the auto-merge gate.
 
 Every selected workflow run must conclude successfully, and every job must
 be completed with `success` or `skipped`; each run must contain at least one
