@@ -147,12 +147,14 @@ Represent discovered module count, expected module count (when known), and compl
 If expected count is unknown, the tool must report completeness as **unknown**, not silently
 interpret an unknown expected count as proof of a complete package inventory.
 
-The current v1 corpus contains a legacy inconsistency: all four manifests set
-`completeness.complete: true` while `modules_expected` is null. The verifier must preserve the
-raw manifest value for audit output, but normalize the effective completeness result to
-**unknown** and emit a warning. It must not treat that legacy boolean as proof that the package
-inventory is complete. A future exporter must not emit `complete: true` unless the expected
-inventory is known and the discovered count matches it.
+An earlier corpus snapshot used a legacy inconsistency: its four manifests set
+`completeness.complete: true` while `modules_expected` was null. The current five
+producer-format manifests instead omit completeness metadata entirely. In both cases,
+the verifier must normalize effective package completeness to **unknown** and emit
+a warning. Preserve any contradictory raw value for audit output, but do not treat it
+as proof that the package inventory is complete. A future exporter must not emit
+`complete: true` unless the expected inventory is known and the discovered count
+matches it.
 
 A manifest can therefore be:
 - structurally valid;
@@ -169,11 +171,14 @@ For compatibility, a missing `schema_version` identifies a legacy v1 manifest. N
 write `schema_version: 2`; verifiers must accept legacy v1 manifests and the current v2 schema,
 and must reject explicitly unsupported schema versions.
 
-The legacy producer stores source package fields both at the document root and in
-`provenance`. For normalization, use the nested `provenance` values when present and otherwise
-fall back to the root fields. If both locations contain different non-empty values, preserve the
-raw document, emit a provenance-conflict warning, and do not silently choose one as authoritative.
-New exports must write provenance only in the nested `provenance` object.
+Legacy producer formats may store source package fields at the document root, in
+`provenance`, or both. For normalization, use nested `provenance` values when present
+and otherwise fall back to root fields. If both locations contain different non-empty
+values, preserve the raw document, emit a provenance-conflict warning, and do not silently
+choose one as authoritative. The current producer-format manifests store `source_url`
+at the root; the adapter must move it to canonical `provenance.source_url` without
+inventing `source_sha256`. New exports must write provenance only in the nested
+`provenance` object.
 
 The verifier must reject duplicate module paths, including duplicates after path normalization.
 Schema validation alone is insufficient for filesystem safety. Resolve each module path beneath
