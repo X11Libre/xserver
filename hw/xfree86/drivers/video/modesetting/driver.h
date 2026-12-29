@@ -329,7 +329,17 @@ Bool ms_do_tearfree_flip(ScreenPtr screen, xf86CrtcPtr crtc);
 #endif
 
 int ms_flush_drm_events(ScreenPtr screen);
+/**
+ * ms_drain_drm_events - wait for the logical DRM queue and physical pageflips to drain
+ * @screen: screen whose DRM event fd is used
+ *
+ * Returns false if a hard event-processing error prevents the queues from draining.
+ */
 bool ms_drain_drm_events(ScreenPtr screen);
+/**
+ * ms_drain_drm_pageflips - wait for accepted KMS pageflips before relinquishing DRM master
+ * @screen: screen whose DRM event fd is used
+ */
 void ms_drain_drm_pageflips(ScreenPtr screen);
 /**
  * ms_drain_drm_pageflips_nonblock - process ready events for pending physical pageflips
