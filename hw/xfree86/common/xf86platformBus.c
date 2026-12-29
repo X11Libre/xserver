@@ -876,6 +876,7 @@ xf86platformRemoveDevice(int index)
     EntityPtr entity;
     int ent_num, i, j, scrnum;
     bool found, removed = FALSE;
+    bool *changed_screens = calloc(xf86NumScreens, sizeof(*changed_screens));
 
     for (ent_num = 0; ent_num < xf86NumEntities; ent_num++) {
         entity = xf86Entities[ent_num];
@@ -898,14 +899,19 @@ xf86platformRemoveDevice(int index)
             continue;
         }
 
-        if (!removed)
-            scrnum = xf86GPUScreens[i]->confScreen->screennum;
+        scrnum = xf86GPUScreens[i]->confScreen->screennum;
+        if (changed_screens)
+            changed_screens[scrnum] = TRUE;
         removed = TRUE;
 
         dixScreenRaiseClose(xf86GPUScreens[i]->pScreen);
 
         RemoveGPUScreen(xf86GPUScreens[i]->pScreen);
         xf86DeleteScreen(xf86GPUScreens[i]);
+        if (!changed_screens) {
+            RRResourcesChanged(xf86Screens[scrnum]->pScreen);
+            RRTellChanged(xf86Screens[scrnum]->pScreen);
+        }
     }
     if (!removed) {
         ErrorF("failed to find screen to remove\n");
@@ -916,9 +922,16 @@ xf86platformRemoveDevice(int index)
 
     xf86_remove_platform_device(index);
 
-    RRResourcesChanged(xf86Screens[scrnum]->pScreen);
-    RRTellChanged(xf86Screens[scrnum]->pScreen);
+    if (changed_screens) {
+        for (i = 0; i < xf86NumScreens; i++) {
+            if (!changed_screens[i])
+                continue;
+            RRResourcesChanged(xf86Screens[i]->pScreen);
+            RRTellChanged(xf86Screens[i]->pScreen);
+        }
+    }
  out:
+    free(changed_screens);
     return;
 }
 /* called on return from VT switch to find any new devices */
