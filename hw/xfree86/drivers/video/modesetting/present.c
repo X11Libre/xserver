@@ -582,6 +582,10 @@ ms_present_unflip(ScreenPtr screen, uint64_t event_id)
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
 
+    if (ms->closing) {
+        return;
+    }
+
     if (!scrn->vtSema || !ms_drain_drm_pageflips_nonblock(screen)) {
         ms->pending_unflip_event_id = event_id;
         if (scrn->vtSema) {
