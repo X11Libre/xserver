@@ -14,7 +14,6 @@ on:
         branches-ignore: [master]
         workflows:
             - Build X servers
-            - Build foreign architectures
         types: [completed]
 
 permissions:
