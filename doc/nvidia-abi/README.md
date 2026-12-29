@@ -11,7 +11,8 @@ component.
 
 - [Tooling specification](TOOLING_SPEC.md) — command model, evidence classification, verification
   semantics, exit status, and acceptance tests.
-- [Manifest schema](manifest.schema.json) — proposed JSON Schema for the versioned corpus manifest.
+- [Manifest schema](manifest.schema.json) — canonical JSON Schema for normalized versioned corpus manifests.
+- [Wormhole producer input schema](wormhole-producer-manifest.schema.json) — strict input contract for the five uploaded `nvidia-abi-tooling tool v2` manifests; this producer format is not canonical schema v2.
 - [Runtime-evidence schema](runtime-evidence.schema.json) — module-hash-bound records for separately reviewed lookup/invocation evidence.
 
 ## Authority and separation
