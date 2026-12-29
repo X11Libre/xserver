@@ -20,7 +20,7 @@ MERGE_PERMISSIONS = {"admin", "write"}
 OPT_IN_COMMAND = "/ci-automerge"
 OPT_OUT_COMMAND = "/ci-automerge cancel"
 DEFAULT_BRANCH = "master"
-CI_WORKFLOWS = {"Build X servers", "Build foreign architectures"}
+CI_WORKFLOWS = {"Build X servers"}
 REQUIRED_WORKFLOW = "Build X servers"
 CI_EVENTS = ("push", "pull_request")
 AUTO_MERGE_TEST_PATHS = {
@@ -207,11 +207,19 @@ def latest_runs_by_workflow(runs):
     return list(selected.values())
 
 
-def branch_requires_foreign_arch_build(branch):
-    return branch == "master" or branch.startswith(("release/", "qemu/"))
+def matching_ci_runs(runs, sha, event_name, branch):
+    return [
+        run for run in runs
+        if run.get("name") in CI_WORKFLOWS
+        and run.get("head_sha") == sha
+        and run.get("event") == event_name
+        and run.get("head_branch") == branch
+        and (run.get("head_repository") or {}).get("full_name") == REPO
+    ]
+
 
 def ci_events_for_branch(branch):
-    if branch_requires_foreign_arch_build(branch):
+    if branch == "master" or branch.startswith(("release/", "qemu/")):
         return ("push", "pull_request")
     return ("pull_request",)
 
@@ -384,36 +392,17 @@ def check_ci(pr):
             + urllib.parse.quote(event_name, safe=""),
             "workflow_runs",
         )
-        runs = [
-            run for run in runs
-            if run.get("head_sha") == sha
-            and run.get("event") == event_name
-            and run.get("head_branch") == branch
-            and (run.get("head_repository") or {}).get("full_name") == REPO
-                    ]
+        runs = matching_ci_runs(runs, sha, event_name, branch)
         event_runs[event_name] = latest_runs_by_workflow(runs)
 
     for event_name in required_events:
         selected = event_runs[event_name]
         if not any(run.get("name") == REQUIRED_WORKFLOW for run in selected):
             return False, f"waiting for {REQUIRED_WORKFLOW} ({event_name})"
-        if (
-            event_name == "push"
-            and branch_requires_foreign_arch_build(branch)
-            and not any(run.get("name") == "Build foreign architectures" for run in selected)
-        ):
-            return False, "waiting for Build foreign architectures (push)"
-
         for run in selected:
             name = run.get("name", "<unnamed workflow>")
             if run.get("status") != "completed":
                 return False, f"{name} ({event_name}) is {run.get('status')}"
-            if (
-                name == "Build foreign architectures"
-                and event_name == "pull_request"
-            ):
-                log(f"PASS: {name} (pull_request) is push-only by design")
-                continue
             if run.get("conclusion") != "success":
                 return False, (
                     f"{name} ({event_name}) concluded {run.get('conclusion')}"

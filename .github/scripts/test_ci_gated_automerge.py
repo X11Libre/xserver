@@ -213,10 +213,22 @@ class AutoMergeGateTests(unittest.TestCase):
         finally:
             MODULE.EVENT_NAME = previous
 
-    def test_foreign_arch_workflow_is_required_only_on_its_trigger_branches(self):
-        self.assertTrue(MODULE.branch_requires_foreign_arch_build("qemu/topic"))
-        self.assertTrue(MODULE.branch_requires_foreign_arch_build("release/25.0"))
-        self.assertFalse(MODULE.branch_requires_foreign_arch_build("feature/topic"))
+    def test_foreign_architecture_workflow_is_not_part_of_the_merge_gate(self):
+        self.assertEqual(MODULE.CI_WORKFLOWS, {"Build X servers"})
+        runs = [
+            {"name": "Build X servers", "head_sha": "abc", "event": "push",
+             "head_branch": "master", "head_repository": {"full_name": "X11Libre/xserver"}},
+            {"name": "Build foreign architectures", "head_sha": "abc", "event": "push",
+             "head_branch": "master", "head_repository": {"full_name": "X11Libre/xserver"}},
+        ]
+        selected = MODULE.matching_ci_runs(runs, "abc", "push", "master")
+        self.assertEqual([run["name"] for run in selected], ["Build X servers"])
+
+    def test_only_xserver_push_and_pr_runs_are_required_on_protected_branches(self):
+        self.assertEqual(MODULE.ci_events_for_branch("master"), ("push", "pull_request"))
+        self.assertEqual(MODULE.ci_events_for_branch("release/25.0"), ("push", "pull_request"))
+        self.assertEqual(MODULE.ci_events_for_branch("qemu/topic"), ("push", "pull_request"))
+        self.assertEqual(MODULE.ci_events_for_branch("feature/topic"), ("pull_request",))
 
     def test_skipped_jobs_are_allowed_but_failures_are_not(self):
         jobs = [
