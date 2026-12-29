@@ -208,6 +208,7 @@ XkbSendStateNotify(DeviceIntPtr kbd, xkbStateNotify * pSN)
     XkbInterestPtr interest;
     Time time;
     register CARD16 changed, bState;
+    CARD16 baseGroup, latchedGroup;
 
     interest = kbd->xkb_interest;
     if (!interest || !kbd->key || !kbd->key->xkbInfo)
@@ -235,6 +236,8 @@ XkbSendStateNotify(DeviceIntPtr kbd, xkbStateNotify * pSN)
     pSN->ptrBtnState = state->ptr_buttons;
     changed = pSN->changed;
     bState = pSN->ptrBtnState;
+    baseGroup = pSN->baseGroup;
+    latchedGroup = pSN->latchedGroup;
 
     while (interest) {
         if ((!interest->client->clientGone) &&
@@ -244,11 +247,15 @@ XkbSendStateNotify(DeviceIntPtr kbd, xkbStateNotify * pSN)
             pSN->time = time;
             pSN->changed = changed;
             pSN->ptrBtnState = bState;
+            pSN->baseGroup = baseGroup;
+            pSN->latchedGroup = latchedGroup;
             if (interest->client->swapped) {
                 swaps(&pSN->sequenceNumber);
                 swapl(&pSN->time);
                 swaps(&pSN->changed);
                 swaps(&pSN->ptrBtnState);
+                swaps(&pSN->baseGroup);
+                swaps(&pSN->latchedGroup);
             }
             WriteToClient(interest->client, sizeof(xEvent), pSN);
         }
