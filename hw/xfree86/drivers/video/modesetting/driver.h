@@ -292,6 +292,10 @@ void ms_vblank_close_screen(ScreenPtr screen);
 Bool ms_present_screen_init(ScreenPtr screen);
 
 #ifdef GLAMOR
+/**
+ * ms_present_retry_unflip - resume a Present unflip deferred by pending pageflips
+ * @screen: screen whose Present unflip is pending
+ */
 void ms_present_retry_unflip(ScreenPtr screen);
 
 typedef void (*ms_pageflip_handler_proc)(modesettingPtr ms,
@@ -327,6 +331,13 @@ Bool ms_do_tearfree_flip(ScreenPtr screen, xf86CrtcPtr crtc);
 int ms_flush_drm_events(ScreenPtr screen);
 bool ms_drain_drm_events(ScreenPtr screen);
 void ms_drain_drm_pageflips(ScreenPtr screen);
+/**
+ * ms_drain_drm_pageflips_nonblock - process ready events for pending physical pageflips
+ * @screen: screen whose DRM event fd is used
+ *
+ * Returns true when the entity has no pending physical pageflips, or false
+ * when more events are needed or event processing fails.
+ */
 bool ms_drain_drm_pageflips_nonblock(ScreenPtr screen);
 Bool ms_window_has_variable_refresh(modesettingPtr ms, WindowPtr win);
 void ms_present_set_screen_vrr(ScrnInfoPtr scrn, Bool vrr_enabled);
