@@ -1202,6 +1202,9 @@ drmmode_SharedPixmapPresent(PixmapPtr ppix, xf86CrtcPtr crtc,
 {
     ScreenPtr primary = crtc->randr_crtc->pScreen->current_primary;
 
+    if (!crtc->scrn->vtSema || !ms_ent_priv(crtc->scrn)->has_drm_master)
+        return FALSE;
+
     if (primary->PresentSharedPixmap(ppix)) {
         /* Success, queue flip to back target */
         if (drmmode_SharedPixmapFlip(ppix, crtc, drmmode))
