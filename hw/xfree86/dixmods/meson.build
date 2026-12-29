@@ -1,18 +1,4 @@
 shared_module(
-    'wfb',
-    'fbmodule.c',
-
-    include_directories: [inc, xorg_inc],
-    c_args: [ xorg_c_args, wfb_args ],
-    dependencies: common_dep,
-    link_whole: libxserver_wfb,
-    link_with: xserver_exec,
-
-    install: true,
-    install_dir: module_abi_dir,
-)
-
-shared_module(
     'shadow',
     'shmodule.c',
 
