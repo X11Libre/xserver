@@ -221,6 +221,21 @@ ms_pageflip_restore_old_fb(struct ms_flipdata *flipdata)
 
     ms->drmmode.fb_id = flipdata->old_fb_id;
 
+    if (!scrn->vtSema || !ms_ent_priv(scrn)->has_drm_master) {
+        for (i = 0; i < config->num_crtc; i++) {
+            drmmode_crtc_private_ptr drmmode_crtc =
+                config->crtc[i]->driver_private;
+
+            if (config->crtc[i]->enabled)
+                drmmode_crtc->need_modeset = TRUE;
+        }
+
+        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                   "pageflip: deferring partial rollback until VT and DRM master are active\n");
+        ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->new_fb_id);
+        return;
+    }
+
     for (i = 0; i < config->num_crtc; i++) {
         xf86CrtcPtr crtc = config->crtc[i];
         drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
