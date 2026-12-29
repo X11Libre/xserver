@@ -46,6 +46,7 @@
 #include "dixstruct.h"
 #include "scrnintstr.h"
 #include "pixmapstr.h"
+#include "include/misc.h"
 #include "extnsionst.h"
 #include "xfixes.h"
 #include "dri2_priv.h"
@@ -57,6 +58,34 @@
 #include "xf86Extensions.h"
 
 static int DRI2EventBase;
+
+static void
+DRI2SwapInvalidateBuffersEvent(xEvent *from, xEvent *to)
+{
+    xDRI2InvalidateBuffers *wire_from = (xDRI2InvalidateBuffers *) from;
+    xDRI2InvalidateBuffers *wire_to = (xDRI2InvalidateBuffers *) to;
+
+    *wire_to = *wire_from;
+    swaps(&wire_to->sequenceNumber);
+    swapl(&wire_to->drawable);
+}
+
+static void
+DRI2SwapBufferSwapCompleteEvent(xEvent *from, xEvent *to)
+{
+    xDRI2BufferSwapComplete2 *wire_from = (xDRI2BufferSwapComplete2 *) from;
+    xDRI2BufferSwapComplete2 *wire_to = (xDRI2BufferSwapComplete2 *) to;
+
+    *wire_to = *wire_from;
+    swaps(&wire_to->sequenceNumber);
+    swaps(&wire_to->event_type);
+    swapl(&wire_to->drawable);
+    swapl(&wire_to->ust_hi);
+    swapl(&wire_to->ust_lo);
+    swapl(&wire_to->msc_hi);
+    swapl(&wire_to->msc_lo);
+    swapl(&wire_to->sbc);
+}
 
 static Bool
 validDrawable(ClientPtr client, XID drawable, Mask access_mode,
@@ -607,6 +636,11 @@ DRI2ExtensionInit(void)
                                  StandardMinorOpcode);
 
     DRI2EventBase = dri2Extension->eventBase;
+
+    EventSwapVector[DRI2EventBase + DRI2_BufferSwapComplete] =
+        DRI2SwapBufferSwapCompleteEvent;
+    EventSwapVector[DRI2EventBase + DRI2_InvalidateBuffers] =
+        DRI2SwapInvalidateBuffersEvent;
 
     DRI2ModuleSetup();
 }
