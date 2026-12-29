@@ -3555,15 +3555,17 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
 
     /* XXX Check if DPMS mode is already the right one */
 
-    drmmode_output->dpms = mode;
-
     if (ms->atomic_modeset) {
-        if (mode != DPMSModeOn && !ms->pending_modeset)
-            drmmode_output_disable(output);
+        if (mode != DPMSModeOn && !ms->pending_modeset &&
+            drmmode_output_disable(output) != 0) {
+            return;
+        }
     } else {
         drmModeConnectorSetProperty(drmmode->fd, koutput->connector_id,
                                     drmmode_output->dpms_enum_id, mode);
     }
+
+    drmmode_output->dpms = mode;
 
     if (crtc) {
         drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
