@@ -2026,8 +2026,9 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
                                crtc->gamma_blue, crtc->gamma_size);
 
         ret = drmmode_create_tearfree_shadow(crtc);
-        if (!ret)
+        if (!ret) {
             goto done;
+        }
 
         can_test = drmmode_crtc_can_test_mode(crtc);
         if (drmmode_crtc_set_mode(crtc, can_test)) {
@@ -2035,30 +2036,35 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
                        "failed to set mode: %s\n", strerror(errno));
             ret = FALSE;
             goto done;
-        } else
+        } else {
             ret = TRUE;
+        }
 
-        if (crtc->scrn->pScreen)
+        if (crtc->scrn->pScreen) {
             xf86CrtcSetScreenSubpixelOrder(crtc->scrn->pScreen);
+        }
 
         ms->pending_modeset = TRUE;
         drmmode_crtc->need_modeset = FALSE;
         crtc->funcs->dpms(crtc, DPMSModeOn);
 
-        if (drmmode_crtc->prime_pixmap_back)
+        if (drmmode_crtc->prime_pixmap_back) {
             drmmode_InitSharedPixmapFlipping(crtc, drmmode);
+        }
 
         /* go through all the outputs and force DPMS them back on? */
         for (i = 0; i < xf86_config->num_output; i++) {
             xf86OutputPtr output = xf86_config->output[i];
             drmmode_output_private_ptr drmmode_output;
 
-            if (output->crtc != crtc)
+            if (output->crtc != crtc) {
                 continue;
+            }
 
             drmmode_output = output->driver_private;
-            if (drmmode_output->output_id == -1)
+            if (drmmode_output->output_id == -1) {
                 continue;
+            }
             output->funcs->dpms(output, DPMSModeOn);
         }
 
