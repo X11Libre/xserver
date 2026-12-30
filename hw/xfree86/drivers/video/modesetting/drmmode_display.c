@@ -848,6 +848,7 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
     drmModeAtomicReq *req = drmModeAtomicAlloc();
     uint32_t mode_flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
     bool *flipping_was_active = NULL;
+    bool *saved_need_modeset = NULL;
     int ret = 0;
     int i;
 
@@ -855,6 +856,24 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
 
     if (!req) {
         return;
+    }
+
+    if (dpms == DPMSModeOn && xf86_config->num_crtc) {
+        saved_need_modeset = calloc(xf86_config->num_crtc,
+                                    sizeof(*saved_need_modeset));
+        if (!saved_need_modeset) {
+            xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                       "unable to save CRTC modeset state; skipping DPMS transition\n");
+            drmModeAtomicFree(req);
+            return;
+        }
+
+        for (i = 0; i < xf86_config->num_crtc; i++) {
+            drmmode_crtc_private_ptr drmmode_crtc =
+                xf86_config->crtc[i]->driver_private;
+
+            saved_need_modeset[i] = drmmode_crtc->need_modeset;
+        }
     }
 
     if (dpms != DPMSModeOn && !ms->pending_modeset &&
@@ -889,6 +908,7 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
         if (!drmmmode_prepare_modeset(scrn, NULL)) {
             xf86DrvMsg(scrn->scrnIndex, X_WARNING,
                        "unable to drain DRM events; skipping DPMS transition\n");
+            free(saved_need_modeset);
             free(flipping_was_active);
             drmModeAtomicFree(req);
             return;
@@ -945,12 +965,21 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
                                                  &ms->drmmode);
             }
         }
+        for (i = 0; saved_need_modeset &&
+             i < xf86_config->num_crtc; i++) {
+            drmmode_crtc_private_ptr drmmode_crtc =
+                xf86_config->crtc[i]->driver_private;
+
+            drmmode_crtc->need_modeset = saved_need_modeset[i];
+        }
+        free(saved_need_modeset);
         free(flipping_was_active);
         xf86DrvMsg(scrn->scrnIndex, X_WARNING,
                    "atomic DPMS transition failed (%d)\n", ret);
         return;
     }
 
+    free(saved_need_modeset);
     free(flipping_was_active);
     ms->pending_modeset = TRUE;
     xf86DPMSSet(scrn, dpms, flags);
