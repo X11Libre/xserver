@@ -1187,12 +1187,17 @@ class TestXkbNamesNotifyByteSwapping:
             ]
             assert not errors, f"XkbSelectEvents failed: {errors}"
 
-        atom = xclient.intern_atom("X11LibreXkbNamesNotifyByteSwapTest")
-        assert atom != 0, "Could not intern the NamesNotify test atom"
+        geometry_atom = xclient.intern_atom("X11LibreXkbNamesNotifyByteSwapTest")
+        compat_atom = xclient.intern_atom("X11LibreXkbNamesNotifyByteSwapCompatTest")
+        assert geometry_atom != 0 and compat_atom != 0, (
+            "Could not intern the NamesNotify test atoms"
+        )
         request = xkb.SetNamesRequest(
             opcode=native_opcode,
-            which=xkb.XkbGeometryNameMask,
-            payload=struct.pack(f"{xclient._byte_order}I", atom),
+            which=xkb.XkbGeometryNameMask | xkb.XkbCompatNameMask,
+            payload=struct.pack(
+                f"{xclient._byte_order}II", geometry_atom, compat_atom
+            ),
         )
         xclient.send_request(request)
         responses = xclient.flush_responses(timeout=0.1)
