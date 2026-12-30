@@ -1208,8 +1208,9 @@ bool ms_drm_queue_is_empty(ScrnInfoPtr scrn)
 
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
         if (q->scrn == scrn && q->entity == entity &&
-            q->event_epoch == entity->event_epoch)
+            q->event_epoch == entity->event_epoch) {
             return false;
+        }
     }
     return true;
 }
@@ -1225,8 +1226,9 @@ bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn)
     struct ms_drm_pending_flip *physical;
     int c;
 
-    if (!config)
+    if (!config) {
         return !xorg_list_is_empty(&entity->pending_flips);
+    }
 
     xorg_list_for_each_entry(physical, &entity->pending_flips, list) {
         for (c = 0; c < config->num_crtc; c++) {
@@ -1235,8 +1237,9 @@ bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn)
 
             if (drmmode_crtc && drmmode_crtc->mode_crtc &&
                 ms_pageflip_drain_matches_crtc(
-                    physical->crtc_id, drmmode_crtc->mode_crtc->crtc_id))
+                    physical->crtc_id, drmmode_crtc->mode_crtc->crtc_id)) {
                 return true;
+            }
         }
     }
 

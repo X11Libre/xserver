@@ -274,7 +274,15 @@ void ms_drm_abort(ScrnInfoPtr scrn,
                   void *match_data);
 void ms_drm_abort_seq(ScrnInfoPtr scrn, uint32_t seq);
 
+/**
+ * ms_drm_queue_is_empty - check logical events owned by one Screen
+ * @scrn: Screen whose logical DRM events are checked
+ */
 bool ms_drm_queue_is_empty(ScrnInfoPtr scrn);
+/**
+ * ms_drm_entity_has_pending_flips - check physical flips on a Screen's CRTCs
+ * @scrn: Screen whose CRTC assignments are checked
+ */
 bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn);
 
 Bool xf86_crtc_on(xf86CrtcPtr crtc);
