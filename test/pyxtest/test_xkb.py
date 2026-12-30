@@ -1194,7 +1194,7 @@ class TestXkbNamesNotifyByteSwapping:
         )
         request = xkb.SetNamesRequest(
             opcode=native_opcode,
-            which=xkb.XkbGeometryNameMask | xkb.XkbCompatNameMask,
+            which=xkb.XkbGeometryNameMask,
             payload=struct.pack(
                 f"{xclient._byte_order}II", geometry_atom, compat_atom
             ),
