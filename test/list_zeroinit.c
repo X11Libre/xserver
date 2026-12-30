@@ -41,6 +41,28 @@ struct child {
     struct xorg_list node;
 };
 
+static int container_of_calls;
+
+static struct xorg_list *
+container_of_test_node(struct child *child)
+{
+    container_of_calls++;
+    return &child->node;
+}
+
+static void
+test_container_of_argument_evaluated_once(void)
+{
+    struct child child = { 0 };
+    struct child *result;
+
+    container_of_calls = 0;
+    result = container_of(container_of_test_node(&child), struct child, node);
+
+    assert(result == &child);
+    assert(container_of_calls == 1);
+}
+
 /*
  * xorg_list_for_each_entry_safe() over a zero-initialized head must iterate
  * zero times and must not dereference anything (the old macro computed its
@@ -151,6 +173,7 @@ list_zeroinit_test(void)
          * reliable pre-fix crash (a store through a NULL prev/next, not elided
          * at any optimization level), so it goes first.
          */
+        test_container_of_argument_evaluated_once,
         test_xorg_list_zeroinit_del,
         test_xorg_list_zeroinit_for_each_entry_safe_empty,
         test_xorg_list_zeroinit_for_each_entry_empty,
