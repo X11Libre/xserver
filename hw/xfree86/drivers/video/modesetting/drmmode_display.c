@@ -709,10 +709,15 @@ drm_mode_ensure_blob(xf86CrtcPtr crtc, const drmModeModeInfo* mode_info)
                                     &mode->mode_info,
                                     sizeof(mode->mode_info),
                                     &mode->blob_id);
+    if (ret != 0) {
+        free(mode);
+        return ret;
+    }
+
     drmmode_crtc->current_mode = mode;
     xorg_list_add(&mode->entry, &drmmode_crtc->mode_list);
 
-    return ret;
+    return 0;
 }
 
 static int
@@ -757,9 +762,13 @@ crtc_add_dpms_props(drmModeAtomicReq *req, xf86CrtcPtr crtc,
 
         ret |= crtc_add_prop(req, drmmode_crtc,
                              DRMMODE_CRTC_ACTIVE, 1);
-        ret |= crtc_add_prop(req, drmmode_crtc,
-                             DRMMODE_CRTC_MODE_ID,
-                             drmmode_crtc->current_mode->blob_id);
+        if (drmmode_crtc->current_mode) {
+            ret |= crtc_add_prop(req, drmmode_crtc,
+                                 DRMMODE_CRTC_MODE_ID,
+                                 drmmode_crtc->current_mode->blob_id);
+        } else {
+            ret = -1;
+        }
     } else {
         ret |= crtc_add_prop(req, drmmode_crtc,
                              DRMMODE_CRTC_ACTIVE, 0);
