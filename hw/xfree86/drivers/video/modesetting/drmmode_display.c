@@ -866,6 +866,8 @@ drmmode_crtc_get_fb_id(xf86CrtcPtr crtc, uint32_t *fb_id, int *x, int *y)
     return TRUE;
 }
 
+static Bool drmmode_crtc_apply_ctm(xf86CrtcPtr crtc);
+
 void
 drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
 {
@@ -1194,27 +1196,6 @@ drmmode_crtc_sync_ctm(xf86CrtcConfigPtr xf86_config, xf86CrtcPtr crtc,
     }
 }
 
-static Bool
-drmmode_crtc_apply_ctm(xf86CrtcPtr crtc)
-{
-    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
-    xf86CrtcConfigPtr xf86_config = XF86_CRTC_CONFIG_PTR(crtc->scrn);
-    const struct drm_color_ctm *ctm =
-        drmmode_crtc_get_ctm(xf86_config, crtc);
-
-    if (!drmmode_set_ctm(crtc, ctm)) {
-        xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
-                   "Failed to restore CRTC CTM; will retry later\n");
-        return FALSE;
-    }
-
-    drmmode_crtc->ctm_dirty = FALSE;
-    if (ctm)
-        drmmode_crtc_sync_ctm(xf86_config, crtc, ctm, NULL);
-
-    return TRUE;
-}
-
 static int
 drmmode_crtc_add_ctm_prop(drmModeAtomicReq *req, xf86CrtcPtr crtc,
                           const struct drm_color_ctm *ctm, uint32_t *blob_id)
@@ -1311,6 +1292,27 @@ drmmode_set_ctm(xf86CrtcPtr crtc, const struct drm_color_ctm *ctm)
         drmModeDestroyPropertyBlob(drmmode->fd, blob_id);
 
     return ret == 0;
+}
+
+static Bool
+drmmode_crtc_apply_ctm(xf86CrtcPtr crtc)
+{
+    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+    xf86CrtcConfigPtr xf86_config = XF86_CRTC_CONFIG_PTR(crtc->scrn);
+    const struct drm_color_ctm *ctm =
+        drmmode_crtc_get_ctm(xf86_config, crtc);
+
+    if (!drmmode_set_ctm(crtc, ctm)) {
+        xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
+                   "Failed to restore CRTC CTM; will retry later\n");
+        return FALSE;
+    }
+
+    drmmode_crtc->ctm_dirty = FALSE;
+    if (ctm)
+        drmmode_crtc_sync_ctm(xf86_config, crtc, ctm, NULL);
+
+    return TRUE;
 }
 
 static bool
