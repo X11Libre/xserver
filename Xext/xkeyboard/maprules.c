@@ -100,7 +100,11 @@ InputLineAddChar(InputLine * line, int ch)
             memcpy(line->line, line->buf, line->sz_line);
         }
         else {
-            line->line = reallocarray(line->line, line->sz_line, 2);
+            char *newline = reallocarray(line->line, line->sz_line, 2);
+            if (newline == NULL) {
+                return -1;
+            }
+            line->line = newline;
         }
         line->sz_line *= 2;
     }
@@ -145,10 +149,14 @@ GetInputLine(FILE * file, InputLine * line, Bool checkbang)
             }
             else if (slashPending) {
                 if (spacePending) {
-                    ADD_CHAR(line, ' ');
+                    if (ADD_CHAR(line, ' ') < 0) {
+                        return FALSE;
+                    }
                     spacePending = FALSE;
                 }
-                ADD_CHAR(line, '/');
+                if (ADD_CHAR(line, '/') < 0) {
+                    return FALSE;
+                }
                 slashPending = FALSE;
             }
             if (isspace(ch)) {
@@ -163,7 +171,9 @@ GetInputLine(FILE * file, InputLine * line, Bool checkbang)
             }
             else {
                 if (spacePending) {
-                    ADD_CHAR(line, ' ');
+                    if (ADD_CHAR(line, ' ') < 0) {
+                        return FALSE;
+                    }
                     spacePending = FALSE;
                 }
                 if (checkbang && ch == '!') {
@@ -176,7 +186,9 @@ GetInputLine(FILE * file, InputLine * line, Bool checkbang)
                     }
 
                 }
-                ADD_CHAR(line, ch);
+                if (ADD_CHAR(line, ch) < 0) {
+                    return FALSE;
+                }
             }
         }
         if (ch == EOF)
@@ -185,7 +197,9 @@ GetInputLine(FILE * file, InputLine * line, Bool checkbang)
     }
     if ((line->num_line == 0) && (endOfFile))
         return FALSE;
-    ADD_CHAR(line, '\0');
+    if (ADD_CHAR(line, '\0') < 0) {
+        return FALSE;
+    }
     return TRUE;
 }
 
@@ -967,8 +981,9 @@ XkbRF_LoadRules(FILE * file, XkbRF_RulesPtr rules)
         }
         line.num_line = 0;
     }
+    Bool success = line.num_line < line.sz_line;
     FreeInputLine(&line);
-    return TRUE;
+    return success;
 }
 
 void
