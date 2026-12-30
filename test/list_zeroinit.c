@@ -8,14 +8,10 @@
  * documented to tolerate this; these tests pin that contract down so it can't
  * silently regress.
  *
- * Background: a client->saveSets head that was merely zero-allocated crashed
- * the server (signal 11 at address 0x0) in DeleteWindowFromAnySaveSet(), which
- * walks every client's list with xorg_list_for_each_entry_safe().  The macro
- * computed its `tmp` seed by dereferencing container_of(NULL) *before* its
- * NULL-guarded loop condition was ever evaluated, and xorg_list_del() reset a
- * head by dereferencing entry->prev/next directly.  Both now cope with a zeroed
- * head; the cases below would SIGSEGV (the harness forks per test, so a crash
- * is reported as a failure) without that fix.
+ * Background: xorg_list_add() auto-initializes a zero-initialized head, and
+ * xorg_list_del() supports resetting one to an empty list.  Iterators must
+ * likewise handle an empty zero-initialized head without deriving a containing
+ * object from NULL.
  */
 
 /* Tests rely on assert() */
