@@ -21,8 +21,6 @@
  */
 #include <dix-config.h>
 
-#include <stdbool.h>
-
 #include "dix/screen_hooks_priv.h"
 #include "dix/screenint_priv.h"
 #include "miext/extinit_priv.h"
@@ -32,8 +30,7 @@
 
 DevPrivateKeyRec dri3_screen_private_key;
 
-static x_server_generation_t dri3_screen_generation;
-static bool dri3_screen_available;
+static Bool dri3_screen_available;
 
 static void dri3_screen_close(CallbackListPtr *pcbl, ScreenPtr screen, void *unused)
 {
@@ -55,7 +52,6 @@ Bool
 dri3_screen_init(ScreenPtr screen, const dri3_screen_info_rec *info)
 {
     dri3_screen_priv_ptr screen_priv;
-    dri3_screen_generation = serverGeneration;
     dri3_screen_available = TRUE;
 
     if (!dixRegisterPrivateKey(&dri3_screen_private_key, PRIVATE_SCREEN, 0))
@@ -106,9 +102,6 @@ dri3_extension_init(void)
      * extension at all
      */
     if (!dri3_screen_available)
-        return;
-
-    if (dri3_screen_generation != serverGeneration)
         return;
 
     ExtensionEntry *extension = AddExtension(DRI3_NAME, DRI3NumberEvents, DRI3NumberErrors,
