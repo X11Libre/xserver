@@ -1201,18 +1201,46 @@ ms_drm_handler(int fd, uint32_t frame, uint32_t sec, uint32_t usec,
                             FALSE, (uint32_t) (uintptr_t) user_ptr);
 }
 
-bool ms_drm_queue_is_empty(modesettingEntPtr entity)
+bool ms_drm_queue_is_empty(ScrnInfoPtr scrn)
 {
+    modesettingEntPtr entity = ms_ent_priv(scrn);
     struct ms_drm_queue *q;
 
-    if (!entity)
-        return true;
-
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
-        if (q->entity == entity && q->event_epoch == entity->event_epoch)
+        if (q->scrn == scrn && q->entity == entity &&
+            q->event_epoch == entity->event_epoch)
             return false;
     }
     return true;
+}
+
+/*
+ * Check only physical flips on CRTCs assigned to this Screen. Other Screens
+ * sharing the DRM entity have independent CRTC ownership and may keep flipping.
+ */
+bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn)
+{
+    modesettingEntPtr entity = ms_ent_priv(scrn);
+    xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(scrn);
+    struct ms_drm_pending_flip *physical;
+    int c;
+
+    if (!config)
+        return !xorg_list_is_empty(&entity->pending_flips);
+
+    xorg_list_for_each_entry(physical, &entity->pending_flips, list) {
+        for (c = 0; c < config->num_crtc; c++) {
+            xf86CrtcPtr crtc = config->crtc[c];
+            drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+            if (drmmode_crtc && drmmode_crtc->mode_crtc &&
+                ms_pageflip_drain_matches_crtc(
+                    physical->crtc_id, drmmode_crtc->mode_crtc->crtc_id))
+                return true;
+        }
+    }
+
+    return false;
 }
 
 Bool

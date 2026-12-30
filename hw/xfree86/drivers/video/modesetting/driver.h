@@ -274,7 +274,8 @@ void ms_drm_abort(ScrnInfoPtr scrn,
                   void *match_data);
 void ms_drm_abort_seq(ScrnInfoPtr scrn, uint32_t seq);
 
-bool ms_drm_queue_is_empty(modesettingEntPtr entity);
+bool ms_drm_queue_is_empty(ScrnInfoPtr scrn);
+bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn);
 
 Bool xf86_crtc_on(xf86CrtcPtr crtc);
 

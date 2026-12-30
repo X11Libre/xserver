@@ -75,6 +75,20 @@ static inline bool ms_pageflip_modeset_needs_drain(bool pending_modeset,
         (present_flipping || pageflip_pending || entity_pending_flips);
 }
 
+/* Match a physical event to a CRTC owned by the Screen being restored. */
+static inline bool ms_pageflip_drain_matches_crtc(uint32_t pending_crtc_id,
+                                                   uint32_t screen_crtc_id)
+{
+    return pending_crtc_id == screen_crtc_id;
+}
+
+/* Wait only for this Screen's logical and physical pageflip work. */
+static inline bool ms_pageflip_screen_drain_needs_wait(
+    bool screen_queue_pending, bool screen_physical_flips_pending)
+{
+    return screen_queue_pending || screen_physical_flips_pending;
+}
+
 /* Restart PRIME shared-pixmap flipping when hardware modes are restored. */
 static inline bool ms_pageflip_shared_pixmap_should_reset(
     bool set_hw, bool enabled, bool active)

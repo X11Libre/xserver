@@ -542,6 +542,17 @@ static void test_modeset_batch_suppresses_reentrant_drain(void)
     assert(ms_pageflip_modeset_needs_drain(false, true, false, false));
 }
 
+static void test_modeset_drain_ignores_other_screens(void)
+{
+    /* Activity on another Screen sharing the DRM entity is not a dependency. */
+    assert(!ms_pageflip_screen_drain_needs_wait(false, false));
+    assert(ms_pageflip_screen_drain_needs_wait(true, false));
+    assert(ms_pageflip_screen_drain_needs_wait(false, true));
+    assert(ms_pageflip_screen_drain_needs_wait(true, true));
+    assert(ms_pageflip_drain_matches_crtc(12, 12));
+    assert(!ms_pageflip_drain_matches_crtc(13, 12));
+}
+
 static void test_shared_pixmap_flip_reset_only_for_active_hw_modeset(void)
 {
     assert(ms_pageflip_shared_pixmap_should_reset(true, true, true));
@@ -588,6 +599,7 @@ const testfunc_t * modesetting_pageflip_state_test(void)
         test_replacing_live_fd_advances_stream_id,
         test_first_fd_open_initializes_stream_id,
         test_modeset_batch_suppresses_reentrant_drain,
+        test_modeset_drain_ignores_other_screens,
         test_shared_pixmap_flip_reset_only_for_active_hw_modeset,
         NULL,
     };
