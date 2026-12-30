@@ -47,6 +47,8 @@ SOFTWARE.
 #ifndef INPUTSTRUCT_H
 #define INPUTSTRUCT_H
 
+#include <stdbool.h>
+
 #include <X11/extensions/XI2proto.h>
 
 #include <pixman.h>
@@ -114,6 +116,7 @@ typedef struct _InputClients {
     Mask mask[EMASKSIZE];                /**< Actual XI event mask, deviceid is index */
     /** XI2 event masks. One per device, each bit is a mask of (1 << type) */
     struct _XI2Mask *xi2mask;
+    bool resource_unregistered;
 } InputClients;
 
 /**
