@@ -69,10 +69,12 @@ static inline bool ms_pageflip_event_matches(uint64_t record_stream,
 static inline bool ms_pageflip_modeset_needs_drain(bool pending_modeset,
                                                     bool present_flipping,
                                                     bool pageflip_pending,
-                                                    bool entity_pending_flips)
+                                                    bool entity_pending_flips,
+                                                    bool screen_queue_pending)
 {
     return !pending_modeset &&
-        (present_flipping || pageflip_pending || entity_pending_flips);
+        (present_flipping || pageflip_pending || entity_pending_flips ||
+         screen_queue_pending);
 }
 
 /* Match a physical event to a CRTC owned by the Screen being restored. */

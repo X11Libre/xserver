@@ -980,10 +980,7 @@ drmmode_output_disable(xf86OutputPtr output)
         }
     }
 
-    if (crtc &&
-        (ms->drmmode.pageflip_pending ||
-         !xorg_list_is_empty(&ms_ent_priv(output->scrn)->pending_flips)) &&
-        !ms->pending_modeset && !ms->drmmode.pending_modeset &&
+    if (crtc && !ms->pending_modeset && !ms->drmmode.pending_modeset &&
         !ms_drain_drm_events_for_crtc(xf86ScrnToScreen(output->scrn), crtc)) {
         xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
                    "unable to drain DRM events; skipping output disable\n");
@@ -1632,9 +1629,8 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
             drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
         }
 
-        if ((ms->drmmode.pageflip_pending ||
-             !xorg_list_is_empty(&ms_ent_priv(crtc->scrn)->pending_flips)) &&
-            !ms_drain_drm_events_for_crtc(xf86ScrnToScreen(crtc->scrn), crtc)) {
+        if (!ms_drain_drm_events_for_crtc(xf86ScrnToScreen(crtc->scrn),
+                                           crtc)) {
             xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
                        "unable to drain DRM events; skipping CRTC DPMS change\n");
             return;
@@ -1890,7 +1886,8 @@ static bool drmmmode_prepare_modeset(ScrnInfoPtr scrn,
     if (!ms_pageflip_modeset_needs_drain(
             ms->drmmode.pending_modeset, ms->drmmode.present_flipping,
             ms->drmmode.pageflip_pending,
-            !xorg_list_is_empty(&ms_ent->pending_flips))) {
+            !xorg_list_is_empty(&ms_ent->pending_flips),
+            !ms_drm_queue_is_empty(scrn, target_crtc))) {
         return true;
     }
 

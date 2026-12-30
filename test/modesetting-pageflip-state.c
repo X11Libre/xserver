@@ -536,10 +536,12 @@ static void test_first_fd_open_initializes_stream_id(void)
 
 static void test_modeset_batch_suppresses_reentrant_drain(void)
 {
-    assert(ms_pageflip_modeset_needs_drain(false, false, false, true));
-    assert(!ms_pageflip_modeset_needs_drain(true, false, false, true));
-    assert(!ms_pageflip_modeset_needs_drain(true, true, true, true));
-    assert(ms_pageflip_modeset_needs_drain(false, true, false, false));
+    assert(ms_pageflip_modeset_needs_drain(false, false, false, true, false));
+    assert(!ms_pageflip_modeset_needs_drain(true, false, false, true, false));
+    assert(!ms_pageflip_modeset_needs_drain(true, true, true, true, true));
+    assert(ms_pageflip_modeset_needs_drain(false, true, false, false, false));
+    assert(ms_pageflip_modeset_needs_drain(false, false, false, false, true));
+    assert(!ms_pageflip_modeset_needs_drain(true, false, false, false, true));
 }
 
 static void test_modeset_drain_ignores_other_screens(void)
