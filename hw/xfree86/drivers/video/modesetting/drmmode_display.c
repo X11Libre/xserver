@@ -792,6 +792,23 @@ drm_mode_destroy(xf86CrtcPtr crtc, drmmode_mode_ptr mode)
     free(mode);
 }
 
+/*
+ * Once a modeset request has committed, the kernel holds its own reference
+ * to the active MODE_ID blob. Drop userspace references to superseded and
+ * failed-attempt blobs, but keep the current record for request reuse.
+ */
+static void
+drm_mode_prune(xf86CrtcPtr crtc)
+{
+    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+    drmmode_mode_ptr mode, next;
+
+    xorg_list_for_each_entry_safe(mode, next, &drmmode_crtc->mode_list, entry) {
+        if (mode != drmmode_crtc->current_mode)
+            drm_mode_destroy(crtc, mode);
+    }
+}
+
 static int
 drmmode_crtc_can_test_mode(xf86CrtcPtr crtc)
 {
@@ -964,6 +981,9 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
     if (ret == 0) {
         modesettingEntPtr entity = ms_ent_priv(scrn);
 
+        for (i = 0; i < xf86_config->num_crtc; i++)
+            drm_mode_prune(xf86_config->crtc[i]);
+
         for (i = 0; clear_need_modeset &&
              i < xf86_config->num_crtc; i++) {
             drmmode_crtc_private_ptr drmmode_crtc =
@@ -1056,6 +1076,8 @@ drmmode_output_disable(xf86OutputPtr output)
         modesettingEntPtr entity = ms_ent_priv(output->scrn);
 
         drmmode_output->current_crtc = NULL;
+        if (crtc)
+            drm_mode_prune(crtc);
         ms_drm_entity_refresh_scanout(entity);
         ms_drm_retire_fbs(entity);
     }
@@ -1093,6 +1115,7 @@ drmmode_crtc_disable(xf86CrtcPtr crtc)
 
     drmModeAtomicFree(req);
     if (ret == 0) {
+        drm_mode_prune(crtc);
         ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
     }
     return ret;
@@ -1231,6 +1254,8 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
 
         drmModeAtomicFree(req);
         if (ret == 0 && !test_only) {
+            for (i = 0; i < xf86_config->num_crtc; i++)
+                drm_mode_prune(xf86_config->crtc[i]);
             ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
         }
         return ret;
