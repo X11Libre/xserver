@@ -2928,32 +2928,44 @@ drmmode_set_gamma_lut(drmmode_crtc_private_ptr drmmode_crtc,
     return ret == 0;
 }
 
+static Bool
+drmmode_crtc_set_gamma_ramp(xf86CrtcPtr crtc, uint16_t * red,
+                            uint16_t * green, uint16_t * blue, int size)
+{
+    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+    drmmode_ptr drmmode = drmmode_crtc->drmmode;
+    int ret;
+
+    if (drmmode_crtc->use_gamma_lut)
+        return drmmode_set_gamma_lut(drmmode_crtc, red, green, blue, size);
+
+    ret = drmModeCrtcSetGamma(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
+                              size, red, green, blue);
+    if (ret != 0)
+        xf86DrvMsg(crtc->scrn->scrnIndex, X_ERROR,
+                   "Failed to set CRTC gamma ramp: %d\n", ret);
+
+    return ret == 0;
+}
+
 static void
 drmmode_crtc_gamma_set(xf86CrtcPtr crtc, uint16_t * red, uint16_t * green,
                        uint16_t * blue, int size)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
-    drmmode_ptr drmmode = drmmode_crtc->drmmode;
     Bool cached = size == crtc->gamma_size && red == crtc->gamma_red &&
                   green == crtc->gamma_green && blue == crtc->gamma_blue;
     Bool success;
 
-    if (drmmode_crtc->use_gamma_lut) {
-        success = drmmode_set_gamma_lut(drmmode_crtc, red, green, blue, size);
-    } else {
-        int ret = drmModeCrtcSetGamma(drmmode->fd,
-                                      drmmode_crtc->mode_crtc->crtc_id,
-                                      size, red, green, blue);
-
-        if (ret != 0)
-            xf86DrvMsg(crtc->scrn->scrnIndex, X_ERROR,
-                       "Failed to set CRTC gamma ramp: %d\n", ret);
-        success = ret == 0;
+    success = drmmode_crtc_set_gamma_ramp(crtc, red, green, blue, size);
+    if (!success && cached && crtc->scrn->vtSema) {
+        xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
+                   "Retrying failed CRTC gamma ramp update\n");
+        success = drmmode_crtc_set_gamma_ramp(crtc, red, green, blue, size);
     }
 
     drmmode_crtc->gamma_dirty = !success && cached;
 }
-
 static Bool
 drmmode_crtc_apply_gamma(xf86CrtcPtr crtc)
 {
