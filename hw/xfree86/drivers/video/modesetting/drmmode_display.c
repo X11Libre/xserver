@@ -4225,8 +4225,12 @@ drmmode_output_set_property(xf86OutputPtr output, Atom property,
 
         memcpy(&ctm, value->data, matrix_size);
 
-        /* Update the CRTC before publishing the new cached value. */
-        if (output->crtc && !drmmode_set_ctm(output->crtc, &ctm))
+        /*
+         * Property changes are also delivered while the VT is inactive.
+         * Cache the requested value then; the next modeset applies it.
+         */
+        if (output->scrn->vtSema && output->crtc &&
+            !drmmode_set_ctm(output->crtc, &ctm))
             return FALSE;
 
         drmmode_output->ctm = ctm;
