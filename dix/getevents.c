@@ -383,9 +383,11 @@ AllocateMotionHistory(DeviceIntPtr pDev)
     pDev->valuator->motion = calloc(pDev->valuator->numMotionEvents, size);
     pDev->valuator->first_motion = 0;
     pDev->valuator->last_motion = 0;
-    if (!pDev->valuator->motion)
+    if (!pDev->valuator->motion) {
         ErrorF("[dix] %s: Failed to alloc motion history (%d bytes).\n",
                pDev->name, size * pDev->valuator->numMotionEvents);
+        pDev->valuator->numMotionEvents = 0;
+    }
 }
 
 /**
