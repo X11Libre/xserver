@@ -65,6 +65,16 @@ static inline bool ms_pageflip_event_matches(uint64_t record_stream,
     return record_stream == stream && record_seq == seq;
 }
 
+/* Decide whether a modeset must drain outstanding DRM events. */
+static inline bool ms_pageflip_modeset_needs_drain(bool pending_modeset,
+                                                    bool present_flipping,
+                                                    bool pageflip_pending,
+                                                    bool entity_pending_flips)
+{
+    return !pending_modeset &&
+        (present_flipping || pageflip_pending || entity_pending_flips);
+}
+
 /* Restart PRIME shared-pixmap flipping when hardware modes are restored. */
 static inline bool ms_pageflip_shared_pixmap_should_reset(
     bool set_hw, bool enabled, bool active)

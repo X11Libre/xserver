@@ -1759,9 +1759,10 @@ static bool drmmmode_prepare_modeset(ScrnInfoPtr scrn)
     modesettingPtr ms = modesettingPTR(scrn);
     modesettingEntPtr ms_ent = ms_ent_priv(scrn);
 
-    if ((!ms->drmmode.present_flipping && !ms->drmmode.pageflip_pending &&
-         xorg_list_is_empty(&ms_ent->pending_flips)) ||
-        ms->drmmode.pending_modeset) {
+    if (!ms_pageflip_modeset_needs_drain(
+            ms->drmmode.pending_modeset, ms->drmmode.present_flipping,
+            ms->drmmode.pageflip_pending,
+            !xorg_list_is_empty(&ms_ent->pending_flips))) {
         return true;
     }
 
@@ -4563,6 +4564,7 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
 {
     xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(pScrn);
     bool success = TRUE;
+    bool saved_pending_modeset = drmmode->pending_modeset;
     int c;
 
     for (c = 0; c < config->num_crtc; c++) {
@@ -4578,6 +4580,14 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
 
     if (!drmmmode_prepare_modeset(pScrn))
         return FALSE;
+
+    /*
+     * A successful CRTC modeset re-arms its PRIME flip immediately. Keep
+     * the batch guard set until every CRTC has been restored, otherwise the
+     * next CRTC's prepare step can wait on a flip that just re-armed.
+     */
+    if (set_hw)
+        drmmode->pending_modeset = TRUE;
 
     for (c = 0; c < config->num_crtc; c++) {
         xf86CrtcPtr crtc = config->crtc[c];
@@ -4614,8 +4624,10 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
             DisplayModePtr mode =
                 xf86OutputFindClosestMode(output, pScrn->currentMode);
 
-            if (!mode)
+            if (!mode) {
+                drmmode->pending_modeset = saved_pending_modeset;
                 return FALSE;
+            }
             crtc->desiredMode = *mode;
             crtc->desiredRotation = RR_Rotate_0;
             crtc->desiredX = 0;
@@ -4626,9 +4638,10 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
             if (!crtc->funcs->
                 set_mode_major(crtc, &crtc->desiredMode, crtc->desiredRotation,
                                crtc->desiredX, crtc->desiredY)) {
-                if (!ign_err)
+                if (!ign_err) {
+                    drmmode->pending_modeset = saved_pending_modeset;
                     return FALSE;
-                else {
+                } else {
                     success = FALSE;
                     crtc->enabled = FALSE;
                     xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
@@ -4641,10 +4654,14 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
             crtc->rotation = crtc->desiredRotation;
             crtc->x = crtc->desiredX;
             crtc->y = crtc->desiredY;
-            if (!xf86CrtcRotate(crtc))
+            if (!xf86CrtcRotate(crtc)) {
+                drmmode->pending_modeset = saved_pending_modeset;
                 return FALSE;
+            }
         }
     }
+
+    drmmode->pending_modeset = saved_pending_modeset;
 
     /* Validate leases on VT re-entry */
     drmmode_validate_leases(pScrn);

@@ -534,6 +534,14 @@ static void test_first_fd_open_initializes_stream_id(void)
     assert(!stream.changed);
 }
 
+static void test_modeset_batch_suppresses_reentrant_drain(void)
+{
+    assert(ms_pageflip_modeset_needs_drain(false, false, false, true));
+    assert(!ms_pageflip_modeset_needs_drain(true, false, false, true));
+    assert(!ms_pageflip_modeset_needs_drain(true, true, true, true));
+    assert(ms_pageflip_modeset_needs_drain(false, true, false, false));
+}
+
 static void test_shared_pixmap_flip_reset_only_for_active_hw_modeset(void)
 {
     assert(ms_pageflip_shared_pixmap_should_reset(true, true, true));
@@ -579,6 +587,7 @@ const testfunc_t * modesetting_pageflip_state_test(void)
         test_passed_fd_reddup_keeps_stream_id_on_reopen,
         test_replacing_live_fd_advances_stream_id,
         test_first_fd_open_initializes_stream_id,
+        test_modeset_batch_suppresses_reentrant_drain,
         test_shared_pixmap_flip_reset_only_for_active_hw_modeset,
         NULL,
     };
