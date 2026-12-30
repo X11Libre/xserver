@@ -848,7 +848,7 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
     drmModeAtomicReq *req = drmModeAtomicAlloc();
     uint32_t mode_flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
     bool *flipping_was_active = NULL;
-    bool *saved_need_modeset = NULL;
+    bool *clear_need_modeset = NULL;
     int ret = 0;
     int i;
 
@@ -859,9 +859,9 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
     }
 
     if (dpms == DPMSModeOn && xf86_config->num_crtc) {
-        saved_need_modeset = calloc(xf86_config->num_crtc,
-                                    sizeof(*saved_need_modeset));
-        if (!saved_need_modeset) {
+        clear_need_modeset = calloc(xf86_config->num_crtc,
+                                    sizeof(*clear_need_modeset));
+        if (!clear_need_modeset) {
             xf86DrvMsg(scrn->scrnIndex, X_WARNING,
                        "unable to save CRTC modeset state; skipping DPMS transition\n");
             drmModeAtomicFree(req);
@@ -872,7 +872,7 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
             drmmode_crtc_private_ptr drmmode_crtc =
                 xf86_config->crtc[i]->driver_private;
 
-            saved_need_modeset[i] = drmmode_crtc->need_modeset;
+            clear_need_modeset[i] = false;
         }
     }
 
@@ -942,7 +942,7 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
                 continue;
             }
             ret |= plane_add_props(req, crtc, fb_id, x, y);
-            drmmode_crtc->need_modeset = FALSE;
+            clear_need_modeset[i] = true;
         }
     }
 
@@ -954,6 +954,16 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
     if (ret == 0) {
         modesettingEntPtr entity = ms_ent_priv(scrn);
 
+        for (i = 0; clear_need_modeset &&
+             i < xf86_config->num_crtc; i++) {
+            drmmode_crtc_private_ptr drmmode_crtc =
+                xf86_config->crtc[i]->driver_private;
+
+            if (ms_pageflip_dpms_should_clear_need_modeset(
+                    true, clear_need_modeset[i])) {
+                drmmode_crtc->need_modeset = FALSE;
+            }
+        }
         ms_drm_entity_refresh_scanout(entity);
         ms_drm_retire_fbs(entity);
     } else {
@@ -965,21 +975,14 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
                                                  &ms->drmmode);
             }
         }
-        for (i = 0; saved_need_modeset &&
-             i < xf86_config->num_crtc; i++) {
-            drmmode_crtc_private_ptr drmmode_crtc =
-                xf86_config->crtc[i]->driver_private;
-
-            drmmode_crtc->need_modeset = saved_need_modeset[i];
-        }
-        free(saved_need_modeset);
+        free(clear_need_modeset);
         free(flipping_was_active);
         xf86DrvMsg(scrn->scrnIndex, X_WARNING,
                    "atomic DPMS transition failed (%d)\n", ret);
         return;
     }
 
-    free(saved_need_modeset);
+    free(clear_need_modeset);
     free(flipping_was_active);
     ms->pending_modeset = TRUE;
     xf86DPMSSet(scrn, dpms, flags);

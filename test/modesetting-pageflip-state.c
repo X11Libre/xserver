@@ -534,6 +534,13 @@ static void test_first_fd_open_initializes_stream_id(void)
     assert(!stream.changed);
 }
 
+static void test_dpms_need_modeset_only_cleared_after_commit(void)
+{
+    assert(ms_pageflip_dpms_should_clear_need_modeset(true, true));
+    assert(!ms_pageflip_dpms_should_clear_need_modeset(false, true));
+    assert(!ms_pageflip_dpms_should_clear_need_modeset(true, false));
+}
+
 static void test_modeset_batch_suppresses_reentrant_drain(void)
 {
     assert(ms_pageflip_modeset_needs_drain(false, false, false, true, false));
@@ -613,6 +620,7 @@ const testfunc_t * modesetting_pageflip_state_test(void)
         test_passed_fd_reddup_keeps_stream_id_on_reopen,
         test_replacing_live_fd_advances_stream_id,
         test_first_fd_open_initializes_stream_id,
+        test_dpms_need_modeset_only_cleared_after_commit,
         test_modeset_batch_suppresses_reentrant_drain,
         test_modeset_drain_ignores_other_screens,
         test_shared_pixmap_flip_resume_after_failed_transition,

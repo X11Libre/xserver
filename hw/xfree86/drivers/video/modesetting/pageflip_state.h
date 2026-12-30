@@ -100,6 +100,13 @@ static inline bool ms_pageflip_screen_drain_needs_wait(
     return screen_queue_pending || screen_physical_flips_pending;
 }
 
+/* Clear need_modeset only after the atomic DPMS commit applies its plane. */
+static inline bool ms_pageflip_dpms_should_clear_need_modeset(
+    bool commit_succeeded, bool plane_added)
+{
+    return commit_succeeded && plane_added;
+}
+
 /* Resume a quiesced PRIME chain when the attempted transition failed. */
 static inline bool ms_pageflip_shared_pixmap_should_resume(
     bool was_active, bool operation_succeeded)
