@@ -68,6 +68,9 @@ static Bool drmmode_xf86crtc_resize(ScrnInfoPtr scrn, int width, int height);
 static PixmapPtr drmmode_create_pixmap_header(ScreenPtr pScreen, int width, int height,
                                               int depth, int bitsPerPixel, int devKind,
                                               void *pPixData);
+static Bool drmmode_InitSharedPixmapFlipping(xf86CrtcPtr crtc, drmmode_ptr drmmode);
+static void drmmode_FiniSharedPixmapFlipping(xf86CrtcPtr crtc, drmmode_ptr drmmode);
+static bool drmmmode_prepare_modeset(ScrnInfoPtr scrn, xf86CrtcPtr target_crtc);
 
 struct ms_drm_retired_fb {
     struct xorg_list list;
@@ -841,6 +844,7 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
     xf86CrtcConfigPtr xf86_config = XF86_CRTC_CONFIG_PTR(scrn);
     drmModeAtomicReq *req = drmModeAtomicAlloc();
     uint32_t mode_flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
+    bool *flipping_was_active = NULL;
     int ret = 0;
     int i;
 
@@ -848,6 +852,39 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
 
     if (!req)
         return;
+
+    if (dpms != DPMSModeOn && !ms->pending_modeset &&
+        !ms->drmmode.pending_modeset) {
+        if (xf86_config->num_crtc) {
+            flipping_was_active = calloc(xf86_config->num_crtc,
+                                         sizeof(*flipping_was_active));
+            if (!flipping_was_active) {
+                xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                           "unable to track PRIME flipping; skipping DPMS transition\n");
+                drmModeAtomicFree(req);
+                return;
+            }
+        }
+
+        for (i = 0; i < xf86_config->num_crtc; i++) {
+            xf86CrtcPtr crtc = xf86_config->crtc[i];
+            drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+            if (!drmmode_crtc->flipping_active)
+                continue;
+
+            flipping_was_active[i] = true;
+            drmmode_FiniSharedPixmapFlipping(crtc, &ms->drmmode);
+        }
+
+        if (!drmmmode_prepare_modeset(scrn, NULL)) {
+            xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                       "unable to drain DRM events; skipping DPMS transition\n");
+            free(flipping_was_active);
+            drmModeAtomicFree(req);
+            return;
+        }
+    }
 
     for (i = 0; i < xf86_config->num_output; i++) {
         xf86OutputPtr output = xf86_config->output[i];
@@ -887,8 +924,21 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
 
         ms_drm_entity_refresh_scanout(entity);
         ms_drm_retire_fbs(entity);
+    } else {
+        for (i = 0; flipping_was_active && i < xf86_config->num_crtc; i++) {
+            if (ms_pageflip_shared_pixmap_should_resume(
+                    flipping_was_active[i], false)) {
+                drmmode_InitSharedPixmapFlipping(xf86_config->crtc[i],
+                                                 &ms->drmmode);
+            }
+        }
+        free(flipping_was_active);
+        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                   "atomic DPMS transition failed: %s\n", strerror(errno));
+        return;
     }
 
+    free(flipping_was_active);
     ms->pending_modeset = TRUE;
     xf86DPMSSet(scrn, dpms, flags);
     ms->pending_modeset = FALSE;
@@ -902,22 +952,36 @@ drmmode_output_disable(xf86OutputPtr output)
     xf86CrtcPtr crtc = drmmode_output->current_crtc;
     drmModeAtomicReq *req;
     uint32_t flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
+    bool flipping_was_active = false;
     int ret = 0;
 
     assert(ms->atomic_modeset);
 
+    if (crtc && !ms->pending_modeset && !ms->drmmode.pending_modeset) {
+        drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+        flipping_was_active = drmmode_crtc->flipping_active;
+        if (flipping_was_active) {
+            drmmode_FiniSharedPixmapFlipping(crtc, drmmode_output->drmmode);
+        }
+    }
+
     if ((ms->drmmode.pageflip_pending ||
          !xorg_list_is_empty(&ms_ent_priv(output->scrn)->pending_flips)) &&
-        !ms->pending_modeset &&
-        !ms_drain_drm_events(xf86ScrnToScreen(output->scrn))) {
+        !ms->pending_modeset && !ms->drmmode.pending_modeset &&
+        !ms_drain_drm_events_for_crtc(xf86ScrnToScreen(output->scrn), crtc)) {
         xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
                    "unable to drain DRM events; skipping output disable\n");
         return -1;
     }
 
     req = drmModeAtomicAlloc();
-    if (!req)
+    if (!req) {
+        if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active, false)) {
+            drmmode_InitSharedPixmapFlipping(crtc, drmmode_output->drmmode);
+        }
         return 1;
+    }
 
     ret |= connector_add_prop(req, drmmode_output,
                               DRMMODE_CONNECTOR_CRTC_ID, 0);
@@ -936,6 +1000,9 @@ drmmode_output_disable(xf86OutputPtr output)
     }
 
     drmModeAtomicFree(req);
+    if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active, ret == 0 ? true : false)) {
+        drmmode_InitSharedPixmapFlipping(crtc, drmmode_output->drmmode);
+    }
     return ret;
 }
 
@@ -1519,32 +1586,59 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
     modesettingPtr ms = modesettingPTR(crtc->scrn);
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmmode_ptr drmmode = drmmode_crtc->drmmode;
+    bool flipping_was_active = false;
+    int saved_dpms_mode = drmmode_crtc->dpms_mode;
+    int ret;
 
     /* XXX Check if DPMS mode is already the right one */
 
     if (mode != DPMSModeOn && !ms->pending_modeset &&
-        (ms->drmmode.pageflip_pending ||
-         !xorg_list_is_empty(&ms_ent_priv(crtc->scrn)->pending_flips)) &&
-        !ms_drain_drm_events(xf86ScrnToScreen(crtc->scrn))) {
-        xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
-                   "unable to drain DRM events; skipping CRTC DPMS change\n");
-        return;
+        !drmmode->pending_modeset) {
+        flipping_was_active = drmmode_crtc->flipping_active;
+        if (flipping_was_active) {
+            drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
+        }
+
+        if ((ms->drmmode.pageflip_pending ||
+             !xorg_list_is_empty(&ms_ent_priv(crtc->scrn)->pending_flips)) &&
+            !ms_drain_drm_events_for_crtc(xf86ScrnToScreen(crtc->scrn), crtc)) {
+            xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
+                       "unable to drain DRM events; skipping CRTC DPMS change\n");
+            return;
+        }
     }
 
     drmmode_crtc->dpms_mode = mode;
 
     if (ms->atomic_modeset) {
         if (mode != DPMSModeOn && !ms->pending_modeset &&
-            drmmode_crtc_disable(crtc) == 0) {
-            ms_drm_retire_fbs(ms_ent_priv(crtc->scrn));
+            !drmmode->pending_modeset) {
+            ret = drmmode_crtc_disable(crtc);
+            if (ret == 0) {
+                ms_drm_retire_fbs(ms_ent_priv(crtc->scrn));
+            } else {
+                drmmode_crtc->dpms_mode = saved_dpms_mode;
+                if (ms_pageflip_shared_pixmap_should_resume(
+                        flipping_was_active, false)) {
+                    drmmode_InitSharedPixmapFlipping(crtc, drmmode);
+                }
+            }
         }
-    } else if (crtc->enabled == FALSE &&
-               drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
-                              0, 0, 0, NULL, 0, NULL) == 0) {
-        modesettingEntPtr entity = ms_ent_priv(crtc->scrn);
+    } else if (crtc->enabled == FALSE) {
+        ret = drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
+                             0, 0, 0, NULL, 0, NULL);
+        if (ret == 0) {
+            modesettingEntPtr entity = ms_ent_priv(crtc->scrn);
 
-        ms_drm_entity_refresh_scanout(entity);
-        ms_drm_retire_fbs(entity);
+            ms_drm_entity_refresh_scanout(entity);
+            ms_drm_retire_fbs(entity);
+        } else {
+            drmmode_crtc->dpms_mode = saved_dpms_mode;
+            if (ms_pageflip_shared_pixmap_should_resume(
+                    flipping_was_active, false)) {
+                drmmode_InitSharedPixmapFlipping(crtc, drmmode);
+            }
+        }
     }
 }
 

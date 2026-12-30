@@ -96,6 +96,13 @@ static inline bool ms_pageflip_screen_drain_needs_wait(
     return screen_queue_pending || screen_physical_flips_pending;
 }
 
+/* Resume a quiesced PRIME chain only when the hardware change failed. */
+static inline bool ms_pageflip_shared_pixmap_should_resume(
+    bool was_active, bool operation_succeeded)
+{
+    return was_active && !operation_succeeded;
+}
+
 /* Restart PRIME shared-pixmap flipping when hardware modes are restored. */
 static inline bool ms_pageflip_shared_pixmap_should_reset(
     bool set_hw, bool enabled, bool active)

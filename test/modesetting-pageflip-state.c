@@ -559,6 +559,9 @@ static void test_modeset_drain_ignores_other_screens(void)
 
 static void test_shared_pixmap_flip_reset_only_for_active_hw_modeset(void)
 {
+    assert(ms_pageflip_shared_pixmap_should_resume(true, false));
+    assert(!ms_pageflip_shared_pixmap_should_resume(true, true));
+    assert(!ms_pageflip_shared_pixmap_should_resume(false, false));
     assert(ms_pageflip_shared_pixmap_should_reset(true, true, true));
     assert(!ms_pageflip_shared_pixmap_should_reset(false, true, true));
     assert(!ms_pageflip_shared_pixmap_should_reset(true, false, true));
