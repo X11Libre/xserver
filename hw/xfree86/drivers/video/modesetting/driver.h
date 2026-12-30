@@ -280,16 +280,23 @@ void ms_drm_abort(ScrnInfoPtr scrn,
 void ms_drm_abort_seq(ScrnInfoPtr scrn, uint32_t seq);
 
 /**
- * ms_drm_queue_is_empty - check logical events owned by one Screen
+ * ms_drm_queue_is_empty - check relevant logical events owned by one Screen
  * @scrn: Screen whose logical DRM events are checked
+ * @target_crtc: if non-NULL, ignore PRIME events on other CRTCs
  */
 bool ms_drm_queue_is_empty(ScrnInfoPtr scrn, xf86CrtcPtr target_crtc);
 /**
- * ms_drm_entity_has_pending_flips - check physical flips on a Screen's CRTCs
+ * ms_drm_entity_has_pending_flips - check relevant physical flips on a Screen
  * @scrn: Screen whose CRTC assignments are checked
+ * @target_crtc: if non-NULL, ignore PRIME flips on other CRTCs
  */
 bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn,
-                                      xf86CrtcPtr target_crtc);
+                                     xf86CrtcPtr target_crtc);
+/**
+ * ms_drain_drm_events_for_crtc - drain events relevant to a CRTC modeset
+ * @screen: Screen whose DRM event stream is processed
+ * @target_crtc: CRTC being modeset, or NULL to drain all Screen events
+ */
 bool ms_drain_drm_events_for_crtc(ScreenPtr screen, xf86CrtcPtr target_crtc);
 
 Bool xf86_crtc_on(xf86CrtcPtr crtc);

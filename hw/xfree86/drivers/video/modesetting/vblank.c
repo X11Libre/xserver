@@ -949,7 +949,7 @@ static bool ms_drm_queue_seq_in_use(uint32_t seq)
  * Enqueue a potential drm response; when the associated response
  * appears, we've got data to pass to the handler from here
  */
-uint32_t
+static uint32_t
 ms_drm_queue_alloc_internal(xf86CrtcPtr crtc, void *data,
                             ms_drm_handler_proc handler,
                             ms_drm_abort_proc abort, bool shared_pixmap)

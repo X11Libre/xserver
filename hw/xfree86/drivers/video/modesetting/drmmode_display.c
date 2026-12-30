@@ -1304,7 +1304,7 @@ drmmode_SharedPixmapPresentOnVBlank(PixmapPtr ppix, xf86CrtcPtr crtc,
     ppriv->flip_seq =
         ms_drm_queue_alloc_shared_pixmap(
             crtc, event_args, drmmode_SharedPixmapVBlankEventHandler,
-                           drmmode_SharedPixmapVBlankEventAbort);
+            drmmode_SharedPixmapVBlankEventAbort);
 
     return ms_queue_vblank(crtc, MS_QUEUE_RELATIVE, 1, NULL, ppriv->flip_seq);
 }
@@ -1345,7 +1345,7 @@ drmmode_SharedPixmapFlip(PixmapPtr frontTarget, xf86CrtcPtr crtc,
     ppriv_front->flip_seq =
         ms_drm_queue_alloc_shared_pixmap(
             crtc, event_args, drmmode_SharedPixmapVBlankEventHandler,
-                           drmmode_SharedPixmapVBlankEventAbort);
+            drmmode_SharedPixmapVBlankEventAbort);
     if (!ppriv_front->flip_seq) {
         free(event_args);
         return FALSE;
