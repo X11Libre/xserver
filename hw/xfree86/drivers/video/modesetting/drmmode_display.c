@@ -1799,10 +1799,15 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
     DisplayModeRec saved_mode;
     Bool ret = TRUE;
     bool can_test;
+    bool flipping_was_active = false;
     int i;
 
-    if (mode && !drmmmode_prepare_modeset(crtc->scrn))
-        return FALSE;
+    if (mode) {
+        flipping_was_active = drmmode_crtc->flipping_active;
+        drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
+        if (!drmmmode_prepare_modeset(crtc->scrn))
+            return FALSE;
+    }
 
     saved_mode = crtc->mode;
     saved_x = crtc->x;
@@ -1874,6 +1879,8 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
         crtc->rotation = saved_rotation;
         crtc->mode = saved_mode;
         drmmode_create_tearfree_shadow(crtc);
+        if (flipping_was_active && drmmode_crtc->prime_pixmap_back)
+            drmmode_InitSharedPixmapFlipping(crtc, drmmode);
     } else
         crtc->active = TRUE;
 
