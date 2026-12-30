@@ -962,7 +962,8 @@ drmmode_output_disable(xf86OutputPtr output)
 {
     modesettingPtr ms = modesettingPTR(output->scrn);
     drmmode_output_private_ptr drmmode_output = output->driver_private;
-    xf86CrtcPtr crtc = drmmode_output->current_crtc;
+    xf86CrtcPtr crtc = drmmode_output->current_crtc ?
+        drmmode_output->current_crtc : output->crtc;
     drmModeAtomicReq *req;
     uint32_t flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
     bool flipping_was_active = false;
@@ -3812,22 +3813,23 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
 
     drmmode_output->dpms = mode;
 
-    if (crtc) {
+    if (mode == DPMSModeOn && crtc) {
         drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
 
-        if (mode == DPMSModeOn) {
-            if (drmmode_crtc->need_modeset) {
-                drmmode_set_mode_major(crtc, &crtc->mode, crtc->rotation,
-                                       crtc->x, crtc->y);
-            }
+        if (drmmode_crtc->need_modeset) {
+            drmmode_set_mode_major(crtc, &crtc->mode, crtc->rotation,
+                                   crtc->x, crtc->y);
+        }
 
-            if (drmmode_crtc->enable_flipping) {
-                drmmode_InitSharedPixmapFlipping(crtc, drmmode_crtc->drmmode);
-            }
-        } else {
-            if (drmmode_crtc->enable_flipping) {
-                drmmode_FiniSharedPixmapFlipping(crtc, drmmode_crtc->drmmode);
-            }
+        if (drmmode_crtc->enable_flipping) {
+            drmmode_InitSharedPixmapFlipping(crtc, drmmode_crtc->drmmode);
+        }
+    } else if (mode != DPMSModeOn && dpms_crtc) {
+        drmmode_crtc_private_ptr dpms_drmmode_crtc = dpms_crtc->driver_private;
+
+        if (dpms_drmmode_crtc->enable_flipping) {
+            drmmode_FiniSharedPixmapFlipping(dpms_crtc,
+                                             dpms_drmmode_crtc->drmmode);
         }
     }
 }
