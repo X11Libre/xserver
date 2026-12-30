@@ -3760,9 +3760,12 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
     drmmode_ptr drmmode = drmmode_output->drmmode;
     xf86CrtcPtr crtc = output->crtc;
     drmModeConnectorPtr koutput = drmmode_output->mode_output;
+    bool flipping_was_active = false;
+    int ret;
 
-    if (!koutput)
+    if (!koutput) {
         return;
+    }
 
     /* XXX Check if DPMS mode is already the right one */
 
@@ -3773,8 +3776,36 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
             return;
         }
     } else {
-        drmModeConnectorSetProperty(drmmode->fd, koutput->connector_id,
-                                    drmmode_output->dpms_enum_id, mode);
+        if (mode != DPMSModeOn && crtc && !ms->pending_modeset &&
+            !ms->drmmode.pending_modeset) {
+            drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+            /* Stop PRIME callbacks before changing the connector DPMS state. */
+            flipping_was_active = drmmode_crtc->flipping_active;
+            if (flipping_was_active) {
+                drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
+            }
+
+            if (!ms_drain_drm_events_for_crtc(xf86ScrnToScreen(output->scrn),
+                                               crtc)) {
+                xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
+                           "unable to drain DRM events; skipping output DPMS change\n");
+                return;
+            }
+        }
+
+        ret = drmModeConnectorSetProperty(drmmode->fd, koutput->connector_id,
+                                          drmmode_output->dpms_enum_id, mode);
+        if (ret != 0) {
+            if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active,
+                                                        false)) {
+                drmmode_InitSharedPixmapFlipping(crtc, drmmode);
+            }
+            xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
+                       "failed to set connector DPMS property: %s\n",
+                       strerror(errno));
+            return;
+        }
     }
 
     drmmode_output->dpms = mode;
@@ -3783,19 +3814,20 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
         drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
 
         if (mode == DPMSModeOn) {
-            if (drmmode_crtc->need_modeset)
+            if (drmmode_crtc->need_modeset) {
                 drmmode_set_mode_major(crtc, &crtc->mode, crtc->rotation,
                                        crtc->x, crtc->y);
+            }
 
-            if (drmmode_crtc->enable_flipping)
+            if (drmmode_crtc->enable_flipping) {
                 drmmode_InitSharedPixmapFlipping(crtc, drmmode_crtc->drmmode);
+            }
         } else {
-            if (drmmode_crtc->enable_flipping)
+            if (drmmode_crtc->enable_flipping) {
                 drmmode_FiniSharedPixmapFlipping(crtc, drmmode_crtc->drmmode);
+            }
         }
     }
-
-    return;
 }
 
 static Bool
