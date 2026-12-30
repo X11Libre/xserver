@@ -248,6 +248,13 @@ uint32_t ms_drm_queue_alloc(xf86CrtcPtr crtc,
                             void *data,
                             ms_drm_handler_proc handler,
                             ms_drm_abort_proc abort);
+/**
+ * ms_drm_queue_alloc_shared_pixmap - allocate a PRIME shared-pixmap event
+ * @crtc: CRTC that owns the event
+ * @data: event callback data
+ * @handler: completion callback
+ * @abort: cancellation callback
+ */
 uint32_t ms_drm_queue_alloc_shared_pixmap(xf86CrtcPtr crtc,
                                           void *data,
                                           ms_drm_handler_proc handler,

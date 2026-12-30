@@ -949,8 +949,7 @@ static bool ms_drm_queue_seq_in_use(uint32_t seq)
  * Enqueue a potential drm response; when the associated response
  * appears, we've got data to pass to the handler from here
  */
-static uint32_t
-ms_drm_queue_alloc_internal(xf86CrtcPtr crtc, void *data,
+static uint32_t ms_drm_queue_alloc_internal(xf86CrtcPtr crtc, void *data,
                             ms_drm_handler_proc handler,
                             ms_drm_abort_proc abort, bool shared_pixmap)
 {
@@ -992,8 +991,7 @@ ms_drm_queue_alloc(xf86CrtcPtr crtc, void *data,
     return ms_drm_queue_alloc_internal(crtc, data, handler, abort, false);
 }
 
-uint32_t
-ms_drm_queue_alloc_shared_pixmap(xf86CrtcPtr crtc, void *data,
+uint32_t ms_drm_queue_alloc_shared_pixmap(xf86CrtcPtr crtc, void *data,
                                  ms_drm_handler_proc handler,
                                  ms_drm_abort_proc abort)
 {
@@ -1236,8 +1234,9 @@ bool ms_drm_queue_is_empty(ScrnInfoPtr scrn, xf86CrtcPtr target_crtc)
 }
 
 /*
- * Check only physical flips on CRTCs assigned to this Screen. Other Screens
- * sharing the DRM entity have independent CRTC ownership and may keep flipping.
+ * Check physical flips assigned to this Screen. During an individual CRTC
+ * modeset, unrelated PRIME flips on other CRTCs are independent; aggregate
+ * Present/DRI2 flips remain part of the drain.
  */
 bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn,
                                       xf86CrtcPtr target_crtc)
