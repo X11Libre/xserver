@@ -950,8 +950,16 @@ Bool
 RRCrtcGammaSet(RRCrtcPtr crtc, CARD16 *red, CARD16 *green, CARD16 *blue)
 {
     bool ret = TRUE;
-
+    size_t gamma_bytes = crtc->gammaSize * 3 * sizeof(CARD16);
+    CARD16 *saved_gamma = NULL;
     ScreenPtr pScreen = crtc->pScreen;
+
+    if (gamma_bytes) {
+        saved_gamma = malloc(gamma_bytes);
+        if (!saved_gamma)
+            return FALSE;
+        memcpy(saved_gamma, crtc->gammaRed, gamma_bytes);
+    }
 
     memcpy(crtc->gammaRed, red, crtc->gammaSize * sizeof(CARD16));
     memcpy(crtc->gammaGreen, green, crtc->gammaSize * sizeof(CARD16));
@@ -962,6 +970,10 @@ RRCrtcGammaSet(RRCrtcPtr crtc, CARD16 *red, CARD16 *green, CARD16 *blue)
         if (pScrPriv->rrCrtcSetGamma)
             ret = (*pScrPriv->rrCrtcSetGamma) (pScreen, crtc);
     }
+
+    if (!ret && saved_gamma)
+        memcpy(crtc->gammaRed, saved_gamma, gamma_bytes);
+    free(saved_gamma);
 
     return ret;
 }
@@ -1695,7 +1707,8 @@ ProcRRSetCrtcGamma(ClientPtr client)
     green = red + crtc->gammaSize;
     blue = green + crtc->gammaSize;
 
-    RRCrtcGammaSet(crtc, red, green, blue);
+    if (!RRCrtcGammaSet(crtc, red, green, blue))
+        return BadMatch;
 
     return Success;
 }
