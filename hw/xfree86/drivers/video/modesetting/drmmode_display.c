@@ -902,7 +902,7 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
         if (!drmmmode_prepare_modeset(scrn, NULL)) {
             xf86DrvMsg(scrn->scrnIndex, X_WARNING,
                        "unable to drain DRM events; skipping DPMS transition\n");
-            free(saved_need_modeset);
+            free(clear_need_modeset);
             free(flipping_was_active);
             drmModeAtomicFree(req);
             return;
