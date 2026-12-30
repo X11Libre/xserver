@@ -901,6 +901,14 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
         if (!drmmmode_prepare_modeset(scrn, NULL)) {
             xf86DrvMsg(scrn->scrnIndex, X_WARNING,
                        "unable to drain DRM events; skipping DPMS transition\n");
+            for (i = 0; flipping_was_active &&
+                 i < xf86_config->num_crtc; i++) {
+                if (ms_pageflip_shared_pixmap_should_resume(
+                        flipping_was_active[i], false)) {
+                    drmmode_InitSharedPixmapFlipping(xf86_config->crtc[i],
+                                                     &ms->drmmode);
+                }
+            }
             free(clear_need_modeset);
             free(flipping_was_active);
             drmModeAtomicFree(req);
@@ -1009,6 +1017,10 @@ drmmode_output_disable(xf86OutputPtr output)
         !ms_drain_drm_events_for_crtc(xf86ScrnToScreen(output->scrn), crtc)) {
         xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
                    "unable to drain DRM events; skipping output disable\n");
+        if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active,
+                                                    false)) {
+            drmmode_InitSharedPixmapFlipping(crtc, drmmode_output->drmmode);
+        }
         return -1;
     }
 
@@ -1658,6 +1670,10 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
                                            crtc)) {
             xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
                        "unable to drain DRM events; skipping CRTC DPMS change\n");
+            if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active,
+                                                        false)) {
+                drmmode_InitSharedPixmapFlipping(crtc, drmmode);
+            }
             return;
         }
     }
@@ -2007,6 +2023,21 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
         flipping_was_active = drmmode_crtc->flipping_active;
         drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
         if (!drmmmode_prepare_modeset(crtc->scrn, crtc)) {
+            if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active,
+                                                        false)) {
+                drmmode_InitSharedPixmapFlipping(crtc, drmmode);
+            }
+            for (i = 0; orphaned_flipping_was_active &&
+                 i < xf86_config->num_crtc; i++) {
+                xf86CrtcPtr other_crtc = xf86_config->crtc[i];
+                drmmode_crtc_private_ptr other_drmmode_crtc =
+                    other_crtc->driver_private;
+
+                if (orphaned_flipping_was_active[i] &&
+                    other_drmmode_crtc->prime_pixmap_back) {
+                    drmmode_InitSharedPixmapFlipping(other_crtc, drmmode);
+                }
+            }
             free(saved_output_dpms);
             free(orphaned_flipping_was_active);
             return FALSE;
@@ -2025,6 +2056,21 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
                                                other_crtc)) {
                 xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
                            "unable to drain orphaned CRTC DRM events; skipping modeset\n");
+                if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active,
+                                                            false)) {
+                    drmmode_InitSharedPixmapFlipping(crtc, drmmode);
+                }
+                for (i = 0; orphaned_flipping_was_active &&
+                     i < xf86_config->num_crtc; i++) {
+                    xf86CrtcPtr resume_crtc = xf86_config->crtc[i];
+                    drmmode_crtc_private_ptr resume_drmmode_crtc =
+                        resume_crtc->driver_private;
+
+                    if (orphaned_flipping_was_active[i] &&
+                        resume_drmmode_crtc->prime_pixmap_back) {
+                        drmmode_InitSharedPixmapFlipping(resume_crtc, drmmode);
+                    }
+                }
                 free(saved_output_dpms);
                 free(orphaned_flipping_was_active);
                 return FALSE;
@@ -3857,6 +3903,10 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
                                                dpms_crtc)) {
                 xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
                            "unable to drain DRM events; skipping output DPMS change\n");
+                if (ms_pageflip_shared_pixmap_should_resume(
+                        flipping_was_active, false)) {
+                    drmmode_InitSharedPixmapFlipping(dpms_crtc, drmmode);
+                }
                 return;
             }
         }
@@ -4859,6 +4909,21 @@ drmmode_adjust_frame(ScrnInfoPtr pScrn, drmmode_ptr drmmode, int x, int y)
     }
 }
 
+static void
+drmmode_resume_desired_shared_pixmap_flipping(xf86CrtcConfigPtr config,
+                                               drmmode_ptr drmmode,
+                                               const bool *flipping_was_active)
+{
+    int c;
+
+    for (c = 0; flipping_was_active && c < config->num_crtc; c++) {
+        if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active[c],
+                                                    false)) {
+            drmmode_InitSharedPixmapFlipping(config->crtc[c], drmmode);
+        }
+    }
+}
+
 Bool
 drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
                           Bool ign_err)
@@ -4866,7 +4931,18 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
     xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(pScrn);
     bool success = TRUE;
     bool saved_pending_modeset = drmmode->pending_modeset;
+    bool *flipping_was_active = NULL;
     int c;
+
+    if (set_hw && config->num_crtc) {
+        flipping_was_active = calloc(config->num_crtc,
+                                     sizeof(*flipping_was_active));
+        if (!flipping_was_active) {
+            xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+                       "unable to track PRIME flipping; skipping modeset restore\n");
+            return FALSE;
+        }
+    }
 
     for (c = 0; c < config->num_crtc; c++) {
         xf86CrtcPtr crtc = config->crtc[c];
@@ -4875,12 +4951,17 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
         if (ms_pageflip_shared_pixmap_should_reset(
                 set_hw, drmmode_crtc->enable_flipping,
                 drmmode_crtc->flipping_active)) {
+            flipping_was_active[c] = true;
             drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
         }
     }
 
-    if (!drmmmode_prepare_modeset(pScrn, NULL))
+    if (!drmmmode_prepare_modeset(pScrn, NULL)) {
+        drmmode_resume_desired_shared_pixmap_flipping(
+            config, drmmode, flipping_was_active);
+        free(flipping_was_active);
         return FALSE;
+    }
 
     /*
      * A successful CRTC modeset re-arms its PRIME flip immediately. Keep
@@ -4928,6 +5009,9 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
 
             if (!mode) {
                 drmmode->pending_modeset = saved_pending_modeset;
+                drmmode_resume_desired_shared_pixmap_flipping(
+                    config, drmmode, flipping_was_active);
+                free(flipping_was_active);
                 return FALSE;
             }
             crtc->desiredMode = *mode;
@@ -4942,10 +5026,14 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
                                crtc->desiredX, crtc->desiredY)) {
                 if (!ign_err) {
                     drmmode->pending_modeset = saved_pending_modeset;
+                    drmmode_resume_desired_shared_pixmap_flipping(
+                        config, drmmode, flipping_was_active);
+                    free(flipping_was_active);
                     return FALSE;
                 } else {
                     success = FALSE;
                     crtc->enabled = FALSE;
+                    flipping_was_active[c] = false;
                     xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
                                "Failed to set the desired mode on connector %s\n",
                                output->name);
@@ -4958,6 +5046,7 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
             crtc->y = crtc->desiredY;
             if (!xf86CrtcRotate(crtc)) {
                 drmmode->pending_modeset = saved_pending_modeset;
+                free(flipping_was_active);
                 return FALSE;
             }
         }
@@ -4968,6 +5057,7 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
     /* Validate leases on VT re-entry */
     drmmode_validate_leases(pScrn);
 
+    free(flipping_was_active);
     return success;
 }
 
