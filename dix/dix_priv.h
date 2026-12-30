@@ -73,6 +73,8 @@ extern bool enableFontServerConnections;
 extern size_t ConnectionInfoSize;
 extern size_t dixConnBlockScreenStart(const char *connInfo);
 
+extern int defaultColorVisualClass;
+
 /* only exported for in-tree drivers, not part of public SDK */
 extern _X_EXPORT bool autosetDPI;
 
