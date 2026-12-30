@@ -79,14 +79,25 @@ been independently fetched, byte-count checked, and SHA-256 recomputed; all
 checked against the standard `abc` test vector.
 
 All five manifests use the same `nvidia-abi-tooling tool v2` producer
-layout. A strict input schema for that exact producer format and the adapter
-contract are staged in the temporary Xserver ABI-spec branch; neither is an
-implementation or a validated tooling release. This is not canonical schema v2: the documents use
-`driver_version`, `architecture`, `extraction_date`, and module
-`module`/`size_bytes` fields, and omit `schema_version`, ELF/import/string
-evidence, build IDs, and completeness metadata. The producer label `tool v2`
-is not a schema-version declaration. A named compatibility adapter or
-canonical re-export is required for all five versions, not just 340.108.
+layout. The strict input schema and adapter contract remain documented in the
+temporary Xserver ABI-spec branch. The adapter, canonical manifest schema,
+verifier, consumer, and regression suite are now implemented in the selected
+standalone repository, [`X11Libre/nv-abi-check`](https://github.com/X11Libre/nv-abi-check),
+under Draft [PR #1](https://github.com/X11Libre/nv-abi-check/pull/1).
+The current candidate is branch `fix/review-blockers`, HEAD
+`7fc2e1d5969cfeb2eda1ec83799defbc68443225`; exact-HEAD CI run
+[52709933378](https://github.com/X11Libre/nv-abi-check/actions/runs/52709933378)
+passed (81 tests, 0 failures). Independent read-only review is still pending,
+so this is not yet a merged or released tooling version.
+
+The raw documents are not canonical schema v2: they use `driver_version`,
+`architecture`, `extraction_date`, and module `module`/`size_bytes`
+fields, and omit `schema_version`, ELF/import/string evidence, build IDs,
+and completeness metadata. The producer label `tool v2` is not a
+schema-version declaration. The implemented adapter must normalize all five
+versions; the complete canonical verifier still needs to be run end-to-end
+against the live 37-module Wormhole corpus before a verified immutable
+snapshot is published for Xserver CI.
 
 Every manifest records a source URL, extraction method, and extraction
 timestamp. None records a source-package SHA-256 or expected package module
