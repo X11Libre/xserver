@@ -84,20 +84,24 @@ ms_flush_drm_events(ScreenPtr screen)
 {
     return ms_flush_drm_events_timeout(screen, 0);
 }
-
-bool ms_drain_drm_events(ScreenPtr screen)
+bool ms_drain_drm_events_for_crtc(ScreenPtr screen, xf86CrtcPtr target_crtc)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
 
     while (ms_pageflip_screen_drain_needs_wait(
-               !ms_drm_queue_is_empty(scrn),
-               ms_drm_entity_has_pending_flips(scrn))) {
+               !ms_drm_queue_is_empty(scrn, target_crtc),
+               ms_drm_entity_has_pending_flips(scrn, target_crtc))) {
         if (ms_flush_drm_events_timeout(screen, -1) < 0) {
             return false;
         }
     }
 
     return true;
+}
+
+bool ms_drain_drm_events(ScreenPtr screen)
+{
+    return ms_drain_drm_events_for_crtc(screen, NULL);
 }
 
 /*

@@ -58,6 +58,7 @@ struct ms_drm_pending_flip {
     uint64_t stream_id;
     bool retire_old_fb;
     bool accepted;
+    bool shared_pixmap;
 };
 
 struct ms_drm_current_scanout {
@@ -641,6 +642,7 @@ bool ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
             physical->fb_id = fb_id;
             physical->stream_id = entity->drm_stream_id;
             physical->retire_old_fb = retire_old_fb;
+            physical->shared_pixmap = q->shared_pixmap;
             xorg_list_append(&physical->list, &entity->pending_flips);
             return true;
         }
@@ -948,10 +950,9 @@ static bool ms_drm_queue_seq_in_use(uint32_t seq)
  * appears, we've got data to pass to the handler from here
  */
 uint32_t
-ms_drm_queue_alloc(xf86CrtcPtr crtc,
-                   void *data,
-                   ms_drm_handler_proc handler,
-                   ms_drm_abort_proc abort)
+ms_drm_queue_alloc_internal(xf86CrtcPtr crtc, void *data,
+                            ms_drm_handler_proc handler,
+                            ms_drm_abort_proc abort, bool shared_pixmap)
 {
     ScreenPtr screen = crtc->randr_crtc->pScreen;
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
@@ -975,11 +976,28 @@ ms_drm_queue_alloc(xf86CrtcPtr crtc,
     q->data = data;
     q->handler = handler;
     q->abort = abort;
+    q->shared_pixmap = shared_pixmap;
 
     /* Keep the list formatted in ascending order of sequence number */
     xorg_list_append(&q->list, &ms_drm_queue);
 
     return q->seq;
+}
+
+uint32_t
+ms_drm_queue_alloc(xf86CrtcPtr crtc, void *data,
+                   ms_drm_handler_proc handler,
+                   ms_drm_abort_proc abort)
+{
+    return ms_drm_queue_alloc_internal(crtc, data, handler, abort, false);
+}
+
+uint32_t
+ms_drm_queue_alloc_shared_pixmap(xf86CrtcPtr crtc, void *data,
+                                 ms_drm_handler_proc handler,
+                                 ms_drm_abort_proc abort)
+{
+    return ms_drm_queue_alloc_internal(crtc, data, handler, abort, true);
 }
 
 /**
@@ -1200,15 +1218,17 @@ ms_drm_handler(int fd, uint32_t frame, uint32_t sec, uint32_t usec,
     ms_drm_sequence_handler(fd, frame, ((uint64_t) sec * 1000000 + usec) * 1000,
                             FALSE, (uint32_t) (uintptr_t) user_ptr);
 }
-
-bool ms_drm_queue_is_empty(ScrnInfoPtr scrn)
+bool ms_drm_queue_is_empty(ScrnInfoPtr scrn, xf86CrtcPtr target_crtc)
 {
     modesettingEntPtr entity = ms_ent_priv(scrn);
     struct ms_drm_queue *q;
 
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
         if (q->scrn == scrn && q->entity == entity &&
-            q->event_epoch == entity->event_epoch) {
+            q->event_epoch == entity->event_epoch &&
+            ms_pageflip_drain_event_is_relevant(q->shared_pixmap,
+                                                target_crtc != NULL,
+                                                q->crtc == target_crtc)) {
             return false;
         }
     }
@@ -1219,10 +1239,16 @@ bool ms_drm_queue_is_empty(ScrnInfoPtr scrn)
  * Check only physical flips on CRTCs assigned to this Screen. Other Screens
  * sharing the DRM entity have independent CRTC ownership and may keep flipping.
  */
-bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn)
+bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn,
+                                      xf86CrtcPtr target_crtc)
 {
     modesettingEntPtr entity = ms_ent_priv(scrn);
     xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(scrn);
+    drmmode_crtc_private_ptr target_private = target_crtc ?
+        target_crtc->driver_private : NULL;
+    bool target_crtc_set = target_private && target_private->mode_crtc;
+    uint32_t target_crtc_id = target_crtc_set ?
+        target_private->mode_crtc->crtc_id : 0;
     struct ms_drm_pending_flip *physical;
     int c;
 
@@ -1231,6 +1257,13 @@ bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn)
     }
 
     xorg_list_for_each_entry(physical, &entity->pending_flips, list) {
+        if (!ms_pageflip_drain_event_is_relevant(
+                physical->shared_pixmap, target_crtc_set,
+                target_crtc_set && ms_pageflip_drain_matches_crtc(
+                    physical->crtc_id, target_crtc_id))) {
+            continue;
+        }
+
         for (c = 0; c < config->num_crtc; c++) {
             xf86CrtcPtr crtc = config->crtc[c];
             drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
@@ -1242,7 +1275,6 @@ bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn)
             }
         }
     }
-
     return false;
 }
 

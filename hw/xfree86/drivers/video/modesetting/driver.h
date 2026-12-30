@@ -127,6 +127,7 @@ struct ms_drm_queue {
     ms_drm_abort_proc abort;
     Bool kernel_queued;
     Bool aborted;
+    bool shared_pixmap;
 };
 
 typedef struct _modesettingRec {
@@ -247,6 +248,10 @@ uint32_t ms_drm_queue_alloc(xf86CrtcPtr crtc,
                             void *data,
                             ms_drm_handler_proc handler,
                             ms_drm_abort_proc abort);
+uint32_t ms_drm_queue_alloc_shared_pixmap(xf86CrtcPtr crtc,
+                                          void *data,
+                                          ms_drm_handler_proc handler,
+                                          ms_drm_abort_proc abort);
 /* Mark a sequence after KMS has accepted its pageflip submission. */
 void ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq);
 /* Prepare stable entity-owned metadata before issuing a KMS pageflip. */
@@ -278,12 +283,14 @@ void ms_drm_abort_seq(ScrnInfoPtr scrn, uint32_t seq);
  * ms_drm_queue_is_empty - check logical events owned by one Screen
  * @scrn: Screen whose logical DRM events are checked
  */
-bool ms_drm_queue_is_empty(ScrnInfoPtr scrn);
+bool ms_drm_queue_is_empty(ScrnInfoPtr scrn, xf86CrtcPtr target_crtc);
 /**
  * ms_drm_entity_has_pending_flips - check physical flips on a Screen's CRTCs
  * @scrn: Screen whose CRTC assignments are checked
  */
-bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn);
+bool ms_drm_entity_has_pending_flips(ScrnInfoPtr scrn,
+                                      xf86CrtcPtr target_crtc);
+bool ms_drain_drm_events_for_crtc(ScreenPtr screen, xf86CrtcPtr target_crtc);
 
 Bool xf86_crtc_on(xf86CrtcPtr crtc);
 

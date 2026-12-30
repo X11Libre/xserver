@@ -82,6 +82,13 @@ static inline bool ms_pageflip_drain_matches_crtc(uint32_t pending_crtc_id,
     return pending_crtc_id == screen_crtc_id;
 }
 
+/* Ignore only unrelated PRIME work during an individual CRTC modeset. */
+static inline bool ms_pageflip_drain_event_is_relevant(
+    bool shared_pixmap, bool target_crtc_set, bool same_crtc)
+{
+    return !target_crtc_set || !shared_pixmap || same_crtc;
+}
+
 /* Wait only for this Screen's logical and physical pageflip work. */
 static inline bool ms_pageflip_screen_drain_needs_wait(
     bool screen_queue_pending, bool screen_physical_flips_pending)

@@ -1302,8 +1302,8 @@ drmmode_SharedPixmapPresentOnVBlank(PixmapPtr ppix, xf86CrtcPtr crtc,
     event_args->flip = FALSE;
 
     ppriv->flip_seq =
-        ms_drm_queue_alloc(crtc, event_args,
-                           drmmode_SharedPixmapVBlankEventHandler,
+        ms_drm_queue_alloc_shared_pixmap(
+            crtc, event_args, drmmode_SharedPixmapVBlankEventHandler,
                            drmmode_SharedPixmapVBlankEventAbort);
 
     return ms_queue_vblank(crtc, MS_QUEUE_RELATIVE, 1, NULL, ppriv->flip_seq);
@@ -1343,8 +1343,8 @@ drmmode_SharedPixmapFlip(PixmapPtr frontTarget, xf86CrtcPtr crtc,
     }
 
     ppriv_front->flip_seq =
-        ms_drm_queue_alloc(crtc, event_args,
-                           drmmode_SharedPixmapVBlankEventHandler,
+        ms_drm_queue_alloc_shared_pixmap(
+            crtc, event_args, drmmode_SharedPixmapVBlankEventHandler,
                            drmmode_SharedPixmapVBlankEventAbort);
     if (!ppriv_front->flip_seq) {
         free(event_args);
@@ -1753,7 +1753,8 @@ drmmode_create_tearfree_shadow(xf86CrtcPtr crtc)
     return TRUE;
 }
 
-static bool drmmmode_prepare_modeset(ScrnInfoPtr scrn)
+static bool drmmmode_prepare_modeset(ScrnInfoPtr scrn,
+                                      xf86CrtcPtr target_crtc)
 {
     ScreenPtr pScreen = scrn->pScreen;
     modesettingPtr ms = modesettingPTR(scrn);
@@ -1777,7 +1778,7 @@ static bool drmmmode_prepare_modeset(ScrnInfoPtr scrn)
         ms->drmmode.pending_modeset = FALSE;
     }
 
-    if (!ms_drain_drm_events(pScreen)) {
+    if (!ms_drain_drm_events_for_crtc(pScreen, target_crtc)) {
         xf86DrvMsg(scrn->scrnIndex, X_WARNING,
                    "unable to drain DRM events; skipping modeset\n");
         return false;
@@ -1805,7 +1806,7 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
     if (mode) {
         flipping_was_active = drmmode_crtc->flipping_active;
         drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
-        if (!drmmmode_prepare_modeset(crtc->scrn))
+        if (!drmmmode_prepare_modeset(crtc->scrn, crtc))
             return FALSE;
     }
 
@@ -4585,7 +4586,7 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
         }
     }
 
-    if (!drmmmode_prepare_modeset(pScrn))
+    if (!drmmmode_prepare_modeset(pScrn, NULL))
         return FALSE;
 
     /*
