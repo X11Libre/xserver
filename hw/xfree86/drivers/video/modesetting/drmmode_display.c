@@ -1116,7 +1116,7 @@ drmmode_set_ctm(xf86CrtcPtr crtc, const struct drm_color_ctm *ctm)
         if (ret != 0) {
             xf86DrvMsg(crtc->scrn->scrnIndex, X_ERROR,
                        "Failed to create CTM property blob: %d\n", ret);
-            blob_id = 0;
+            return;
         }
     }
 
@@ -1128,7 +1128,8 @@ drmmode_set_ctm(xf86CrtcPtr crtc, const struct drm_color_ctm *ctm)
         xf86DrvMsg(crtc->scrn->scrnIndex, X_ERROR,
                    "Failed to set CTM property: %d\n", ret);
 
-    drmModeDestroyPropertyBlob(drmmode->fd, blob_id);
+    if (blob_id)
+        drmModeDestroyPropertyBlob(drmmode->fd, blob_id);
 }
 
 static bool
