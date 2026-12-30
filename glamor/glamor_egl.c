@@ -295,7 +295,7 @@ static void
 glamor_egl_set_pixmap_image(PixmapPtr pixmap, EGLImageKHR image,
                             Bool used_modifiers)
 {
-    struct glamor_pixmap_private *pixmap_priv =
+    glamor_pixmap_private *pixmap_priv =
         glamor_get_pixmap_private(pixmap);
     EGLImageKHR old;
 
@@ -448,7 +448,7 @@ glamor_egl_image_from_dma_bufs(ScreenPtr screen,
 static EGLImageKHR
 glamor_egl_image_from_pixmap(PixmapPtr pixmap)
 {
-    struct glamor_pixmap_private *pixmap_priv =
+    glamor_pixmap_private *pixmap_priv =
         glamor_get_pixmap_private(pixmap);
     ScreenPtr screen = pixmap->drawable.pScreen;
     struct glamor_screen_private *glamor_priv =
@@ -474,7 +474,7 @@ glamor_egl_image_from_pixmap(PixmapPtr pixmap)
 static Bool
 glamor_egl_make_pixmap_exportable2(PixmapPtr pixmap, Bool used_modifiers)
 {
-    struct glamor_pixmap_private *pixmap_priv =
+    glamor_pixmap_private *pixmap_priv =
         glamor_get_pixmap_private(pixmap);
 
     BUG_RETURN_VAL(!pixmap_priv, FALSE);
@@ -691,7 +691,7 @@ glamor_make_pixmap_exportable(PixmapPtr pixmap, Bool modifiers_ok)
     ScreenPtr screen = pixmap->drawable.pScreen;
     glamor_egl_priv_t *glamor_egl =
         glamor_egl_get_screen_private(screen);
-    struct glamor_pixmap_private *pixmap_priv =
+    glamor_pixmap_private *pixmap_priv =
         glamor_get_pixmap_private(pixmap);
     unsigned width = pixmap->drawable.width;
     unsigned height = pixmap->drawable.height;
@@ -854,7 +854,7 @@ glamor_gbm_bo_from_pixmap_internal(ScreenPtr screen, PixmapPtr pixmap)
 
     glamor_egl_priv_t *glamor_egl =
         glamor_egl_get_screen_private(screen);
-    struct glamor_pixmap_private *pixmap_priv =
+    glamor_pixmap_private *pixmap_priv =
         glamor_get_pixmap_private(pixmap);
 
     BUG_RETURN_VAL(!pixmap_priv, NULL);
@@ -1007,7 +1007,7 @@ glamor_egl_fds_from_pixmap_direct(ScreenPtr screen, PixmapPtr pixmap, int *fds,
 #ifdef EGL_MESA_image_dma_buf_export
     glamor_egl_priv_t *glamor_egl =
         glamor_egl_get_screen_private(screen);
-    struct glamor_pixmap_private *pixmap_priv =
+    glamor_pixmap_private *pixmap_priv =
         glamor_get_pixmap_private(pixmap);
 
     if (!glamor_egl_make_pixmap_exportable2(pixmap, TRUE)) {
@@ -1736,7 +1736,7 @@ static void glamor_egl_pixmap_destroy(CallbackListPtr *pcbl, ScreenPtr pScreen, 
     glamor_egl_priv_t *glamor_egl =
         glamor_egl_get_screen_private(screen);
 
-    struct glamor_pixmap_private *pixmap_priv =
+    glamor_pixmap_private *pixmap_priv =
         glamor_get_pixmap_private(pixmap);
 
     BUG_RETURN(!pixmap_priv);
@@ -1753,9 +1753,9 @@ glamor_egl_exchange_buffers(PixmapPtr front, PixmapPtr back)
     EGLImageKHR temp_img;
     bool temp_mod;
     glamor_pixmap_type_t temp_type;
-    struct glamor_pixmap_private *front_priv =
+    glamor_pixmap_private *front_priv =
         glamor_get_pixmap_private(front);
-    struct glamor_pixmap_private *back_priv =
+    glamor_pixmap_private *back_priv =
         glamor_get_pixmap_private(back);
 
     BUG_RETURN(!back_priv);
@@ -1784,7 +1784,7 @@ glamor_egl_close_screen(CallbackListPtr *pcbl, ScreenPtr screen, void *unused)
 {
     glamor_egl_priv_t *glamor_egl;
 
-    struct glamor_pixmap_private *pixmap_priv;
+    glamor_pixmap_private *pixmap_priv;
     PixmapPtr screen_pixmap;
 
     glamor_egl = glamor_egl_get_screen_private(screen);
