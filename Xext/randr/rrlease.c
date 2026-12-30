@@ -331,6 +331,8 @@ leaseReturned:
     xorg_list_add(&lease->list, &scr_priv->leases);
 
     if (!AddResource(stuff->lid, RRLeaseType, lease)) {
+        /* The destroy callback only clears lease->id; unlink and free it. */
+        RRTerminateLease(lease);
         close(fd);
         return BadAlloc;
     }
