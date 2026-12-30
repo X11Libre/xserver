@@ -1179,8 +1179,10 @@ drmmode_crtc_sync_ctm(xf86CrtcConfigPtr xf86_config, xf86CrtcPtr crtc,
         if (output->crtc != crtc || drmmode_output->output_id == -1)
             continue;
 
+        bool changed = memcmp(&drmmode_output->ctm, ctm, sizeof(*ctm)) != 0;
+
         drmmode_output->ctm = *ctm;
-        if (output == skip_output || !drmmode_output->ctm_atom ||
+        if (!changed || output == skip_output || !drmmode_output->ctm_atom ||
             !output->randr_output)
             continue;
 
@@ -2370,7 +2372,7 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
             goto done;
         }
         ms->pending_modeset = FALSE;
-        if (drmmode_crtc->ctm_dirty)
+        if (drmmode_crtc->ctm_dirty && !drmmode->pending_modeset)
             drmmode_crtc_apply_ctm(crtc);
     }
 
@@ -5327,6 +5329,15 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
     }
 
     drmmode->pending_modeset = saved_pending_modeset;
+    if (set_hw && !saved_pending_modeset) {
+        for (c = 0; c < config->num_crtc; c++) {
+            xf86CrtcPtr crtc = config->crtc[c];
+            drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+            if (drmmode_crtc->ctm_dirty)
+                drmmode_crtc_apply_ctm(crtc);
+        }
+    }
 
     /* Validate leases on VT re-entry */
     drmmode_validate_leases(pScrn);
