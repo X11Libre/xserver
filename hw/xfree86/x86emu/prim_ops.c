@@ -2202,7 +2202,7 @@ imul_long_direct(u32 * res_lo, u32 * res_hi, u32 d, u32 s)
     s64 res = (s64) (s32) d * (s32) s;
 
     *res_lo = (u32) res;
-    *res_hi = (u32) (res >> 32);
+    *res_hi = (u32) ((u64) res >> 32);
 }
 
 /****************************************************************************
@@ -2320,14 +2320,18 @@ idiv_word(u16 s)
 {
     s32 dvd, div, mod;
 
-    dvd = (((s32) M.x86.R_DX) << 16) | M.x86.R_AX;
+    dvd = (s32) (s16) M.x86.R_DX * 65536 + M.x86.R_AX;
     if (s == 0) {
+        x86emu_intr_raise(0);
+        return;
+    }
+    if ((s16) s == -1 && dvd == INT32_MIN) {
         x86emu_intr_raise(0);
         return;
     }
     div = dvd / (s16) s;
     mod = dvd % (s16) s;
-    if (abs(div) > 0x7fff) {
+    if (div < INT16_MIN || div > INT16_MAX) {
         x86emu_intr_raise(0);
         return;
     }
@@ -2349,7 +2353,7 @@ idiv_long(u32 s)
 {
     s64 dvd, div, mod;
 
-    dvd = (((s64) M.x86.R_EDX) << 32) | M.x86.R_EAX;
+    dvd = (s64) (s32) M.x86.R_EDX * 0x100000000LL + M.x86.R_EAX;
     if (s == 0) {
         x86emu_intr_raise(0);
         return;
@@ -2362,7 +2366,7 @@ idiv_long(u32 s)
     div = dvd / (s32) s;
     mod = dvd % (s32) s;
     /* #DE unless the quotient fits in a signed 32-bit register */
-    if (div != (s32) div) {
+    if (div < INT32_MIN || div > INT32_MAX) {
         x86emu_intr_raise(0);
         return;
     }
