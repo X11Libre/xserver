@@ -863,11 +863,10 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
                                     sizeof(*clear_need_modeset));
         if (!clear_need_modeset) {
             xf86DrvMsg(scrn->scrnIndex, X_WARNING,
-                       "unable to save CRTC modeset state; skipping DPMS transition\n");
+                       "unable to track CRTC modeset updates; skipping DPMS transition\n");
             drmModeAtomicFree(req);
             return;
         }
-
     }
 
     if (dpms != DPMSModeOn && !ms->pending_modeset &&
@@ -954,7 +953,7 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
                 xf86_config->crtc[i]->driver_private;
 
             if (ms_pageflip_dpms_should_clear_need_modeset(
-                    true, clear_need_modeset[i])) {
+                    ret == 0, clear_need_modeset[i])) {
                 drmmode_crtc->need_modeset = FALSE;
             }
         }
