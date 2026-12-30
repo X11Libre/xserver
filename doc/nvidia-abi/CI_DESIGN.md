@@ -85,10 +85,12 @@ verifier, consumer, and regression suite are now implemented in the selected
 standalone repository, [`X11Libre/nv-abi-check`](https://github.com/X11Libre/nv-abi-check),
 under Draft [PR #1](https://github.com/X11Libre/nv-abi-check/pull/1).
 The current candidate is branch `fix/review-blockers`, HEAD
-`7fc2e1d5969cfeb2eda1ec83799defbc68443225`; exact-HEAD CI run
-[52709933378](https://github.com/X11Libre/nv-abi-check/actions/runs/52709933378)
-passed (81 tests, 0 failures). Independent read-only review is still pending,
-so this is not yet a merged or released tooling version.
+`ca1349a3b90f4e2dacce929d4df174c6f6bd5ddc`; exact-HEAD CI run
+[52736617536](https://github.com/X11Libre/nv-abi-check/actions/runs/52736617536)
+passed (81 tests, 0 failures). Voyager's review of the preceding implementation
+HEAD found no BLOCKER/MAJOR issues; its two MINOR documentation/cleanup items
+have been addressed in the current candidate. Updated independent review is
+pending, so this is not yet a merged or released tooling version.
 
 The raw documents are not canonical schema v2: they use `driver_version`,
 `architecture`, `extraction_date`, and module `module`/`size_bytes`
