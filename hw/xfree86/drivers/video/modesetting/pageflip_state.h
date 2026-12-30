@@ -85,10 +85,12 @@ static inline bool ms_pageflip_drain_matches_crtc(uint32_t pending_crtc_id,
 }
 
 /* Ignore only unrelated PRIME work during an individual CRTC modeset. */
+/* Aborted callbacks no longer gate a drain; accepted flips are tracked separately. */
 static inline bool ms_pageflip_drain_event_is_relevant(
-    bool shared_pixmap, bool target_crtc_set, bool same_crtc)
+    bool shared_pixmap, bool aborted, bool target_crtc_set, bool same_crtc)
 {
-    return !target_crtc_set || !shared_pixmap || same_crtc;
+    return !aborted &&
+        (!target_crtc_set || !shared_pixmap || same_crtc);
 }
 
 /* Wait only for this Screen's logical and physical pageflip work. */

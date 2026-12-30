@@ -1225,7 +1225,7 @@ bool ms_drm_queue_is_empty(ScrnInfoPtr scrn, xf86CrtcPtr target_crtc)
     xorg_list_for_each_entry(q, &ms_drm_queue, list) {
         if (q->scrn == scrn && q->entity == entity &&
             q->event_epoch == entity->event_epoch &&
-            ms_pageflip_drain_event_is_relevant(q->shared_pixmap,
+            ms_pageflip_drain_event_is_relevant(q->shared_pixmap, q->aborted,
                                                 target_crtc != NULL,
                                                 q->crtc == target_crtc)) {
             return false;

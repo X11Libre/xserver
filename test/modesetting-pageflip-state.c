@@ -553,10 +553,12 @@ static void test_modeset_drain_ignores_other_screens(void)
     assert(ms_pageflip_screen_drain_needs_wait(true, true));
     assert(ms_pageflip_drain_matches_crtc(12, 12));
     assert(!ms_pageflip_drain_matches_crtc(13, 12));
-    assert(ms_pageflip_drain_event_is_relevant(true, false, false));
-    assert(ms_pageflip_drain_event_is_relevant(false, true, false));
-    assert(ms_pageflip_drain_event_is_relevant(true, true, true));
-    assert(!ms_pageflip_drain_event_is_relevant(true, true, false));
+    assert(ms_pageflip_drain_event_is_relevant(true, false, false, false));
+    assert(ms_pageflip_drain_event_is_relevant(false, false, true, false));
+    assert(ms_pageflip_drain_event_is_relevant(true, false, true, true));
+    assert(!ms_pageflip_drain_event_is_relevant(true, false, true, false));
+    assert(!ms_pageflip_drain_event_is_relevant(false, true, false, false));
+    assert(!ms_pageflip_drain_event_is_relevant(true, true, true, true));
 }
 
 static void test_shared_pixmap_flip_resume_after_failed_transition(void)
