@@ -93,16 +93,6 @@ SwapShorts(short *list, unsigned long count)
 }
 
 int _X_COLD
-SProcUngrabButton(ClientPtr client)
-{
-    REQUEST(xUngrabButtonReq);
-    REQUEST_SIZE_MATCH(xUngrabButtonReq);
-    swapl(&stuff->grabWindow);
-    swaps(&stuff->modifiers);
-    return ((*ProcVector[X_UngrabButton]) (client));
-}
-
-int _X_COLD
 SProcUngrabKey(ClientPtr client)
 {
     REQUEST(xUngrabKeyReq);
