@@ -2966,6 +2966,7 @@ drmmode_crtc_gamma_set(xf86CrtcPtr crtc, uint16_t * red, uint16_t * green,
 
     drmmode_crtc->gamma_dirty = !success && cached;
 }
+
 static Bool
 drmmode_crtc_apply_gamma(xf86CrtcPtr crtc)
 {
