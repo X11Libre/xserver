@@ -1180,7 +1180,7 @@ drmmode_crtc_sync_ctm(xf86CrtcConfigPtr xf86_config, xf86CrtcPtr crtc,
                                      TRUE, FALSE);
         if (ret != Success)
             xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
-                       "Failed to synchronize cloned output CTM property: %d\\n",
+                       "Failed to synchronize cloned output CTM property: %d\n",
                        ret);
     }
 }
