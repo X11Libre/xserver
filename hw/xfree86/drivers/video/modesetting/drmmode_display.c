@@ -1143,7 +1143,7 @@ drmmode_crtc_add_ctm_prop(drmModeAtomicReq *req, xf86CrtcPtr crtc,
                                         blob_id);
         if (ret != 0) {
             xf86DrvMsg(crtc->scrn->scrnIndex, X_ERROR,
-                       "Failed to create CTM property blob: %d\\n", ret);
+                       "Failed to create CTM property blob: %d\n", ret);
             return ret;
         }
     }
@@ -1194,7 +1194,7 @@ drmmode_set_ctm(xf86CrtcPtr crtc, const struct drm_color_ctm *ctm)
                                             &blob_id);
             if (ret != 0) {
                 xf86DrvMsg(crtc->scrn->scrnIndex, X_ERROR,
-                           "Failed to create CTM property blob: %d\\n", ret);
+                           "Failed to create CTM property blob: %d\n", ret);
                 return FALSE;
             }
         }
@@ -1207,13 +1207,14 @@ drmmode_set_ctm(xf86CrtcPtr crtc, const struct drm_color_ctm *ctm)
 
     if (ret != 0)
         xf86DrvMsg(crtc->scrn->scrnIndex, X_ERROR,
-                   "Failed to set CTM property: %d\\n", ret);
+                   "Failed to set CTM property: %d\n", ret);
 
     if (blob_id)
         drmModeDestroyPropertyBlob(drmmode->fd, blob_id);
 
     return ret == 0;
 }
+
 static bool
 drmmode_crtc_will_be_orphaned(xf86CrtcConfigPtr xf86_config,
                                xf86CrtcPtr target_crtc,
