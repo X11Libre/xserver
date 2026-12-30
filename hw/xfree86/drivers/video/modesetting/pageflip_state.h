@@ -96,7 +96,7 @@ static inline bool ms_pageflip_screen_drain_needs_wait(
     return screen_queue_pending || screen_physical_flips_pending;
 }
 
-/* Resume a quiesced PRIME chain only when the hardware change failed. */
+/* Resume a quiesced PRIME chain when the attempted transition failed. */
 static inline bool ms_pageflip_shared_pixmap_should_resume(
     bool was_active, bool operation_succeeded)
 {

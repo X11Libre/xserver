@@ -557,11 +557,15 @@ static void test_modeset_drain_ignores_other_screens(void)
     assert(!ms_pageflip_drain_event_is_relevant(true, true, false));
 }
 
-static void test_shared_pixmap_flip_reset_only_for_active_hw_modeset(void)
+static void test_shared_pixmap_flip_resume_after_failed_transition(void)
 {
     assert(ms_pageflip_shared_pixmap_should_resume(true, false));
     assert(!ms_pageflip_shared_pixmap_should_resume(true, true));
     assert(!ms_pageflip_shared_pixmap_should_resume(false, false));
+}
+
+static void test_shared_pixmap_flip_reset_only_for_active_hw_modeset(void)
+{
     assert(ms_pageflip_shared_pixmap_should_reset(true, true, true));
     assert(!ms_pageflip_shared_pixmap_should_reset(false, true, true));
     assert(!ms_pageflip_shared_pixmap_should_reset(true, false, true));
@@ -607,6 +611,7 @@ const testfunc_t * modesetting_pageflip_state_test(void)
         test_first_fd_open_initializes_stream_id,
         test_modeset_batch_suppresses_reentrant_drain,
         test_modeset_drain_ignores_other_screens,
+        test_shared_pixmap_flip_resume_after_failed_transition,
         test_shared_pixmap_flip_reset_only_for_active_hw_modeset,
         NULL,
     };

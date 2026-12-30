@@ -859,6 +859,10 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
 
     if (dpms != DPMSModeOn && !ms->pending_modeset &&
         !ms->drmmode.pending_modeset) {
+        /*
+         * Stop PRIME callbacks before draining; otherwise a completion can
+         * re-arm another flip while the screen-wide DPMS transition waits.
+         */
         if (xf86_config->num_crtc) {
             flipping_was_active = calloc(xf86_config->num_crtc,
                                          sizeof(*flipping_was_active));
@@ -933,7 +937,8 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
         ms_drm_entity_refresh_scanout(entity);
         ms_drm_retire_fbs(entity);
     } else {
-        for (i = 0; flipping_was_active && i < xf86_config->num_crtc; i++) {
+        for (i = 0; flipping_was_active &&
+             i < xf86_config->num_crtc; i++) {
             if (ms_pageflip_shared_pixmap_should_resume(
                     flipping_was_active[i], false)) {
                 drmmode_InitSharedPixmapFlipping(xf86_config->crtc[i],
@@ -986,7 +991,8 @@ drmmode_output_disable(xf86OutputPtr output)
 
     req = drmModeAtomicAlloc();
     if (!req) {
-        if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active, false)) {
+        if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active,
+                                                        false)) {
             drmmode_InitSharedPixmapFlipping(crtc, drmmode_output->drmmode);
         }
         return 1;
@@ -1011,7 +1017,8 @@ drmmode_output_disable(xf86OutputPtr output)
     }
 
     drmModeAtomicFree(req);
-    if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active, ret == 0)) {
+    if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active,
+                                                    ret == 0)) {
         drmmode_InitSharedPixmapFlipping(crtc, drmmode_output->drmmode);
     }
     return ret;
