@@ -867,6 +867,7 @@ drmmode_crtc_get_fb_id(xf86CrtcPtr crtc, uint32_t *fb_id, int *x, int *y)
 }
 
 static Bool drmmode_crtc_apply_ctm(xf86CrtcPtr crtc);
+static Bool drmmode_crtc_apply_gamma(xf86CrtcPtr crtc);
 
 void
 drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
@@ -1026,6 +1027,8 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
 
             if (drmmode_crtc->ctm_dirty)
                 drmmode_crtc_apply_ctm(crtc);
+            if (drmmode_crtc->gamma_dirty)
+                drmmode_crtc_apply_gamma(crtc);
         }
     }
 }
@@ -1931,9 +1934,13 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
         }
     }
 
-    if (mode == DPMSModeOn && drmmode_crtc->ctm_dirty &&
-        !ms->pending_modeset && !drmmode->pending_modeset)
-        drmmode_crtc_apply_ctm(crtc);
+    if (mode == DPMSModeOn && !ms->pending_modeset &&
+        !drmmode->pending_modeset) {
+        if (drmmode_crtc->ctm_dirty)
+            drmmode_crtc_apply_ctm(crtc);
+        if (drmmode_crtc->gamma_dirty)
+            drmmode_crtc_apply_gamma(crtc);
+    }
 }
 
 #ifdef GLAMOR
@@ -2372,8 +2379,12 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
             goto done;
         }
         ms->pending_modeset = FALSE;
-        if (drmmode_crtc->ctm_dirty && !drmmode->pending_modeset)
-            drmmode_crtc_apply_ctm(crtc);
+        if (!drmmode->pending_modeset) {
+            if (drmmode_crtc->ctm_dirty)
+                drmmode_crtc_apply_ctm(crtc);
+            if (drmmode_crtc->gamma_dirty)
+                drmmode_crtc_apply_gamma(crtc);
+        }
     }
 
  done:
@@ -2868,7 +2879,7 @@ drmmode_show_cursor(xf86CrtcPtr crtc)
     return drmmode_set_cursor(crtc, drmmode_crtc->cursor_width, drmmode_crtc->cursor_height);
 }
 
-static void
+static Bool
 drmmode_set_gamma_lut(drmmode_crtc_private_ptr drmmode_crtc,
                       uint16_t * red, uint16_t * green, uint16_t * blue,
                       int size)
@@ -2884,7 +2895,7 @@ drmmode_set_gamma_lut(drmmode_crtc_private_ptr drmmode_crtc,
     if (!lut) {
         xf86DrvMsg(drmmode_crtc->scrn->scrnIndex, X_ERROR,
                    "Failed to allocate CRTC gamma LUT\n");
-        return;
+        return FALSE;
     }
 
     for (int i = 0; i < size; i++) {
@@ -2903,7 +2914,7 @@ drmmode_set_gamma_lut(drmmode_crtc_private_ptr drmmode_crtc,
         xf86DrvMsg(drmmode_crtc->scrn->scrnIndex, X_ERROR,
                    "Failed to create CRTC gamma LUT blob: %d\n", ret);
         free(lut);
-        return;
+        return FALSE;
     }
 
     ret = drmModeObjectSetProperty(drmmode->fd, crtc_id, DRM_MODE_OBJECT_CRTC,
@@ -2914,6 +2925,7 @@ drmmode_set_gamma_lut(drmmode_crtc_private_ptr drmmode_crtc,
 
     drmModeDestroyPropertyBlob(drmmode->fd, blob_id);
     free(lut);
+    return ret == 0;
 }
 
 static void
@@ -2922,9 +2934,12 @@ drmmode_crtc_gamma_set(xf86CrtcPtr crtc, uint16_t * red, uint16_t * green,
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmmode_ptr drmmode = drmmode_crtc->drmmode;
+    Bool cached = size == crtc->gamma_size && red == crtc->gamma_red &&
+                  green == crtc->gamma_green && blue == crtc->gamma_blue;
+    Bool success;
 
     if (drmmode_crtc->use_gamma_lut) {
-        drmmode_set_gamma_lut(drmmode_crtc, red, green, blue, size);
+        success = drmmode_set_gamma_lut(drmmode_crtc, red, green, blue, size);
     } else {
         int ret = drmModeCrtcSetGamma(drmmode->fd,
                                       drmmode_crtc->mode_crtc->crtc_id,
@@ -2933,7 +2948,32 @@ drmmode_crtc_gamma_set(xf86CrtcPtr crtc, uint16_t * red, uint16_t * green,
         if (ret != 0)
             xf86DrvMsg(crtc->scrn->scrnIndex, X_ERROR,
                        "Failed to set CRTC gamma ramp: %d\n", ret);
+        success = ret == 0;
     }
+
+    drmmode_crtc->gamma_dirty = !success && cached;
+}
+
+static Bool
+drmmode_crtc_apply_gamma(xf86CrtcPtr crtc)
+{
+    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+    if (!drmmode_crtc->gamma_dirty)
+        return TRUE;
+    if (crtc->gamma_size <= 0 || !crtc->gamma_red || !crtc->gamma_green ||
+        !crtc->gamma_blue)
+        return FALSE;
+
+    drmmode_crtc_gamma_set(crtc, crtc->gamma_red, crtc->gamma_green,
+                           crtc->gamma_blue, crtc->gamma_size);
+    if (drmmode_crtc->gamma_dirty) {
+        xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
+                   "Failed to restore CRTC gamma ramp; will retry later\n");
+        return FALSE;
+    }
+
+    return TRUE;
 }
 
 static Bool
@@ -4177,9 +4217,11 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
         if (drmmode_crtc->need_modeset) {
             drmmode_set_mode_major(crtc, &crtc->mode, crtc->rotation,
                                    crtc->x, crtc->y);
-        } else if (drmmode_crtc->ctm_dirty && !ms->pending_modeset &&
-                   !drmmode->pending_modeset) {
-            drmmode_crtc_apply_ctm(crtc);
+        } else if (!ms->pending_modeset && !drmmode->pending_modeset) {
+            if (drmmode_crtc->ctm_dirty)
+                drmmode_crtc_apply_ctm(crtc);
+            if (drmmode_crtc->gamma_dirty)
+                drmmode_crtc_apply_gamma(crtc);
         }
 
         if (drmmode_crtc->enable_flipping) {
@@ -5336,6 +5378,8 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
 
             if (drmmode_crtc->ctm_dirty)
                 drmmode_crtc_apply_ctm(crtc);
+            if (drmmode_crtc->gamma_dirty)
+                drmmode_crtc_apply_gamma(crtc);
         }
     }
 
