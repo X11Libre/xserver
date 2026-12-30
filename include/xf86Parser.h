@@ -409,22 +409,6 @@ typedef struct {
 } XF86ConfLayoutRec, *XF86ConfLayoutPtr;
 
 typedef struct {
-    GenericListRec list;
-    const char *vs_name;
-    const char *vs_identifier;
-    XF86OptionPtr vs_option_lst;
-    char *vs_comment;
-} XF86ConfVendSubRec, *XF86ConfVendSubPtr;
-
-typedef struct {
-    GenericListRec list;
-    const char *vnd_identifier;
-    XF86OptionPtr vnd_option_lst;
-    XF86ConfVendSubPtr vnd_sub_lst;
-    char *vnd_comment;
-} XF86ConfVendorRec, *XF86ConfVendorPtr;
-
-typedef struct {
     XF86OptionPtr ext_option_lst;
     char *extensions_comment;
 } XF86ConfExtensionsRec, *XF86ConfExtensionsPtr;
@@ -442,7 +426,7 @@ typedef struct {
     XF86ConfInputClassPtr conf_inputclass_lst;
     XF86ConfOutputClassPtr conf_outputclass_lst;
     XF86ConfLayoutPtr conf_layout_lst;
-    XF86ConfVendorPtr conf_vendor_lst;
+    void *padding1;
     void *padding0;
     XF86ConfExtensionsPtr conf_extensions;
     char *conf_comment;
