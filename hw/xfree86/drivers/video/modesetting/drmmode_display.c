@@ -1132,6 +1132,59 @@ drmmode_crtc_supports_ctm(xf86CrtcPtr crtc, const struct drm_color_ctm *ctm)
            (ctm_info->prop_id && drmmode_crtc->use_gamma_lut);
 }
 
+static const struct drm_color_ctm *
+drmmode_crtc_get_ctm(xf86CrtcConfigPtr xf86_config, xf86CrtcPtr crtc)
+{
+    const struct drm_color_ctm *ctm = NULL;
+    int i;
+
+    for (i = 0; i < xf86_config->num_output; i++) {
+        xf86OutputPtr output = xf86_config->output[i];
+        drmmode_output_private_ptr drmmode_output = output->driver_private;
+
+        if (output->crtc != crtc || drmmode_output->output_id == -1)
+            continue;
+        if (drmmode_output->current_crtc == crtc)
+            return &drmmode_output->ctm;
+        if (!ctm)
+            ctm = &drmmode_output->ctm;
+    }
+
+    return ctm;
+}
+
+static void
+drmmode_crtc_sync_ctm(xf86CrtcConfigPtr xf86_config, xf86CrtcPtr crtc,
+                      const struct drm_color_ctm *ctm,
+                      xf86OutputPtr skip_output)
+{
+    int i;
+
+    for (i = 0; i < xf86_config->num_output; i++) {
+        xf86OutputPtr output = xf86_config->output[i];
+        drmmode_output_private_ptr drmmode_output = output->driver_private;
+        int ret;
+
+        if (output->crtc != crtc || drmmode_output->output_id == -1)
+            continue;
+
+        drmmode_output->ctm = *ctm;
+        if (output == skip_output || !drmmode_output->ctm_atom ||
+            !output->randr_output)
+            continue;
+
+        ret = RRChangeOutputProperty(output->randr_output,
+                                     drmmode_output->ctm_atom, XA_INTEGER, 32,
+                                     PropModeReplace,
+                                     sizeof(*ctm) / sizeof(uint32_t), ctm,
+                                     TRUE, FALSE);
+        if (ret != Success)
+            xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
+                       "Failed to synchronize cloned output CTM property: %d\\n",
+                       ret);
+    }
+}
+
 static int
 drmmode_crtc_add_ctm_prop(drmModeAtomicReq *req, xf86CrtcPtr crtc,
                           const struct drm_color_ctm *ctm, uint32_t *blob_id)
@@ -1275,13 +1328,7 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
     const struct drm_color_ctm *ctm = NULL;
     uint32_t ctm_blob_id = 0;
 
-    for (i = 0; i < xf86_config->num_output; i++) {
-        xf86OutputPtr output = xf86_config->output[i];
-        drmmode_output_private_ptr drmmode_output = output->driver_private;
-
-        if (output->crtc == crtc && drmmode_output->output_id != -1)
-            ctm = &drmmode_output->ctm;
-    }
+    ctm = drmmode_crtc_get_ctm(xf86_config, crtc);
 
     if (!drmmode_crtc_get_fb_id(crtc, &fb_id, &x, &y))
         return 1;
@@ -1336,6 +1383,8 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
                 else if (drmmode_output->current_crtc == crtc)
                     drmmode_output->current_crtc = NULL;
             }
+            if (ctm)
+                drmmode_crtc_sync_ctm(xf86_config, crtc, ctm, NULL);
         }
 
         drmModeAtomicFree(req);
@@ -1375,8 +1424,19 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
         drmmode_crtc->src_y = y;
     }
 
-    if (ret == 0)
-        drmmode_set_ctm(crtc, ctm);
+    if (ret == 0) {
+        for (i = 0; i < xf86_config->num_output; i++) {
+            xf86OutputPtr output = xf86_config->output[i];
+            drmmode_output_private_ptr drmmode_output = output->driver_private;
+
+            if (output->crtc == crtc)
+                drmmode_output->current_crtc = crtc;
+            else if (drmmode_output->current_crtc == crtc)
+                drmmode_output->current_crtc = NULL;
+        }
+        if (drmmode_set_ctm(crtc, ctm) && ctm)
+            drmmode_crtc_sync_ctm(xf86_config, crtc, ctm, NULL);
+    }
 
     free(output_ids);
     if (ret == 0) {
@@ -4320,6 +4380,9 @@ drmmode_output_set_property(xf86OutputPtr output, Atom property,
             !drmmode_set_ctm(output->crtc, &ctm))
             return FALSE;
 
+        if (output->crtc)
+            drmmode_crtc_sync_ctm(XF86_CRTC_CONFIG_PTR(output->scrn),
+                                  output->crtc, &ctm, output);
         drmmode_output->ctm = ctm;
     }
 
@@ -4329,6 +4392,18 @@ drmmode_output_set_property(xf86OutputPtr output, Atom property,
 static Bool
 drmmode_output_get_property(xf86OutputPtr output, Atom property)
 {
+    drmmode_output_private_ptr drmmode_output = output->driver_private;
+
+    if (property == drmmode_output->ctm_atom && drmmode_output->ctm_atom &&
+        output->randr_output) {
+        return RRChangeOutputProperty(output->randr_output, property,
+                                       XA_INTEGER, 32, PropModeReplace,
+                                       sizeof(drmmode_output->ctm) /
+                                       sizeof(uint32_t),
+                                       &drmmode_output->ctm, FALSE, FALSE) ==
+               Success;
+    }
+
     return TRUE;
 }
 
