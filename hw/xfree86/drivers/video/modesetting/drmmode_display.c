@@ -962,8 +962,7 @@ drmmode_output_disable(xf86OutputPtr output)
 {
     modesettingPtr ms = modesettingPTR(output->scrn);
     drmmode_output_private_ptr drmmode_output = output->driver_private;
-    xf86CrtcPtr crtc = drmmode_output->current_crtc ?
-        drmmode_output->current_crtc : output->crtc;
+    xf86CrtcPtr crtc = drmmode_output->current_crtc;
     drmModeAtomicReq *req;
     uint32_t flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
     bool flipping_was_active = false;
@@ -3760,8 +3759,7 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
     drmmode_output_private_ptr drmmode_output = output->driver_private;
     drmmode_ptr drmmode = drmmode_output->drmmode;
     xf86CrtcPtr crtc = output->crtc;
-    xf86CrtcPtr dpms_crtc = drmmode_output->current_crtc ?
-        drmmode_output->current_crtc : crtc;
+    xf86CrtcPtr dpms_crtc = drmmode_output->current_crtc;
     drmModeConnectorPtr koutput = drmmode_output->mode_output;
     bool flipping_was_active = false;
     int ret;
