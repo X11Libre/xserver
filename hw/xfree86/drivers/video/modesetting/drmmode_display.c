@@ -68,9 +68,12 @@ static Bool drmmode_xf86crtc_resize(ScrnInfoPtr scrn, int width, int height);
 static PixmapPtr drmmode_create_pixmap_header(ScreenPtr pScreen, int width, int height,
                                               int depth, int bitsPerPixel, int devKind,
                                               void *pPixData);
-static Bool drmmode_InitSharedPixmapFlipping(xf86CrtcPtr crtc, drmmode_ptr drmmode);
-static void drmmode_FiniSharedPixmapFlipping(xf86CrtcPtr crtc, drmmode_ptr drmmode);
-static bool drmmmode_prepare_modeset(ScrnInfoPtr scrn, xf86CrtcPtr target_crtc);
+static Bool drmmode_InitSharedPixmapFlipping(xf86CrtcPtr crtc,
+                                              drmmode_ptr drmmode);
+static void drmmode_FiniSharedPixmapFlipping(xf86CrtcPtr crtc,
+                                             drmmode_ptr drmmode);
+static bool drmmmode_prepare_modeset(ScrnInfoPtr scrn,
+                                      xf86CrtcPtr target_crtc);
 
 struct ms_drm_retired_fb {
     struct xorg_list list;
@@ -850,8 +853,9 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
 
     assert(ms->atomic_modeset);
 
-    if (!req)
+    if (!req) {
         return;
+    }
 
     if (dpms != DPMSModeOn && !ms->pending_modeset &&
         !ms->drmmode.pending_modeset) {
@@ -870,8 +874,9 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
             xf86CrtcPtr crtc = xf86_config->crtc[i];
             drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
 
-            if (!drmmode_crtc->flipping_active)
+            if (!drmmode_crtc->flipping_active) {
                 continue;
+            }
 
             flipping_was_active[i] = true;
             drmmode_FiniSharedPixmapFlipping(crtc, &ms->drmmode);
@@ -890,11 +895,12 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
         xf86OutputPtr output = xf86_config->output[i];
         drmmode_output_private_ptr drmmode_output = output->driver_private;
 
-        if (output->crtc != NULL)
+        if (output->crtc != NULL) {
             continue;
+        }
 
-        ret = connector_add_prop(req, drmmode_output,
-                                 DRMMODE_CONNECTOR_CRTC_ID, 0);
+        ret |= connector_add_prop(req, drmmode_output,
+                                  DRMMODE_CONNECTOR_CRTC_ID, 0);
     }
 
     for (i = 0; i < xf86_config->num_crtc; i++) {
@@ -908,15 +914,17 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
             uint32_t fb_id;
             int x, y;
 
-            if (!drmmode_crtc_get_fb_id(crtc, &fb_id, &x, &y))
+            if (!drmmode_crtc_get_fb_id(crtc, &fb_id, &x, &y)) {
                 continue;
+            }
             ret |= plane_add_props(req, crtc, fb_id, x, y);
             drmmode_crtc->need_modeset = FALSE;
         }
     }
 
-    if (ret == 0)
+    if (ret == 0) {
         ret = drmModeAtomicCommit(ms->fd, req, mode_flags, NULL);
+    }
     drmModeAtomicFree(req);
 
     if (ret == 0) {
@@ -934,7 +942,7 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
         }
         free(flipping_was_active);
         xf86DrvMsg(scrn->scrnIndex, X_WARNING,
-                   "atomic DPMS transition failed: %s\n", strerror(errno));
+                   "atomic DPMS transition failed (%d)\n", ret);
         return;
     }
 
@@ -966,7 +974,8 @@ drmmode_output_disable(xf86OutputPtr output)
         }
     }
 
-    if ((ms->drmmode.pageflip_pending ||
+    if (crtc &&
+        (ms->drmmode.pageflip_pending ||
          !xorg_list_is_empty(&ms_ent_priv(output->scrn)->pending_flips)) &&
         !ms->pending_modeset && !ms->drmmode.pending_modeset &&
         !ms_drain_drm_events_for_crtc(xf86ScrnToScreen(output->scrn), crtc)) {
@@ -985,11 +994,13 @@ drmmode_output_disable(xf86OutputPtr output)
 
     ret |= connector_add_prop(req, drmmode_output,
                               DRMMODE_CONNECTOR_CRTC_ID, 0);
-    if (crtc)
+    if (crtc) {
         ret |= crtc_add_dpms_props(req, crtc, DPMSModeOff, NULL);
+    }
 
-    if (ret == 0)
+    if (ret == 0) {
         ret = drmModeAtomicCommit(ms->fd, req, flags, NULL);
+    }
 
     if (ret == 0) {
         modesettingEntPtr entity = ms_ent_priv(output->scrn);
@@ -1000,7 +1011,7 @@ drmmode_output_disable(xf86OutputPtr output)
     }
 
     drmModeAtomicFree(req);
-    if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active, ret == 0 ? true : false)) {
+    if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active, ret == 0)) {
         drmmode_InitSharedPixmapFlipping(crtc, drmmode_output->drmmode);
     }
     return ret;
