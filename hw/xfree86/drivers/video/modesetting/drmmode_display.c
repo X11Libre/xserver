@@ -970,6 +970,7 @@ drmmode_output_disable(xf86OutputPtr output)
 
     assert(ms->atomic_modeset);
 
+    /* Quiesce this CRTC's PRIME callbacks before draining accepted flips. */
     if (crtc && !ms->pending_modeset && !ms->drmmode.pending_modeset) {
         drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
 
@@ -1610,6 +1611,7 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
 
     /* XXX Check if DPMS mode is already the right one */
 
+    /* Stop PRIME callbacks before waiting for this CRTC's accepted flips. */
     if (mode != DPMSModeOn && !ms->pending_modeset &&
         !drmmode->pending_modeset) {
         flipping_was_active = drmmode_crtc->flipping_active;
@@ -3688,6 +3690,7 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
 
     if (ms->atomic_modeset) {
         if (mode != DPMSModeOn && !ms->pending_modeset &&
+            !ms->drmmode.pending_modeset &&
             drmmode_output_disable(output) != 0) {
             return;
         }
