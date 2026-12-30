@@ -270,7 +270,6 @@ conf_data.set('CONFIG_NAMESPACE', build_namespace ? '1' : false)
 conf_data.set('XDMCP', build_xdmcp ? '1' : false)
 conf_data.set('XF86DRI', build_dri1 ? '1' : false)
 conf_data.set('XF86VIDMODE', 1)
-conf_data.set('XFIXES', '1')
 conf_data.set('XFreeXDGA', build_dga ? '1' : false)
 conf_data.set('XINERAMA', build_xinerama ? '1' : false)
 conf_data.set('XINPUT', '1')
@@ -370,7 +369,6 @@ if get_option('pciaccess')
                   cc.has_function('pci_device_is_boot_display', dependencies: pciaccess_dep) ? '1' : false)
 endif
 conf_data.set('XSERVER_PLATFORM_BUS', build_udev_kms ? '1' : false)
-conf_data.set('XSERVER_SCREEN_VRR', '1')
 
 conf_data.set_quoted('DEFAULT_LOGDIR', log_dir)
 
