@@ -868,12 +868,6 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
             return;
         }
 
-        for (i = 0; i < xf86_config->num_crtc; i++) {
-            drmmode_crtc_private_ptr drmmode_crtc =
-                xf86_config->crtc[i]->driver_private;
-
-            clear_need_modeset[i] = false;
-        }
     }
 
     if (dpms != DPMSModeOn && !ms->pending_modeset &&
