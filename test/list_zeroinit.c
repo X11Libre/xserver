@@ -91,6 +91,20 @@ test_xorg_list_zeroinit_del(void)
     free(parent);
 }
 
+static void
+test_xorg_list_zeroinit_for_each_entry_empty(void)
+{
+    struct parent parent;
+    struct child *pos;
+    int count = 0;
+
+    memset(&parent, 0, sizeof(parent));
+    xorg_list_for_each_entry(pos, &parent.children, node)
+        count++;
+
+    assert(count == 0);
+}
+
 /*
  * The exact DeleteWindowFromAnySaveSet() shape: a zero-initialized head that
  * had entries appended (xorg_list_add() auto-inits), then drained with the safe
@@ -133,6 +147,7 @@ list_zeroinit_test(void)
          */
         test_xorg_list_zeroinit_del,
         test_xorg_list_zeroinit_for_each_entry_safe_empty,
+        test_xorg_list_zeroinit_for_each_entry_empty,
         test_xorg_list_zeroinit_add_then_safe_delete,
         NULL,
     };
