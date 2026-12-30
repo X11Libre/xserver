@@ -292,7 +292,7 @@ xf86ParsePciBusString(const char *busID, int *bus, int *device, int *func)
      * omitted and assumed to be zero, although doing this isn't encouraged.
      */
 
-    char *p, *s, *d;
+    char *p, *s, *d, *last;
     const char *id;
     int i;
 
@@ -300,7 +300,7 @@ xf86ParsePciBusString(const char *busID, int *bus, int *device, int *func)
         return FALSE;
 
     s = Xstrdup(id);
-    p = strtok(s, ":");
+    p = strtok_r(s, ":", &last);
     if (p == NULL || *p == 0) {
         free(s);
         return FALSE;
@@ -324,7 +324,7 @@ xf86ParsePciBusString(const char *busID, int *bus, int *device, int *func)
     *bus = atoi(p);
     if (d != NULL && *d != 0)
         *bus += atoi(d) << 8;
-    p = strtok(NULL, ":");
+    p = strtok_r(NULL, ":", &last);
     if (p == NULL || *p == 0) {
         free(s);
         return FALSE;
@@ -337,7 +337,7 @@ xf86ParsePciBusString(const char *busID, int *bus, int *device, int *func)
     }
     *device = atoi(p);
     *func = 0;
-    p = strtok(NULL, ":");
+    p = strtok_r(NULL, ":", &last);
     if (p == NULL || *p == 0) {
         free(s);
         return TRUE;
