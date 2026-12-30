@@ -4586,8 +4586,9 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
      * the batch guard set until every CRTC has been restored, otherwise the
      * next CRTC's prepare step can wait on a flip that just re-armed.
      */
-    if (set_hw)
+    if (set_hw) {
         drmmode->pending_modeset = TRUE;
+    }
 
     for (c = 0; c < config->num_crtc; c++) {
         xf86CrtcPtr crtc = config->crtc[c];
