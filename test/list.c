@@ -220,6 +220,22 @@ struct foo {
 };
 
 static void
+test_xorg_list_zero_initialized_head(void)
+{
+    struct parent parent = { 0 };
+    struct child *pos, *tmp;
+    int count = 0;
+
+    xorg_list_for_each_entry(pos, &parent.children, node)
+        count++;
+    assert(count == 0);
+
+    xorg_list_for_each_entry_safe(pos, tmp, &parent.children, node)
+        count++;
+    assert(count == 0);
+}
+
+static void
 test_nt_list_init(void)
 {
     struct foo foo;
@@ -388,6 +404,7 @@ list_test(void)
         test_xorg_list_append,
         test_xorg_list_del,
         test_xorg_list_for_each,
+        test_xorg_list_zero_initialized_head,
 
         test_nt_list_init,
         test_nt_list_append,
