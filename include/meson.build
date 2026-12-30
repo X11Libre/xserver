@@ -230,9 +230,11 @@ conf_data.set('DIX_LIMITCLIENTS', 256)
 # Legacy NVidia drivers (390, 470) use an older ABI and expect an additional field in ScreenRec */
 conf_data.set('CONFIG_LEGACY_NVIDIA_PADDING', legacy_nvidia_padding ? '1' : false)
 
-# some drivers (eg. xf86-video-intel) still relying on this symbol being set
+# Out-of-tree DDX drivers use this feature test (e.g. xf86-video-intel,
+# xf86-video-qxl, xf86-video-vmware, xf86-video-nouveau and xf86-video-ati).
 conf_data.set('COMPOSITE', '1')
 
+# xf86-video-ati tests this macro when building its driver.
 conf_data.set('DAMAGE', '1')
 conf_data.set('DBE', '1')
 conf_data.set('DGA', build_dga ? '1' : false)
@@ -247,13 +249,17 @@ endif
 conf_data.set('MITSHM', build_mitshm ? '1' : false)
 conf_data.set('CONFIG_MITSHM', build_mitshm ? '1' : false)
 
-# for backwards compat with drivers, still setting the old PANORAMIX symbol
+# Keep the legacy name for out-of-tree DDX compatibility: xf86-video-vmware
+# and xf86-video-xgi still test PANORAMIX.
 conf_data.set('PANORAMIX', build_xinerama ? '1' : false)
 conf_data.set('XINERAMA', build_xinerama ? '1' : false)
 
 conf_data.set('PRESENT', '1')
+# xf86-video-nv uses RANDR to compile its RandR integration.
 conf_data.set('RANDR', '1')
 conf_data.set('RES', build_res ? '1' : false)
+# Out-of-tree DDX drivers use this feature test (e.g. xf86-video-qxl,
+# xf86-video-vmware and xf86-video-ati).
 conf_data.set('RENDER', '1')
 conf_data.set('SCREENSAVER', build_screensaver ? '1' : false)
 conf_data.set('SHAPE', '1')
