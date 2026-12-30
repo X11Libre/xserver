@@ -2687,10 +2687,14 @@ drmmode_set_gamma_lut(drmmode_crtc_private_ptr drmmode_crtc,
         &drmmode_crtc->props[DRMMODE_CRTC_GAMMA_LUT];
     const uint32_t crtc_id = drmmode_crtc->mode_crtc->crtc_id;
     struct drm_color_lut *lut = calloc(size, sizeof(struct drm_color_lut));
-    if (!lut)
-        return;
+    int ret;
 
     assert(gamma_lut_info->prop_id != 0);
+    if (!lut) {
+        xf86DrvMsg(drmmode_crtc->scrn->scrnIndex, X_ERROR,
+                   "Failed to allocate CRTC gamma LUT\n");
+        return;
+    }
 
     for (int i = 0; i < size; i++) {
         lut[i].red = red[i];
@@ -2700,13 +2704,22 @@ drmmode_set_gamma_lut(drmmode_crtc_private_ptr drmmode_crtc,
     }
 
     uint32_t blob_id;
-    if (drmModeCreatePropertyBlob(drmmode->fd, lut, size * sizeof(struct drm_color_lut), &blob_id)) {
+
+    ret = drmModeCreatePropertyBlob(drmmode->fd, lut,
+                                    size * sizeof(struct drm_color_lut),
+                                    &blob_id);
+    if (ret != 0) {
+        xf86DrvMsg(drmmode_crtc->scrn->scrnIndex, X_ERROR,
+                   "Failed to create CRTC gamma LUT blob: %d\n", ret);
         free(lut);
         return;
     }
 
-    drmModeObjectSetProperty(drmmode->fd, crtc_id, DRM_MODE_OBJECT_CRTC,
-                             gamma_lut_info->prop_id, blob_id);
+    ret = drmModeObjectSetProperty(drmmode->fd, crtc_id, DRM_MODE_OBJECT_CRTC,
+                                   gamma_lut_info->prop_id, blob_id);
+    if (ret != 0)
+        xf86DrvMsg(drmmode_crtc->scrn->scrnIndex, X_ERROR,
+                   "Failed to set CRTC gamma LUT property: %d\n", ret);
 
     drmModeDestroyPropertyBlob(drmmode->fd, blob_id);
     free(lut);
@@ -2722,8 +2735,13 @@ drmmode_crtc_gamma_set(xf86CrtcPtr crtc, uint16_t * red, uint16_t * green,
     if (drmmode_crtc->use_gamma_lut) {
         drmmode_set_gamma_lut(drmmode_crtc, red, green, blue, size);
     } else {
-        drmModeCrtcSetGamma(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
-                            size, red, green, blue);
+        int ret = drmModeCrtcSetGamma(drmmode->fd,
+                                      drmmode_crtc->mode_crtc->crtc_id,
+                                      size, red, green, blue);
+
+        if (ret != 0)
+            xf86DrvMsg(crtc->scrn->scrnIndex, X_ERROR,
+                       "Failed to set CRTC gamma ramp: %d\n", ret);
     }
 }
 
