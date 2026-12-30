@@ -54,6 +54,7 @@
 #include <xorg-config.h>
 
 #include "xf86Config.h"
+#include "xf86.h"
 #include "xf86Parser_priv.h"
 #include "xf86tokens.h"
 #include "Configint.h"
@@ -65,6 +66,32 @@ static const xf86ConfigSymTabRec TopLevelTab[] = {
 };
 
 #define CLEANUP xf86freeConfig
+
+static const xf86ConfigSymTabRec VendorSkipTab[] = {
+    {ENDSECTION, "endsection"},
+    {-1, ""},
+};
+
+static Bool
+xf86skipVendorSection(void)
+{
+    int token;
+
+    xf86Msg(X_WARNING, "Ignoring obsolete Vendor section.\n");
+
+    while ((token = xf86getToken(VendorSkipTab)) != EOF_TOKEN) {
+        if (token == COMMENT || token == XF86_TOKEN_STRING) {
+            free(xf86_lex_val.str);
+            xf86_lex_val.str = NULL;
+        }
+        else if (token == ENDSECTION) {
+            return TRUE;
+        }
+    }
+
+    xf86parseError(UNEXPECTED_EOF_MSG);
+    return FALSE;
+}
 
 /*
  * This function resolves name references and reports errors if the named
@@ -185,8 +212,10 @@ xf86readConfigFile(void)
             else if (xf86nameCompare(xf86_lex_val.str, "vendor") == 0) {
                 free(xf86_lex_val.str);
                 xf86_lex_val.str = NULL;
-                HANDLE_LIST(conf_vendor_lst, xf86parseVendorSection,
-                            XF86ConfVendorPtr);
+                if (!xf86skipVendorSection()) {
+                    CLEANUP(ptr);
+                    return NULL;
+                }
             }
             else if (xf86nameCompare(xf86_lex_val.str, "extensions") == 0) {
                 free(xf86_lex_val.str);
@@ -294,7 +323,6 @@ xf86freeConfig(XF86ConfigPtr p)
     xf86freeScreenList(p->conf_screen_lst);
     xf86freeLayoutList(p->conf_layout_lst);
     xf86freeInputList(p->conf_input_lst);
-    xf86freeVendorList(p->conf_vendor_lst);
     xf86freeExtensions(p->conf_extensions);
     TestFree(p->conf_comment);
 
