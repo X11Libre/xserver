@@ -1216,6 +1216,7 @@ ms_drm_handler(int fd, uint32_t frame, uint32_t sec, uint32_t usec,
     ms_drm_sequence_handler(fd, frame, ((uint64_t) sec * 1000000 + usec) * 1000,
                             FALSE, (uint32_t) (uintptr_t) user_ptr);
 }
+
 bool ms_drm_queue_is_empty(ScrnInfoPtr scrn, xf86CrtcPtr target_crtc)
 {
     modesettingEntPtr entity = ms_ent_priv(scrn);

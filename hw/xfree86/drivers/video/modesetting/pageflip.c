@@ -84,6 +84,7 @@ ms_flush_drm_events(ScreenPtr screen)
 {
     return ms_flush_drm_events_timeout(screen, 0);
 }
+
 bool ms_drain_drm_events_for_crtc(ScreenPtr screen, xf86CrtcPtr target_crtc)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
