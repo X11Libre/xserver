@@ -22,6 +22,7 @@
 #include <dix-config.h>
 
 #include <assert.h>
+#include <stdint.h>
 
 #include "os/bug_priv.h"
 
@@ -47,11 +48,21 @@ glamor_upload_boxes(DrawablePtr drawable, BoxPtr in_boxes, int in_nbox,
     char *tmp_bits = NULL;
 
     if (glamor_drawable_effective_depth(drawable) == 24 && pixmap->drawable.depth == 32) {
-        int tmp_height = pixmap->drawable.height - dy_dst + dy_src;
+        int tmp_height = 0;
+
+        for (int i = 0; i < in_nbox; i++) {
+            int64_t y2 = (int64_t) in_boxes[i].y2 + dy_src;
+
+            if (y2 > INT_MAX)
+                return;
+            if (y2 > tmp_height)
+                tmp_height = y2;
+        }
+
         if (tmp_height > 0) {
             if (byte_stride > 0 && tmp_height > INT_MAX / byte_stride)
                 return;
-            tmp_bits = XNFalloc(byte_stride * tmp_height);
+            tmp_bits = XNFalloc((size_t) byte_stride * tmp_height);
         }
     }
 
