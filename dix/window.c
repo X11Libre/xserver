@@ -2821,16 +2821,18 @@ UnmapWindow(WindowPtr pWin, Bool fromConfigure)
 
     if ((!pWin->mapped) || (!(pParent = pWin->parent)))
         return Success;
-    if (SubStrSend(pWin, pParent))
+    if (SubStrSend(pWin, pParent)) {
         DeliverUnmapNotify(pWin, fromConfigure);
+    }
     if (wasViewable && !fromConfigure) {
         pWin->valdata = UnmapValData;
         (*pScreen->MarkOverlappedWindows) (pWin, pWin->nextSib, &pLayerWin);
         (*pScreen->MarkWindow) (pLayerWin->parent);
     }
     pWin->mapped = FALSE;
-    if (wasRealized)
+    if (wasRealized) {
         UnrealizeTree(pWin, fromConfigure);
+    }
     if (wasViewable && !fromConfigure) {
         (*pScreen->ValidateTree) (pLayerWin->parent, pWin, VTUnmap);
         (*pScreen->HandleExposures) (pLayerWin->parent);

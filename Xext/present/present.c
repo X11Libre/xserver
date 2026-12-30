@@ -23,6 +23,7 @@
 
 #include "Xext/present/present_priv.h"
 #include "Xext/randr/randrstr_priv.h"
+#include "Xext/iris/iris_priv.h"
 
 #include <gcstruct.h>
 
@@ -120,8 +121,12 @@ present_set_tree_pixmap_visit(WindowPtr window, void *data)
     struct pixmap_visit *visit = data;
     ScreenPtr           screen = window->drawable.pScreen;
 
-    if ((*screen->GetWindowPixmap)(window) == visit->old)
+    if ((*screen->GetWindowPixmap)(window) == visit->old) {
         (*screen->SetWindowPixmap)(window, visit->new);
+        if (visit->old != visit->new) {
+            IrisWindowBackingChanged(window, visit->old, visit->new);
+        }
+    }
 
     /*
      * Walk the entire tree in case windows using the

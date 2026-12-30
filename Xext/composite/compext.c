@@ -163,6 +163,44 @@ SingleRedirectSubwindows(ClientPtr client, xCompositeRedirectSubwindowsReq *stuf
     return compRedirectSubwindows(client, pWin, stuff->update);
 }
 
+bool CompositeRootSubwindowsManualRedirectOwner(ClientPtr client, ScreenPtr screen)
+{
+    if (!client || !screen || !screen->root) {
+        return false;
+    }
+
+#ifdef XINERAMA
+    if (PanoramiXIsEnabled()) {
+        PanoramiXRes *win;
+        bool owns = screenInfo.numScreens > 0;
+
+        if (!compositeUseXinerama || !owns ||
+            dixLookupResourceByType((void **) &win,
+                                    screen->root->drawable.id, XRT_WINDOW,
+                                    client, DixUnknownAccess) != Success) {
+            return false;
+        }
+
+        XINERAMA_FOR_EACH_SCREEN_FORWARD({
+            WindowPtr root;
+
+            if (dixLookupResourceByType((void **) &root,
+                                        win->info[walkScreenIdx].id,
+                                        X11_RESTYPE_WINDOW, client,
+                                        DixUnknownAccess) != Success ||
+                !CompositeSubwindowsManualRedirectOwner(client, root)) {
+                owns = false;
+                break;
+            }
+        });
+
+        return owns;
+    }
+#endif
+
+    return CompositeSubwindowsManualRedirectOwner(client, screen->root);
+}
+
 static int
 SingleCompositeUnredirectWindow(ClientPtr client, xCompositeUnredirectWindowReq *stuff)
 {

@@ -53,6 +53,8 @@
 
 struct ms_present_vblank_event {
     uint64_t        event_id;
+    uint32_t        old_fb_id;
+    ScreenPtr       screen;
     bool            unflip;
 };
 
@@ -241,7 +243,50 @@ ms_present_flip_handler(modesettingPtr ms, uint64_t msc,
 }
 
 /*
- * Callback for the DRM queue abort code.  A flip has been aborted.
+ * Restore the normal framebuffer after an unflip submission was rejected.
+ */
+static void
+ms_present_unflip_fallback(ScreenPtr screen, uint64_t event_id,
+                            uint32_t old_fb_id)
+{
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingPtr ms = modesettingPTR(scrn);
+    xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(scrn);
+    uint32_t target_fb_id = ms->drmmode.fb_id;
+    int i;
+
+    ms->drmmode.present_flipping = FALSE;
+
+    for (i = 0; i < config->num_crtc; i++) {
+        xf86CrtcPtr crtc = config->crtc[i];
+        drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+        if (!crtc->enabled) {
+            continue;
+        }
+
+        if (drmmode_crtc->drmmode->fb_id) {
+            ms_drm_retire_fb(ms_ent_priv(scrn), drmmode_crtc->drmmode->fb_id);
+            drmmode_crtc->drmmode->fb_id = 0;
+        }
+
+        if (drmmode_crtc->dpms_mode == DPMSModeOn) {
+            crtc->funcs->set_mode_major(crtc, &crtc->mode, crtc->rotation,
+                                        crtc->x, crtc->y);
+        } else {
+            drmmode_crtc->need_modeset = TRUE;
+        }
+    }
+
+    if (old_fb_id && old_fb_id != target_fb_id) {
+        ms_drm_retire_fb(ms_ent_priv(scrn), old_fb_id);
+    }
+
+    present_event_notify(event_id, 0, 0);
+}
+
+/*
+ * Callback for the DRM queue abort code. A flip has been aborted.
  */
 static void
 ms_present_flip_abort(modesettingPtr ms, void *data)
@@ -249,6 +294,21 @@ ms_present_flip_abort(modesettingPtr ms, void *data)
     struct ms_present_vblank_event *event = data;
 
     DebugPresent(("\t\tms:fa %lld\n", (long long) event->event_id));
+
+    if (event->unflip && !ms->closing) {
+        ScrnInfoPtr scrn = xf86ScreenToScrn(event->screen);
+        modesettingEntPtr ms_ent = ms_ent_priv(scrn);
+
+        if (!scrn->vtSema || !ms_ent->has_drm_master ||
+            !xorg_list_is_empty(&ms_ent->pending_flips)) {
+            ms->pending_unflip_event_id = event->event_id;
+            ms->pending_unflip_old_fb_id = event->old_fb_id;
+            ms->pending_unflip_fallback = true;
+        } else {
+            ms_present_unflip_fallback(event->screen, event->event_id,
+                                       event->old_fb_id);
+        }
+    }
 
     free(event);
 }
@@ -278,11 +338,12 @@ ms_present_check_unflip(RRCrtcPtr crtc,
     if (!ms->drmmode.pageflip)
         return FALSE;
 
-    if (ms->drmmode.dri2_flipping)
+    if (ms->drmmode.dri2_flipping || ms->drmmode.pageflip_pending)
         return FALSE;
 
-    if (!scrn->vtSema)
+    if (!scrn->vtSema || !ms_ent_priv(scrn)->has_drm_master) {
         return FALSE;
+    }
 
     for (i = 0; i < config->num_crtc; i++) {
         drmmode_crtc_private_ptr drmmode_crtc = config->crtc[i]->driver_private;
@@ -435,6 +496,9 @@ ms_present_flip(RRCrtcPtr crtc,
     bool ret;
     struct ms_present_vblank_event *event;
 
+    if (ms->drmmode.pageflip_pending)
+        return FALSE;
+
     /* A NULL pixmap means this is a fake flip to be routed through TearFree */
     if (pixmap &&
         !ms_present_check_flip(crtc, ms->flip_window, pixmap, sync_flip, NULL))
@@ -454,7 +518,7 @@ ms_present_flip(RRCrtcPtr crtc,
     if (!pixmap)
         return ms_do_pageflip(screen, NULL, event, xf86_crtc, FALSE,
                               ms_present_flip_handler, ms_present_flip_abort,
-                              "Present-TearFree-flip");
+                              "Present-TearFree-flip", FALSE, NULL);
 
     /* A window can only flip if it covers the entire X screen.
      * Only one window can flip at a time.
@@ -469,7 +533,7 @@ ms_present_flip(RRCrtcPtr crtc,
 
     ret = ms_do_pageflip(screen, pixmap, event, xf86_crtc, !sync_flip,
                          ms_present_flip_handler, ms_present_flip_abort,
-                         "Present-flip");
+                         "Present-flip", TRUE, NULL);
     if (ret)
         ms->drmmode.present_flipping = TRUE;
 
@@ -477,61 +541,103 @@ ms_present_flip(RRCrtcPtr crtc,
 }
 
 /*
- * Queue a flip back to the normal frame buffer
+ * Complete an unflip after all accepted physical pageflips have settled.
  */
-static void
-ms_present_unflip(ScreenPtr screen, uint64_t event_id)
+static void ms_present_unflip_continue(ScreenPtr screen, uint64_t event_id)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
     PixmapPtr pixmap = screen->GetScreenPixmap(screen);
-    xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(scrn);
-    int i;
+    uint32_t old_fb_id = ms->drmmode.fb_id;
 
     ms_present_set_screen_vrr(scrn, FALSE);
 
     if (ms_present_check_unflip(NULL, screen->root, pixmap, TRUE, NULL)) {
         struct ms_present_vblank_event *event;
+        bool deferred = false;
 
         event = calloc(1, sizeof(struct ms_present_vblank_event));
-        if (!event)
+        if (!event) {
+            ms_present_unflip_fallback(screen, event_id, old_fb_id);
             return;
+        }
 
         event->event_id = event_id;
+        event->old_fb_id = old_fb_id;
+        event->screen = screen;
         event->unflip = TRUE;
 
         if (ms_do_pageflip(screen, pixmap, event, NULL, FALSE,
                            ms_present_flip_handler, ms_present_flip_abort,
-                           "Present-unflip")) {
+                           "Present-unflip", FALSE, &deferred)) {
+            return;
+        }
+
+        if (deferred) {
             return;
         }
     }
 
-    ms->drmmode.present_flipping = FALSE;
+    ms_present_unflip_fallback(screen, event_id, old_fb_id);
+}
 
-    for (i = 0; i < config->num_crtc; i++) {
-        xf86CrtcPtr crtc = config->crtc[i];
-        drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+/*
+ * Queue a flip back to the normal frame buffer. If an accepted physical
+ * pageflip cannot yet be drained, retain the Present event ID and retry from
+ * the BlockHandler rather than leaving Present permanently wedged.
+ */
+static void ms_present_unflip(ScreenPtr screen, uint64_t event_id)
+{
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingPtr ms = modesettingPTR(scrn);
 
-        if (!crtc->enabled)
-            continue;
-
-        /* info->drmmode.fb_id still points to the FB for the last flipped BO.
-         * Clear it, drmmode_set_mode_major will re-create it
-         */
-        if (drmmode_crtc->drmmode->fb_id) {
-            drmModeRmFB(drmmode_crtc->drmmode->fd, drmmode_crtc->drmmode->fb_id);
-            drmmode_crtc->drmmode->fb_id = 0;
-        }
-
-        if (drmmode_crtc->dpms_mode == DPMSModeOn)
-            crtc->funcs->set_mode_major(crtc, &crtc->mode, crtc->rotation,
-                                        crtc->x, crtc->y);
-        else
-            drmmode_crtc->need_modeset = TRUE;
+    if (ms->closing) {
+        return;
     }
 
-    present_event_notify(event_id, 0, 0);
+    if (!scrn->vtSema || !ms_ent_priv(scrn)->has_drm_master ||
+        !ms_drain_drm_pageflips_nonblock(screen)) {
+        ms->pending_unflip_event_id = event_id;
+        ms->pending_unflip_old_fb_id = 0;
+        ms->pending_unflip_fallback = false;
+        if (!scrn->vtSema) {
+            DebugPresent(("deferring Present unflip until VT is active\n"));
+        } else if (!ms_ent_priv(scrn)->has_drm_master) {
+            xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                       "DRM master unavailable; deferring Present unflip\n");
+        } else {
+            xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                       "DRM pageflips pending; deferring Present unflip\n");
+        }
+        return;
+    }
+
+    ms_present_unflip_continue(screen, event_id);
+}
+
+void ms_present_retry_unflip(ScreenPtr screen)
+{
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingPtr ms = modesettingPTR(scrn);
+    uint64_t event_id = ms->pending_unflip_event_id;
+    uint32_t old_fb_id = ms->pending_unflip_old_fb_id;
+    bool fallback = ms->pending_unflip_fallback;
+
+    if (!event_id || ms->closing || !scrn->vtSema ||
+        !ms_ent_priv(scrn)->has_drm_master ||
+        !ms_drain_drm_pageflips_nonblock(screen)) {
+        return;
+    }
+
+    ms->pending_unflip_event_id = 0;
+    ms->pending_unflip_old_fb_id = 0;
+    ms->pending_unflip_fallback = false;
+
+    if (fallback) {
+        ms_present_unflip_fallback(screen, event_id, old_fb_id);
+    } else {
+        ms_present_unflip_continue(screen, event_id);
+    }
 }
 #endif
 

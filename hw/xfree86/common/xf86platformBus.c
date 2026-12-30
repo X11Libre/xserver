@@ -95,13 +95,24 @@ int
 xf86_remove_platform_device(int dev_index)
 {
     int j;
+    bool was_primary = primaryBus.type == BUS_PLATFORM &&
+        primaryBus.id.plat == xf86_platform_devices[dev_index];
+
+    if (was_primary) {
+        primaryBus.type = BUS_NONE;
+        primaryBus.id.plat = NULL;
+    }
 
     config_odev_free_attributes(xf86_platform_devices[dev_index]->attribs);
     free(xf86_platform_devices[dev_index]);
 
-    for (j = dev_index; j < xf86_num_platform_devices - 1; j++)
+    for (j = dev_index; j < xf86_num_platform_devices - 1; j++) {
         xf86_platform_devices[j] = xf86_platform_devices[j + 1];
+    }
     xf86_num_platform_devices--;
+    if (was_primary) {
+        xf86platformPrimary();
+    }
     return 0;
 }
 
@@ -514,14 +525,23 @@ xf86ClaimPlatformSlot(struct xf86_platform_device * d, DriverPtr drvp,
 static int
 xf86UnclaimPlatformSlot(struct xf86_platform_device *d, GDevPtr dev)
 {
-    int i;
+    int i, j;
 
     for (i = 0; i < xf86NumEntities; i++) {
         const EntityPtr p = xf86Entities[i];
 
         if ((p->bus.type == BUS_PLATFORM) && (p->bus.id.plat == d)) {
-            if (dev)
-                xf86RemoveDevFromEntity(i, dev);
+            if (dev) {
+                for (j = 0; j < p->numInstances; j++) {
+                    if (p->devices[j] == dev) {
+                        xf86RemoveDevFromEntity(i, dev);
+                        break;
+                    }
+                }
+                if (p->numInstances) {
+                    return 0;
+                }
+            }
             p->bus.type = BUS_NONE;
             return 0;
         }
@@ -875,60 +895,90 @@ xf86platformRemoveDevice(int index)
 {
     EntityPtr entity;
     int ent_num, i, j, scrnum;
-    bool found;
+    bool found, removed = FALSE;
+    bool *changed_screens = NULL;
 
     for (ent_num = 0; ent_num < xf86NumEntities; ent_num++) {
         entity = xf86Entities[ent_num];
         if (entity->bus.type == BUS_PLATFORM &&
-            entity->bus.id.plat == xf86_platform_devices[index])
+            entity->bus.id.plat == xf86_platform_devices[index]) {
             break;
+        }
     }
-    if (ent_num == xf86NumEntities)
+    if (ent_num == xf86NumEntities) {
+        xf86_remove_platform_device(index);
         goto out;
+    }
 
-    found = FALSE;
-    for (i = 0; i < xf86NumGPUScreens; i++) {
-        for (j = 0; j < xf86GPUScreens[i]->numEntities; j++)
+    changed_screens = calloc(xf86NumScreens, sizeof(*changed_screens));
+    for (i = 0; i < xf86NumGPUScreens;) {
+        found = FALSE;
+        for (j = 0; j < xf86GPUScreens[i]->numEntities; j++) {
             if (xf86GPUScreens[i]->entityList[j] == ent_num) {
                 found = TRUE;
                 break;
             }
-        if (found)
-            break;
+        }
+        if (!found) {
+            i++;
+            continue;
+        }
+
+        scrnum = xf86GPUScreens[i]->confScreen->screennum;
+        xf86_platform_devices[index]->flags |= XF86_PDEV_REMOVING;
+        if (changed_screens) {
+            changed_screens[scrnum] = TRUE;
+        }
+        removed = TRUE;
+
+        dixScreenRaiseClose(xf86GPUScreens[i]->pScreen);
+
+        RemoveGPUScreen(xf86GPUScreens[i]->pScreen);
+        xf86DeleteScreen(xf86GPUScreens[i]);
+        if (!changed_screens) {
+            RRResourcesChanged(xf86Screens[scrnum]->pScreen);
+            RRTellChanged(xf86Screens[scrnum]->pScreen);
+        }
     }
-    if (!found) {
+    if (!removed) {
         ErrorF("failed to find screen to remove\n");
         goto out;
     }
 
-    scrnum = xf86GPUScreens[i]->confScreen->screennum;
-
-    dixScreenRaiseClose(xf86GPUScreens[i]->pScreen);
-
-    RemoveGPUScreen(xf86GPUScreens[i]->pScreen);
-    xf86DeleteScreen(xf86GPUScreens[i]);
-
     xf86UnclaimPlatformSlot(xf86_platform_devices[index], NULL);
-
     xf86_remove_platform_device(index);
 
-    RRResourcesChanged(xf86Screens[scrnum]->pScreen);
-    RRTellChanged(xf86Screens[scrnum]->pScreen);
+    if (changed_screens) {
+        for (i = 0; i < xf86NumScreens; i++) {
+            if (!changed_screens[i]) {
+                continue;
+            }
+            RRResourcesChanged(xf86Screens[i]->pScreen);
+            RRTellChanged(xf86Screens[i]->pScreen);
+        }
+    }
  out:
+    free(changed_screens);
     return;
 }
-
 /* called on return from VT switch to find any new devices */
 void xf86platformVTProbe(void)
 {
     int i;
 
-    for (i = 0; i < xf86_num_platform_devices; i++) {
-        if (!(xf86_platform_devices[i]->flags & XF86_PDEV_UNOWNED))
+    for (i = 0; i < xf86_num_platform_devices;) {
+        int old_num_devices = xf86_num_platform_devices;
+
+        if (!(xf86_platform_devices[i]->flags & XF86_PDEV_UNOWNED)) {
+            i++;
             continue;
+        }
 
         xf86_platform_devices[i]->flags &= ~XF86_PDEV_UNOWNED;
         xf86PlatformReprobeDevice(i, xf86_platform_devices[i]->attribs);
+        if (xf86_num_platform_devices == old_num_devices) {
+            i++;
+        }
     }
 }
 

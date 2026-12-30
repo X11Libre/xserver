@@ -31,6 +31,7 @@
 
 #include <stdbool.h>
 #include <assert.h>
+#include <stdlib.h>
 #include <errno.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
@@ -60,11 +61,148 @@
 #include <X11/extensions/dpmsconst.h>
 
 #include "driver.h"
+#include "pageflip_retirement.h"
+#include "pageflip_state.h"
 
 static Bool drmmode_xf86crtc_resize(ScrnInfoPtr scrn, int width, int height);
 static PixmapPtr drmmode_create_pixmap_header(ScreenPtr pScreen, int width, int height,
                                               int depth, int bitsPerPixel, int devKind,
                                               void *pPixData);
+
+struct ms_drm_retired_fb {
+    struct xorg_list list;
+    uint32_t fb_id;
+    uint64_t stream_id;
+};
+
+/* Query the framebuffer currently bound to a CRTC for retirement checks. */
+static bool ms_drm_query_crtc_fb(void *data, uint32_t crtc_id, uint32_t *fb_id)
+{
+    modesettingEntPtr entity = data;
+    drmModeCrtcPtr crtc = drmModeGetCrtc(entity->fd, crtc_id);
+
+    if (!crtc) {
+        return false;
+    }
+
+    *fb_id = crtc->buffer_id;
+    drmModeFreeCrtc(crtc);
+    return true;
+}
+
+/* Query the framebuffer currently bound to a plane for retirement checks. */
+static bool ms_drm_query_plane_fb(void *data, uint32_t plane_id, uint32_t *fb_id)
+{
+    modesettingEntPtr entity = data;
+    drmModePlanePtr plane = drmModeGetPlane(entity->fd, plane_id);
+
+    if (!plane) {
+        return false;
+    }
+
+    *fb_id = plane->fb_id;
+    drmModeFreePlane(plane);
+    return true;
+}
+
+static const struct ms_pageflip_retirement_ops ms_drm_retirement_ops = {
+    .get_crtc_fb = ms_drm_query_crtc_fb,
+    .get_plane_fb = ms_drm_query_plane_fb,
+};
+
+/*
+ * The FB object pins its GEM objects in the kernel. Keep the FB registered
+ * until neither a current CRTC/plane nor a queued pageflip can use it.
+ */
+void ms_drm_retire_fbs(modesettingEntPtr entity)
+{
+    drmModeResPtr resources;
+    drmModePlaneResPtr plane_resources;
+    struct ms_drm_retired_fb *retired, *tmp;
+
+    if (entity->fd_ref <= 0 || xorg_list_is_empty(&entity->retired_fbs)) {
+        return;
+    }
+
+    resources = drmModeGetResources(entity->fd);
+    if (!resources) {
+        return;
+    }
+
+    plane_resources = drmModeGetPlaneResources(entity->fd);
+    if (!plane_resources) {
+        drmModeFreeResources(resources);
+        return;
+    }
+
+    xorg_list_for_each_entry_safe(retired, tmp, &entity->retired_fbs, list) {
+        enum ms_pageflip_retirement_result result;
+
+        result = ms_pageflip_fb_retirement_check(
+            retired->stream_id == entity->drm_stream_id,
+            ms_drm_entity_crtc_uses_fb(entity, retired->fb_id),
+            ms_drm_entity_has_pending_fb(entity, retired->fb_id),
+            retired->fb_id, resources->crtcs, resources->count_crtcs,
+            plane_resources->planes, plane_resources->count_planes,
+            &ms_drm_retirement_ops, entity);
+        if (result != MS_PAGEFLIP_RETIREMENT_READY) {
+            continue;
+        }
+
+        if (drmModeRmFB(entity->fd, retired->fb_id) == 0 || errno == ENOENT) {
+            xorg_list_del(&retired->list);
+            free(retired);
+        }
+    }
+
+    drmModeFreePlaneResources(plane_resources);
+    drmModeFreeResources(resources);
+}
+
+/*
+ * The final DRM fd close releases every framebuffer registration owned by
+ * that file. Forget the userspace retirement bookkeeping without issuing
+ * DRM ioctls against a descriptor that has already been closed.
+ */
+void ms_drm_forget_retired_fbs(modesettingEntPtr entity)
+{
+    struct ms_drm_retired_fb *retired, *tmp;
+
+    xorg_list_for_each_entry_safe(retired, tmp, &entity->retired_fbs, list) {
+        xorg_list_del(&retired->list);
+        free(retired);
+    }
+}
+
+void ms_drm_retire_fb(modesettingEntPtr entity, uint32_t fb_id)
+{
+    struct ms_drm_retired_fb *retired;
+
+    if (!fb_id) {
+        return;
+    }
+
+    xorg_list_for_each_entry(retired, &entity->retired_fbs, list) {
+        if (retired->fb_id == fb_id &&
+            retired->stream_id == entity->drm_stream_id) {
+            ms_drm_retire_fbs(entity);
+            return;
+        }
+    }
+
+    retired = calloc(1, sizeof(*retired));
+    if (!retired) {
+        xf86Msg(X_WARNING,
+                "modesetting: unable to track FB %u for retirement; "
+                "keeping it registered until DRM fd close\n", fb_id);
+        return;
+    }
+
+    retired->fb_id = fb_id;
+    retired->stream_id = entity->drm_stream_id;
+    xorg_list_append(&retired->list, &entity->retired_fbs);
+    ms_drm_retire_fbs(entity);
+}
 
 static const struct drm_color_ctm ctm_identity = { {
     1ULL << 32, 0, 0,
@@ -741,8 +879,15 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
     }
 
     if (ret == 0)
-        drmModeAtomicCommit(ms->fd, req, mode_flags, NULL);
+        ret = drmModeAtomicCommit(ms->fd, req, mode_flags, NULL);
     drmModeAtomicFree(req);
+
+    if (ret == 0) {
+        modesettingEntPtr entity = ms_ent_priv(scrn);
+
+        ms_drm_entity_refresh_scanout(entity);
+        ms_drm_retire_fbs(entity);
+    }
 
     ms->pending_modeset = TRUE;
     xf86DPMSSet(scrn, dpms, flags);
@@ -755,12 +900,22 @@ drmmode_output_disable(xf86OutputPtr output)
     modesettingPtr ms = modesettingPTR(output->scrn);
     drmmode_output_private_ptr drmmode_output = output->driver_private;
     xf86CrtcPtr crtc = drmmode_output->current_crtc;
-    drmModeAtomicReq *req = drmModeAtomicAlloc();
+    drmModeAtomicReq *req;
     uint32_t flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
     int ret = 0;
 
     assert(ms->atomic_modeset);
 
+    if ((ms->drmmode.pageflip_pending ||
+         !xorg_list_is_empty(&ms_ent_priv(output->scrn)->pending_flips)) &&
+        !ms->pending_modeset &&
+        !ms_drain_drm_events(xf86ScrnToScreen(output->scrn))) {
+        xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
+                   "unable to drain DRM events; skipping output disable\n");
+        return -1;
+    }
+
+    req = drmModeAtomicAlloc();
     if (!req)
         return 1;
 
@@ -772,8 +927,13 @@ drmmode_output_disable(xf86OutputPtr output)
     if (ret == 0)
         ret = drmModeAtomicCommit(ms->fd, req, flags, NULL);
 
-    if (ret == 0)
+    if (ret == 0) {
+        modesettingEntPtr entity = ms_ent_priv(output->scrn);
+
         drmmode_output->current_crtc = NULL;
+        ms_drm_entity_refresh_scanout(entity);
+        ms_drm_retire_fbs(entity);
+    }
 
     drmModeAtomicFree(req);
     return ret;
@@ -784,12 +944,13 @@ drmmode_crtc_disable(xf86CrtcPtr crtc)
 {
     modesettingPtr ms = modesettingPTR(crtc->scrn);
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
-    drmModeAtomicReq *req = drmModeAtomicAlloc();
+    drmModeAtomicReq *req;
     uint32_t flags = DRM_MODE_ATOMIC_ALLOW_MODESET;
     int ret = 0;
 
     assert(ms->atomic_modeset);
 
+    req = drmModeAtomicAlloc();
     if (!req)
         return 1;
 
@@ -802,6 +963,9 @@ drmmode_crtc_disable(xf86CrtcPtr crtc)
         ret = drmModeAtomicCommit(ms->fd, req, flags, NULL);
 
     drmModeAtomicFree(req);
+    if (ret == 0) {
+        ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
+    }
     return ret;
 }
 
@@ -923,6 +1087,9 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
         }
 
         drmModeAtomicFree(req);
+        if (ret == 0 && !test_only) {
+            ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
+        }
         return ret;
     }
 
@@ -957,6 +1124,9 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
     drmmode_set_ctm(crtc, ctm);
 
     free(output_ids);
+    if (ret == 0) {
+        ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
+    }
     return ret;
 }
 
@@ -998,6 +1168,7 @@ drmmode_crtc_flip(xf86CrtcPtr crtc, uint32_t fb_id, int x, int y,
             return ret;
         }
 
+        ms_drm_entity_refresh_scanout(ms_ent_priv(crtc->scrn));
         drmmode_crtc->src_x = x;
         drmmode_crtc->src_y = y;
     }
@@ -1031,6 +1202,10 @@ drmmode_SharedPixmapPresent(PixmapPtr ppix, xf86CrtcPtr crtc,
                             drmmode_ptr drmmode)
 {
     ScreenPtr primary = crtc->randr_crtc->pScreen->current_primary;
+
+    if (!crtc->scrn->vtSema || !ms_ent_priv(crtc->scrn)->has_drm_master) {
+        return FALSE;
+    }
 
     if (primary->PresentSharedPixmap(ppix)) {
         /* Success, queue flip to back target */
@@ -1105,6 +1280,9 @@ drmmode_SharedPixmapPresentOnVBlank(PixmapPtr ppix, xf86CrtcPtr crtc,
                                     drmmode_ptr drmmode)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+    if (!crtc->scrn->vtSema || !ms_ent_priv(crtc->scrn)->has_drm_master)
+        return FALSE;
     msPixmapPrivPtr ppriv = msGetPixmapPriv(drmmode, ppix);
     struct vblank_event_args *event_args;
 
@@ -1137,8 +1315,10 @@ drmmode_SharedPixmapFlip(PixmapPtr frontTarget, xf86CrtcPtr crtc,
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     msPixmapPrivPtr ppriv_front = msGetPixmapPriv(drmmode, frontTarget);
-
     struct vblank_event_args *event_args;
+
+    if (!crtc->scrn->vtSema || !ms_ent_priv(crtc->scrn)->has_drm_master)
+        return FALSE;
 
     event_args = calloc(1, sizeof(*event_args));
     if (!event_args)
@@ -1150,10 +1330,33 @@ drmmode_SharedPixmapFlip(PixmapPtr frontTarget, xf86CrtcPtr crtc,
     event_args->drmmode = drmmode;
     event_args->flip = TRUE;
 
+    if (!drmmode_crtc->prime_pixmap) {
+        free(event_args);
+        return FALSE;
+    }
+
+    msPixmapPrivPtr ppriv_back = msGetPixmapPriv(drmmode,
+                                                  drmmode_crtc->prime_pixmap);
+    if (!ppriv_back) {
+        free(event_args);
+        return FALSE;
+    }
+
     ppriv_front->flip_seq =
         ms_drm_queue_alloc(crtc, event_args,
                            drmmode_SharedPixmapVBlankEventHandler,
                            drmmode_SharedPixmapVBlankEventAbort);
+    if (!ppriv_front->flip_seq) {
+        free(event_args);
+        return FALSE;
+    }
+
+    if (!ms_drm_queue_prepare_pageflip(crtc, ppriv_front->flip_seq,
+                                       ppriv_back->fb_id, ppriv_front->fb_id,
+                                       FALSE)) {
+        ms_drm_abort_seq(crtc->scrn, ppriv_front->flip_seq);
+        return FALSE;
+    }
 
     if (drmModePageFlip(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
                         ppriv_front->fb_id, DRM_MODE_PAGE_FLIP_EVENT,
@@ -1162,6 +1365,7 @@ drmmode_SharedPixmapFlip(PixmapPtr frontTarget, xf86CrtcPtr crtc,
         return FALSE;
     }
 
+    ms_drm_queue_mark_kernel_queued(crtc->scrn, ppriv_front->flip_seq);
     return TRUE;
 }
 
@@ -1318,14 +1522,29 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
 
     /* XXX Check if DPMS mode is already the right one */
 
+    if (mode != DPMSModeOn && !ms->pending_modeset &&
+        (ms->drmmode.pageflip_pending ||
+         !xorg_list_is_empty(&ms_ent_priv(crtc->scrn)->pending_flips)) &&
+        !ms_drain_drm_events(xf86ScrnToScreen(crtc->scrn))) {
+        xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
+                   "unable to drain DRM events; skipping CRTC DPMS change\n");
+        return;
+    }
+
     drmmode_crtc->dpms_mode = mode;
 
     if (ms->atomic_modeset) {
-        if (mode != DPMSModeOn && !ms->pending_modeset)
-            drmmode_crtc_disable(crtc);
-    } else if (crtc->enabled == FALSE) {
-        drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
-                       0, 0, 0, NULL, 0, NULL);
+        if (mode != DPMSModeOn && !ms->pending_modeset &&
+            drmmode_crtc_disable(crtc) == 0) {
+            ms_drm_retire_fbs(ms_ent_priv(crtc->scrn));
+        }
+    } else if (crtc->enabled == FALSE &&
+               drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
+                              0, 0, 0, NULL, 0, NULL) == 0) {
+        modesettingEntPtr entity = ms_ent_priv(crtc->scrn);
+
+        ms_drm_entity_refresh_scanout(entity);
+        ms_drm_retire_fbs(entity);
     }
 }
 
@@ -1534,24 +1753,37 @@ drmmode_create_tearfree_shadow(xf86CrtcPtr crtc)
     return TRUE;
 }
 
-static void drmmmode_prepare_modeset(ScrnInfoPtr scrn)
+static bool drmmmode_prepare_modeset(ScrnInfoPtr scrn)
 {
     ScreenPtr pScreen = scrn->pScreen;
     modesettingPtr ms = modesettingPTR(scrn);
+    modesettingEntPtr ms_ent = ms_ent_priv(scrn);
 
-    if (!ms->drmmode.present_flipping || ms->drmmode.pending_modeset)
-        return;
+    if (!ms_pageflip_modeset_needs_drain(
+            ms->drmmode.pending_modeset, ms->drmmode.present_flipping,
+            ms->drmmode.pageflip_pending,
+            !xorg_list_is_empty(&ms_ent->pending_flips))) {
+        return true;
+    }
 
     /*
-     * Force present to unflip everything before we might
-     * try lighting up new displays. This makes sure fancy
-     * modifiers can't cause the modeset to fail.
+     * Force Present to unflip everything before lighting up new displays.
+     * A partially submitted pageflip has already fallen back in Present, so
+     * only drain its accepted KMS events before changing scanout.
      */
-    ms->drmmode.pending_modeset = TRUE;
-    present_check_flips(pScreen->root);
-    ms->drmmode.pending_modeset = FALSE;
+    if (ms->drmmode.present_flipping) {
+        ms->drmmode.pending_modeset = TRUE;
+        present_check_flips(pScreen->root);
+        ms->drmmode.pending_modeset = FALSE;
+    }
 
-    ms_drain_drm_events(pScreen);
+    if (!ms_drain_drm_events(pScreen)) {
+        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                   "unable to drain DRM events; skipping modeset\n");
+        return false;
+    }
+
+    return true;
 }
 
 static Bool
@@ -1569,8 +1801,8 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
     bool can_test;
     int i;
 
-    if (mode)
-        drmmmode_prepare_modeset(crtc->scrn);
+    if (mode && !drmmmode_prepare_modeset(crtc->scrn))
+        return FALSE;
 
     saved_mode = crtc->mode;
     saved_x = crtc->x;
@@ -1634,6 +1866,8 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
     }
 
  done:
+    ms_drm_retire_fbs(ms_ent_priv(crtc->scrn));
+
     if (!ret) {
         crtc->x = saved_x;
         crtc->y = saved_y;
@@ -2074,9 +2308,18 @@ drmmode_hide_cursor(xf86CrtcPtr crtc)
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmmode_ptr drmmode = drmmode_crtc->drmmode;
 
+    if (!drmmode_crtc->cursor_up)
+        return;
+
+    if (drmModeSetCursor(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id, 0,
+                         drmmode_crtc->cursor_width,
+                         drmmode_crtc->cursor_height) != 0) {
+        xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
+                   "Failed to disable hardware cursor: %s\n", strerror(errno));
+        return;
+    }
+
     drmmode_crtc->cursor_up = FALSE;
-    drmModeSetCursor(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id, 0,
-                     drmmode_crtc->cursor_width, drmmode_crtc->cursor_height);
 }
 
 static Bool
@@ -2151,7 +2394,7 @@ drmmode_set_target_scanout_pixmap_gpu(xf86CrtcPtr crtc, PixmapPtr ppix,
     if (*target) {
         PixmapStopDirtyTracking(&(*target)->drawable, screenpix);
         if (drmmode->fb_id) {
-            drmModeRmFB(drmmode->fd, drmmode->fb_id);
+            ms_drm_retire_fb(ms_ent_priv(crtc->scrn), drmmode->fb_id);
             drmmode->fb_id = 0;
         }
         drmmode_crtc->prime_pixmap_x = 0;
@@ -2205,7 +2448,7 @@ drmmode_set_target_scanout_pixmap_cpu(xf86CrtcPtr crtc, PixmapPtr ppix,
 
     if (*target) {
         ppriv = msGetPixmapPriv(drmmode, *target);
-        drmModeRmFB(drmmode->fd, ppriv->fb_id);
+        ms_drm_retire_fb(ms_ent_priv(crtc->scrn), ppriv->fb_id);
         ppriv->fb_id = 0;
         if (ppriv->secondary_damage) {
             DamageUnregister(ppriv->secondary_damage);
@@ -2410,7 +2653,7 @@ drmmode_shadow_fb_destroy(xf86CrtcPtr crtc, PixmapPtr pixmap,
     dixDestroyPixmap(pixmap, 0);
 
     if (data) {
-        drmModeRmFB(drmmode->fd, *fb_id);
+        ms_drm_retire_fb(ms_ent_priv(crtc->scrn), *fb_id);
         *fb_id = 0;
 
         drmmode_bo_destroy(drmmode, bo);
@@ -3323,15 +3566,17 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
 
     /* XXX Check if DPMS mode is already the right one */
 
-    drmmode_output->dpms = mode;
-
     if (ms->atomic_modeset) {
-        if (mode != DPMSModeOn && !ms->pending_modeset)
-            drmmode_output_disable(output);
+        if (mode != DPMSModeOn && !ms->pending_modeset &&
+            drmmode_output_disable(output) != 0) {
+            return;
+        }
     } else {
         drmModeConnectorSetProperty(drmmode->fd, koutput->connector_id,
                                     drmmode_output->dpms_enum_id, mode);
     }
+
+    drmmode_output->dpms = mode;
 
     if (crtc) {
         drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
@@ -4057,7 +4302,7 @@ drmmode_xf86crtc_resize(ScrnInfoPtr scrn, int width, int height)
     }
 
     if (old_fb_id)
-        drmModeRmFB(drmmode->fd, old_fb_id);
+        ms_drm_retire_fb(ms_ent_priv(scrn), old_fb_id);
 
     drmmode_bo_destroy(drmmode, old_front);
 
@@ -4319,9 +4564,31 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
 {
     xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(pScrn);
     bool success = TRUE;
+    bool saved_pending_modeset = drmmode->pending_modeset;
     int c;
 
-    drmmmode_prepare_modeset(pScrn);
+    for (c = 0; c < config->num_crtc; c++) {
+        xf86CrtcPtr crtc = config->crtc[c];
+        drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+        if (ms_pageflip_shared_pixmap_should_reset(
+                set_hw, drmmode_crtc->enable_flipping,
+                drmmode_crtc->flipping_active)) {
+            drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
+        }
+    }
+
+    if (!drmmmode_prepare_modeset(pScrn))
+        return FALSE;
+
+    /*
+     * A successful CRTC modeset re-arms its PRIME flip immediately. Keep
+     * the batch guard set until every CRTC has been restored, otherwise the
+     * next CRTC's prepare step can wait on a flip that just re-armed.
+     */
+    if (set_hw) {
+        drmmode->pending_modeset = TRUE;
+    }
 
     for (c = 0; c < config->num_crtc; c++) {
         xf86CrtcPtr crtc = config->crtc[c];
@@ -4331,9 +4598,10 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
 
         /* Skip disabled CRTCs */
         if (!crtc->enabled) {
-            if (set_hw) {
+            if (set_hw &&
                 drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
-                               0, 0, 0, NULL, 0, NULL);
+                               0, 0, 0, NULL, 0, NULL) == 0) {
+                ms_drm_entity_refresh_scanout(ms_ent_priv(pScrn));
             }
             continue;
         }
@@ -4357,8 +4625,10 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
             DisplayModePtr mode =
                 xf86OutputFindClosestMode(output, pScrn->currentMode);
 
-            if (!mode)
+            if (!mode) {
+                drmmode->pending_modeset = saved_pending_modeset;
                 return FALSE;
+            }
             crtc->desiredMode = *mode;
             crtc->desiredRotation = RR_Rotate_0;
             crtc->desiredX = 0;
@@ -4369,9 +4639,10 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
             if (!crtc->funcs->
                 set_mode_major(crtc, &crtc->desiredMode, crtc->desiredRotation,
                                crtc->desiredX, crtc->desiredY)) {
-                if (!ign_err)
+                if (!ign_err) {
+                    drmmode->pending_modeset = saved_pending_modeset;
                     return FALSE;
-                else {
+                } else {
                     success = FALSE;
                     crtc->enabled = FALSE;
                     xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
@@ -4384,10 +4655,14 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
             crtc->rotation = crtc->desiredRotation;
             crtc->x = crtc->desiredX;
             crtc->y = crtc->desiredY;
-            if (!xf86CrtcRotate(crtc))
+            if (!xf86CrtcRotate(crtc)) {
+                drmmode->pending_modeset = saved_pending_modeset;
                 return FALSE;
+            }
         }
     }
+
+    drmmode->pending_modeset = saved_pending_modeset;
 
     /* Validate leases on VT re-entry */
     drmmode_validate_leases(pScrn);
@@ -4950,7 +5225,7 @@ drmmode_free_bos(ScrnInfoPtr pScrn, drmmode_ptr drmmode)
     int i;
 
     if (drmmode->fb_id) {
-        drmModeRmFB(drmmode->fd, drmmode->fb_id);
+        ms_drm_retire_fb(ms_ent_priv(pScrn), drmmode->fb_id);
         drmmode->fb_id = 0;
     }
 
@@ -4959,6 +5234,14 @@ drmmode_free_bos(ScrnInfoPtr pScrn, drmmode_ptr drmmode)
     for (i = 0; i < xf86_config->num_crtc; i++) {
         xf86CrtcPtr crtc = xf86_config->crtc[i];
         drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+        if (drmmode_crtc->cursor_up) {
+            drmmode_hide_cursor(crtc);
+            if (drmmode_crtc->cursor_up) {
+                xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+                           "Hardware cursor could not be disabled before BO teardown\n");
+            }
+        }
 
         drmmode_bo_destroy(drmmode, drmmode_crtc->cursor.bo);
         drmmode_destroy_tearfree_shadow(crtc);

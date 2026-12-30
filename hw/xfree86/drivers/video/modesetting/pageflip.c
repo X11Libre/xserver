@@ -30,6 +30,7 @@
 #include <xf86drm.h>
 
 #include "driver.h"
+#include "pageflip_state.h"
 #include "drmmode_bo.h"
 
 /*
@@ -43,6 +44,7 @@ ms_flush_drm_events_timeout(ScreenPtr screen, int timeout)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
+    modesettingEntPtr ms_ent = ms_ent_priv(scrn);
 
     struct pollfd p = { .fd = ms->fd, .events = POLLIN };
     int r;
@@ -57,8 +59,19 @@ ms_flush_drm_events_timeout(ScreenPtr screen, int timeout)
     if (r <= 0)
         return r;
 
+    /* drmHandleEvent() returns success when no data is available.  A poll
+     * error/hangup without readable data would otherwise leave a pending
+     * pageflip in the drain loop forever.
+     */
+    if (!(p.revents & POLLIN)) {
+        errno = EIO;
+        return -1;
+    }
+
     /* Try to handle the event.  If there was an error, return it. */
-    r = drmHandleEvent(ms->fd, &ms->event_context);
+    r = drmHandleEvent(ms->fd, &ms_ent->event_context);
+    if (r < 0 && (errno == EINTR || errno == EAGAIN))
+        return 0;
     if (r < 0)
         return r;
 
@@ -72,11 +85,62 @@ ms_flush_drm_events(ScreenPtr screen)
     return ms_flush_drm_events_timeout(screen, 0);
 }
 
-void
-ms_drain_drm_events(ScreenPtr screen)
+bool ms_drain_drm_events(ScreenPtr screen)
 {
-    while (!ms_drm_queue_is_empty())
-        ms_flush_drm_events_timeout(screen, -1);
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingEntPtr ms_ent = ms_ent_priv(scrn);
+
+    while (!ms_drm_queue_is_empty(ms_ent) ||
+           !xorg_list_is_empty(&ms_ent->pending_flips)) {
+        if (ms_flush_drm_events_timeout(screen, -1) < 0) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+/*
+ * Drain accepted KMS pageflips before relinquishing DRM master. Unlike the
+ * general event drain, this leaves unrelated future vblank requests queued.
+ */
+void ms_drain_drm_pageflips(ScreenPtr screen)
+{
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingEntPtr ms_ent = ms_ent_priv(scrn);
+
+    while (!xorg_list_is_empty(&ms_ent->pending_flips)) {
+        if (ms_flush_drm_events_timeout(screen, -1) < 0) {
+            /*
+             * Keep the physical records and their FB references: the fd may
+             * still own a live event stream, even though it cannot be drained
+             * now. Completion or final fd close will release this state.
+             */
+            xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                       "failed to drain pending DRM pageflips before leaving VT\n");
+            return;
+        }
+    }
+}
+
+/*
+ * Process currently readable DRM events while waiting for accepted pageflips.
+ * Unlike the blocking drain used for VT handoff, this can be called from the
+ * BlockHandler without stalling the server when no completion is ready.
+ */
+bool ms_drain_drm_pageflips_nonblock(ScreenPtr screen)
+{
+    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
+    modesettingEntPtr ms_ent = ms_ent_priv(scrn);
+    int ret;
+
+    while (!xorg_list_is_empty(&ms_ent->pending_flips)) {
+        ret = ms_flush_drm_events(screen);
+        if (ret <= 0)
+            return false;
+    }
+
+    return true;
 }
 
 #ifdef GLAMOR
@@ -93,11 +157,16 @@ struct ms_flipdata {
     void *event;
     ms_pageflip_handler_proc event_handler;
     ms_pageflip_abort_proc abort_handler;
-    /* number of CRTC events referencing this */
-    int flip_count;
+    /* Object references: one local reference plus one per queued CRTC. */
+    int ref_count;
+    /* Outstanding logical callbacks and their independent completion state. */
+    struct ms_pageflip_state state;
     uint64_t fe_msc;
     uint64_t fe_usec;
     uint32_t old_fb_id;
+    uint32_t new_fb_id;
+    bool rollback_partial;
+    bool physical_pageflip;
 };
 
 /*
@@ -113,10 +182,14 @@ struct ms_crtc_pageflip {
     uint32_t tearfree_seq;
 };
 
+static void ms_flipdata_put(struct ms_flipdata *flipdata)
+{
+    if (--flipdata->ref_count == 0)
+        free(flipdata);
+}
+
 /**
- * Free an ms_crtc_pageflip.
- *
- * Drops the reference count on the flipdata.
+ * Free an ms_crtc_pageflip and drop its flipdata reference.
  */
 static void
 ms_pageflip_free(struct ms_crtc_pageflip *flip)
@@ -124,72 +197,164 @@ ms_pageflip_free(struct ms_crtc_pageflip *flip)
     struct ms_flipdata *flipdata = flip->flipdata;
 
     free(flip);
-    if (--flipdata->flip_count > 0)
+    ms_flipdata_put(flipdata);
+}
+
+/*
+ * Restore scanout after a partially submitted multi-CRTC pageflip.
+ */
+static void
+ms_pageflip_restore_old_fb(struct ms_flipdata *flipdata)
+{
+    ScrnInfoPtr scrn = xf86ScreenToScrn(flipdata->screen);
+    modesettingPtr ms = modesettingPTR(scrn);
+    xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(scrn);
+    int i;
+
+    if (ms->drmmode.fb_id != flipdata->new_fb_id) {
+        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                   "pageflip: framebuffer changed before partial-flip rollback\n");
+        ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->old_fb_id);
+        ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->new_fb_id);
         return;
-    free(flipdata);
+    }
+
+    ms->drmmode.fb_id = flipdata->old_fb_id;
+
+    if (!scrn->vtSema || !ms_ent_priv(scrn)->has_drm_master) {
+        for (i = 0; i < config->num_crtc; i++) {
+            drmmode_crtc_private_ptr drmmode_crtc =
+                config->crtc[i]->driver_private;
+
+            if (config->crtc[i]->enabled) {
+                drmmode_crtc->need_modeset = TRUE;
+            }
+        }
+
+        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                   "pageflip: deferring partial rollback until VT and DRM master are active\n");
+        ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->new_fb_id);
+        return;
+    }
+
+    for (i = 0; i < config->num_crtc; i++) {
+        xf86CrtcPtr crtc = config->crtc[i];
+        drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+        if (!crtc->enabled) {
+            continue;
+        }
+
+        if (drmmode_crtc->dpms_mode == DPMSModeOn) {
+            if (!crtc->funcs->set_mode_major(crtc, &crtc->mode,
+                                             crtc->rotation, crtc->x, crtc->y)) {
+                xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                           "pageflip: failed to restore CRTC %d after partial submission\n",
+                           i);
+            }
+        } else {
+            drmmode_crtc->need_modeset = TRUE;
+        }
+    }
+
+    ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->new_fb_id);
+}
+
+/*
+ * Complete the logical event only after submission has finished and every
+ * per-CRTC callback has either completed or been aborted.
+ */
+static void ms_pageflip_maybe_finish(struct ms_flipdata *flipdata)
+{
+    enum ms_pageflip_state_result result;
+    modesettingPtr ms;
+
+    result = ms_pageflip_state_finish(&flipdata->state);
+    if (result == MS_PAGEFLIP_STATE_WAIT ||
+        result == MS_PAGEFLIP_STATE_NO_SUBMISSION) {
+        return;
+    }
+
+    ms = modesettingPTR(xf86ScreenToScrn(flipdata->screen));
+    if (flipdata->physical_pageflip) {
+        ms->drmmode.pageflip_pending = false;
+    }
+
+    if (result == MS_PAGEFLIP_STATE_ABORT) {
+        if (flipdata->state.submission_failed &&
+            flipdata->state.any_submitted) {
+            if (ms->closing) {
+                ms_drm_retire_fb(ms_ent_priv(xf86ScreenToScrn(flipdata->screen)),
+                                 flipdata->old_fb_id);
+                ms_drm_retire_fb(ms_ent_priv(xf86ScreenToScrn(flipdata->screen)),
+                                 flipdata->new_fb_id);
+            } else if (ms_pageflip_state_needs_rollback(&flipdata->state,
+                                                        flipdata->rollback_partial)) {
+                ms_pageflip_restore_old_fb(flipdata);
+            }
+        }
+
+        flipdata->abort_handler(ms, flipdata->event);
+    } else {
+        flipdata->event_handler(ms, flipdata->fe_msc,
+                                flipdata->fe_usec, flipdata->event);
+    }
 }
 
 /**
- * Callback for the DRM event queue when a single flip has completed
- *
- * Once the flip has been completed on all pipes, notify the
- * extension code telling it when that happened
+ * Callback for the DRM event queue when a single flip has completed.
  */
 static void
 ms_pageflip_handler(uint64_t msc, uint64_t ust, void *data)
 {
     struct ms_crtc_pageflip *flip = data;
     struct ms_flipdata *flipdata = flip->flipdata;
-    ScreenPtr screen = flipdata->screen;
-    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
-    modesettingPtr ms = modesettingPTR(scrn);
 
     if (flip->on_reference_crtc) {
         flipdata->fe_msc = msc;
         flipdata->fe_usec = ust;
+        flipdata->state.reference_event_received = TRUE;
     }
 
-    if (flipdata->flip_count == 1) {
-        flipdata->event_handler(ms, flipdata->fe_msc,
-                                flipdata->fe_usec,
-                                flipdata->event);
-
-        if (flipdata->old_fb_id)
-            drmModeRmFB(ms->fd, flipdata->old_fb_id);
-    }
+    flipdata->state.pending_flips--;
+    ms_pageflip_maybe_finish(flipdata);
     ms_pageflip_free(flip);
 }
 
 /*
- * Callback for the DRM queue abort code.  A flip has been aborted.
+ * Callback for the DRM queue abort code. A flip has been aborted.
  */
 static void
 ms_pageflip_abort(void *data)
 {
     struct ms_crtc_pageflip *flip = data;
     struct ms_flipdata *flipdata = flip->flipdata;
-    ScreenPtr screen = flipdata->screen;
-    ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
-    modesettingPtr ms = modesettingPTR(scrn);
 
-    if (flipdata->flip_count == 1)
-        flipdata->abort_handler(ms, flipdata->event);
-
+    flipdata->state.aborted = TRUE;
+    flipdata->state.pending_flips--;
+    ms_pageflip_maybe_finish(flipdata);
     ms_pageflip_free(flip);
 }
 
 static Bool
 do_queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc, uint32_t flags,
-                      uint32_t seq, uint32_t fb_id, int x, int y)
+                      uint32_t seq, uint32_t old_fb_id, uint32_t fb_id,
+                      bool retire_old_fb, int x, int y)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmmode_tearfree_ptr trf = &drmmode_crtc->tearfree;
     int ret;
 
+    if (!ms_drm_queue_prepare_pageflip(crtc, seq, old_fb_id, fb_id,
+                                       retire_old_fb)) {
+        ms_drm_abort_seq(crtc->scrn, seq);
+        return TRUE;
+    }
+
     while ((ret = drmmode_crtc_flip(crtc, fb_id, x, y, flags,
                                     (void *)(long)seq))) {
         /* Only a full DRM event queue (ENOMEM) or a pending flip (EBUSY) can
-         * be cleared by handling events.  Any other error is final.
+         * be cleared by handling events. Any other error is final.
          */
         if (ret != -EBUSY && ret != -ENOMEM) {
             ms_drm_abort_seq(crtc->scrn, seq);
@@ -211,6 +376,7 @@ do_queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc, uint32_t flags,
         xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING, "flip queue retry\n");
     }
 
+    ms_drm_queue_mark_kernel_queued(crtc->scrn, seq);
     return FALSE;
 }
 
@@ -248,14 +414,19 @@ queue_flip_on_crtc(ScreenPtr screen, xf86CrtcPtr crtc,
         return QUEUE_FLIP_QUEUE_ALLOC_FAILED;
     }
 
-    /* take a reference on flipdata for use in flip */
-    flipdata->flip_count++;
+    /* Keep flipdata alive until this CRTC's callback is resolved. */
+    flipdata->ref_count++;
+    flipdata->state.pending_flips++;
 
-    if (do_queue_flip_on_crtc(screen, crtc, flags, seq, ms->drmmode.fb_id,
+    /* Keep the old FB available until every CRTC accepted the submission. */
+    if (do_queue_flip_on_crtc(screen, crtc, flags, seq,
+                              flipdata->old_fb_id, ms->drmmode.fb_id, FALSE,
                               crtc->x, crtc->y))
         return QUEUE_FLIP_DRM_FLUSH_FAILED;
 
-    /* The page flip succeeded. */
+    flipdata->state.any_submitted = TRUE;
+    flipdata->physical_pageflip = true;
+    ms->drmmode.pageflip_pending = TRUE;
     return QUEUE_FLIP_SUCCESS;
 }
 
@@ -379,7 +550,10 @@ ms_tearfree_dri_flip(modesettingPtr ms, xf86CrtcPtr crtc, void *event,
     flip->tearfree_seq = trf->flip_seq;
     flipdata->screen = xf86ScrnToScreen(crtc->scrn);
     flipdata->event = event;
-    flipdata->flip_count = 1;
+    flipdata->ref_count = 1;
+    flipdata->state.pending_flips = 1;
+    flipdata->state.submission_done = TRUE;
+    flipdata->state.any_submitted = TRUE;
     flipdata->event_handler = pageflip_handler;
     flipdata->abort_handler = pageflip_abort;
 
@@ -396,7 +570,9 @@ ms_do_pageflip(ScreenPtr screen,
                Bool async,
                ms_pageflip_handler_proc pageflip_handler,
                ms_pageflip_abort_proc pageflip_abort,
-               const char *log_prefix)
+               const char *log_prefix,
+               bool rollback_partial,
+               bool *deferred)
 {
     ScrnInfoPtr scrn = xf86ScreenToScrn(screen);
     modesettingPtr ms = modesettingPTR(scrn);
@@ -405,6 +581,10 @@ ms_do_pageflip(ScreenPtr screen,
     uint32_t flags;
     int i;
     struct ms_flipdata *flipdata;
+
+    if (deferred) {
+        *deferred = false;
+    }
 
     /* A NULL pixmap indicates this DRI client's pixmap is to be flipped through
      * TearFree instead. The pixmap is already copied to the primary scanout at
@@ -444,6 +624,9 @@ ms_do_pageflip(ScreenPtr screen,
     flipdata->screen = screen;
     flipdata->event_handler = pageflip_handler;
     flipdata->abort_handler = pageflip_abort;
+    flipdata->rollback_partial = rollback_partial;
+    /* Unflip has no timing/reference CRTC; any completed CRTC is sufficient. */
+    flipdata->state.reference_event_received = ref_crtc == NULL;
 
     /*
      * Take a local reference on flipdata.
@@ -452,7 +635,7 @@ ms_do_pageflip(ScreenPtr screen,
      * its reference which would cause this to be
      * freed when we still required it.
      */
-    flipdata->flip_count++;
+    flipdata->ref_count++;
 
     /* Create a new handle for the back buffer */
     flipdata->old_fb_id = ms->drmmode.fb_id;
@@ -466,6 +649,7 @@ ms_do_pageflip(ScreenPtr screen,
         }
         goto error_out;
     } else {
+        flipdata->new_fb_id = ms->drmmode.fb_id;
         if (ms->drmmode.flip_bo_import_failed &&
             new_front != screen->GetScreenPixmap(screen))
             ms->drmmode.flip_bo_import_failed = FALSE;
@@ -509,6 +693,9 @@ ms_do_pageflip(ScreenPtr screen,
         flip_status = queue_flip_on_crtc(screen, crtc, flipdata,
                                          ref_crtc, flags);
 
+        if (flip_status != QUEUE_FLIP_SUCCESS)
+            flipdata->state.aborted = TRUE;
+
         switch (flip_status) {
             case QUEUE_FLIP_ALLOC_FAILED:
                 xf86DrvMsg(scrn->scrnIndex, X_WARNING,
@@ -528,43 +715,53 @@ ms_do_pageflip(ScreenPtr screen,
         }
     }
 
-    gbm_bo_destroy(new_front_bo);
+    flipdata->state.submission_done = TRUE;
 
-    /*
-     * Do we have more than our local reference,
-     * if so and no errors, then drop our local
-     * reference and return now.
-     */
-    if (flipdata->flip_count > 1) {
-        flipdata->flip_count--;
+    if (flipdata->state.any_submitted) {
+        ms_drm_retire_fb(ms_ent_priv(scrn), flipdata->old_fb_id);
+        gbm_bo_destroy(new_front_bo);
+        ms_pageflip_maybe_finish(flipdata);
+        ms_flipdata_put(flipdata);
         return TRUE;
     }
 
 error_undo:
+    flipdata->state.submission_failed = TRUE;
+    flipdata->state.submission_done = TRUE;
 
-    /*
-     * Have we just got the local reference?
-     * free the framebuffer if so since nobody successfully
-     * submitted anything
-     */
-    if (flipdata->flip_count == 1) {
-        drmModeRmFB(ms->fd, ms->drmmode.fb_id);
-        ms->drmmode.fb_id = flipdata->old_fb_id;
+    if (deferred) {
+        *deferred = ms_pageflip_state_defer_abort(&flipdata->state);
     }
 
-error_out:
-    gbm_bo_destroy(new_front_bo);
-    /* if only the local reference - free the structure,
-     * else drop the local reference and return */
-    if (flipdata->flip_count == 1) {
-        free(flipdata);
-    } else {
-        flipdata->flip_count--;
+    if (flipdata->state.any_submitted) {
+        gbm_bo_destroy(new_front_bo);
+        ms_pageflip_maybe_finish(flipdata);
+        ms_flipdata_put(flipdata);
         return FALSE;
     }
 
+    /* No CRTC accepted the new FB, so restore the old front buffer. */
+    if (flipdata->state.pending_flips == 0) {
+        if (ms->drmmode.fb_id != flipdata->old_fb_id) {
+            ms_drm_retire_fb(ms_ent_priv(scrn), ms->drmmode.fb_id);
+            ms->drmmode.fb_id = flipdata->old_fb_id;
+        }
+        ms_flipdata_put(flipdata);
+        gbm_bo_destroy(new_front_bo);
+        goto error_free_event;
+    }
+
+    /* Keep resources if an unsubmitted queue entry unexpectedly remains. */
+    flipdata->state.aborted = TRUE;
+    ms_pageflip_maybe_finish(flipdata);
+    ms_flipdata_put(flipdata);
+    gbm_bo_destroy(new_front_bo);
+    return FALSE;
+
+error_out:
+    gbm_bo_destroy(new_front_bo);
+    ms_flipdata_put(flipdata);
 error_free_event:
-    /* Free the event since the caller has no way to know it's safe to free */
     free(event);
     return FALSE;
 }
@@ -679,7 +876,8 @@ ms_do_tearfree_flip(ScreenPtr screen, xf86CrtcPtr crtc)
     /* Copy the damage to the back buffer and then flip it at the vblank */
     drmmode_copy_damage(crtc, trf->buf[idx].px, &trf->buf[idx].dmg, TRUE);
     if (do_queue_flip_on_crtc(screen, crtc, DRM_MODE_PAGE_FLIP_EVENT,
-                              seq, trf->buf[idx].fb_id, 0, 0))
+                              seq, trf->buf[idx ^ 1].fb_id,
+                              trf->buf[idx].fb_id, FALSE, 0, 0))
         goto no_flip;
 
     trf->flip_seq = seq;
@@ -700,6 +898,7 @@ ms_tearfree_is_active_on_crtc(xf86CrtcPtr crtc)
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
     drmmode_tearfree_ptr trf = &drmmode_crtc->tearfree;
 
-    /* If TearFree is enabled, XServer owns the VT, and the CRTC is active */
-    return trf->buf[0].px && crtc->scrn->vtSema && xf86_crtc_on(crtc);
+    /* TearFree needs an active VT, DRM master, and CRTC. */
+    return trf->buf[0].px && crtc->scrn->vtSema &&
+        ms_ent_priv(crtc->scrn)->has_drm_master && xf86_crtc_on(crtc);
 }

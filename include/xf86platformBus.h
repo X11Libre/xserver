@@ -35,6 +35,7 @@ struct xf86_platform_device {
 #define XF86_PDEV_UNOWNED       0x01
 #define XF86_PDEV_SERVER_FD     0x02
 #define XF86_PDEV_PAUSED        0x04
+#define XF86_PDEV_REMOVING      0x08
 
 #ifdef XSERVER_PLATFORM_BUS
 

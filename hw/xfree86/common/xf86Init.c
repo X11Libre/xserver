@@ -831,7 +831,7 @@ ddxGiveUp(enum ExitCode error)
             DPMSSet(serverClient, DPMSModeOn);
 #endif
         if (xf86Screens) {
-            for (i = 0; i < xf86NumScreens; i++)
+            for (i = 0; i < xf86NumScreens; i++) {
                 if (xf86Screens[i]->vtSema) {
                     /*
                      * if we are aborting before ScreenInit() has finished we
@@ -842,6 +842,16 @@ ddxGiveUp(enum ExitCode error)
                     (xf86Screens[i]->LeaveVT) (xf86Screens[i]);
                     xf86VGAarbiterUnlock(xf86Screens[i]);
                 }
+            }
+        }
+        if (xf86GPUScreens) {
+            for (i = 0; i < xf86NumGPUScreens; i++) {
+                if (xf86GPUScreens[i]->vtSema) {
+                    xf86VGAarbiterLock(xf86GPUScreens[i]);
+                    (xf86GPUScreens[i]->LeaveVT) (xf86GPUScreens[i]);
+                    xf86VGAarbiterUnlock(xf86GPUScreens[i]);
+                }
+            }
         }
     }
 
