@@ -34,6 +34,7 @@
 #include "Xext/randr/randrstr_priv.h"
 
 #include "xf86.h"
+#include "xf86_priv.h"
 #include "os.h"
 #include "globals.h"
 #include "xf86Modes.h"
@@ -796,10 +797,17 @@ xf86RandR12CreateScreenResources(ScreenPtr pScreen)
         else {
             xf86OutputPtr output = xf86CompatOutput(pScrn);
 
-            if (output &&
-                output->conf_monitor &&
-                (output->conf_monitor->mon_width > 0 &&
-                 output->conf_monitor->mon_height > 0)) {
+            const char *opt_dpi = xf86FindDpiOption(pScrn);
+            int opt_xdpi = 0, opt_ydpi = 0;
+
+            if (opt_dpi && xf86ParseDpi(opt_dpi, &opt_xdpi, &opt_ydpi)) {
+                mmWidth = width * 25.4 / opt_xdpi;
+                mmHeight = height * 25.4 / opt_ydpi;
+            }
+            else if (output &&
+                     output->conf_monitor &&
+                     (output->conf_monitor->mon_width > 0 &&
+                      output->conf_monitor->mon_height > 0)) {
                 /*
                  * Prefer user configured DisplaySize
                  */

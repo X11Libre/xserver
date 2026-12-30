@@ -1941,6 +1941,11 @@ options mentioned above in the
 entry description can also be used here.
 .RE
 .TP 7
+.BI "Option \*qDPI\*q \*q" "xdpi [ydpi]" \*q
+This option specifies the screen resolution in dots per inch. A single value
+sets both horizontal and vertical DPI; two values set them separately. The
+values may be separated by whitespace, a comma, 'x', 'X', or '/'.
+.TP 7
 .BI "Option \*qDPMS\*q \*q" bool \*q
 This option controls whether the server should enable the DPMS extension
 for power management for this screen.  The default is to enable the
