@@ -305,7 +305,7 @@ xorg_list_append_ndup(struct xorg_list *entry, struct xorg_list *head)
  */
 #ifndef container_of
 #define container_of(ptr, type, member) \
-    (type *)((char *)(ptr) - offsetof(type, member))
+    ((ptr) ? (type *)((char *)(ptr) - offsetof(type, member)) : NULL)
 #endif
 
 /**

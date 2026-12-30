@@ -63,6 +63,26 @@ test_xorg_list_zeroinit_for_each_entry_safe_empty(void)
 }
 
 /*
+ * The regular iterator must also tolerate a zero-initialized empty head.
+ * In particular, container_of(NULL) must not perform pointer arithmetic.
+ */
+static void
+test_xorg_list_zeroinit_for_each_entry_empty(void)
+{
+    struct parent parent;
+    struct child *pos;
+    int count = 0;
+
+    memset(&parent, 0, sizeof(parent));
+    assert(parent.children.next == NULL && parent.children.prev == NULL);
+
+    xorg_list_for_each_entry(pos, &parent.children, node)
+        count++;
+
+    assert(count == 0);
+}
+
+/*
  * xorg_list_del() on a zero-initialized head is the documented "reset to empty
  * list" use; it must not dereference NULL prev/next and must leave a valid,
  * empty, self-linked head behind.
@@ -133,6 +153,7 @@ list_zeroinit_test(void)
          */
         test_xorg_list_zeroinit_del,
         test_xorg_list_zeroinit_for_each_entry_safe_empty,
+        test_xorg_list_zeroinit_for_each_entry_empty,
         test_xorg_list_zeroinit_add_then_safe_delete,
         NULL,
     };
