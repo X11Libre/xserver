@@ -1925,7 +1925,10 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
     Bool ret = TRUE;
     bool can_test;
     bool flipping_was_active = false;
+    bool saved_need_modeset = drmmode_crtc->need_modeset;
+    int saved_dpms_mode = drmmode_crtc->dpms_mode;
     bool *orphaned_flipping_was_active = NULL;
+    int *saved_output_dpms = NULL;
     int i;
 
     if (mode) {
@@ -1938,28 +1941,48 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
                            "unable to track orphaned CRTC PRIME state; skipping modeset\n");
                 return FALSE;
             }
+        }
 
-            for (i = 0; i < xf86_config->num_crtc; i++) {
-                xf86CrtcPtr other_crtc = xf86_config->crtc[i];
-                drmmode_crtc_private_ptr other_drmmode_crtc =
-                    other_crtc->driver_private;
+        if (xf86_config->num_output) {
+            saved_output_dpms = calloc(xf86_config->num_output,
+                                       sizeof(*saved_output_dpms));
+            if (!saved_output_dpms) {
+                xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
+                           "unable to save output DPMS state; skipping modeset\n");
+                free(orphaned_flipping_was_active);
+                return FALSE;
+            }
 
-                if (!drmmode_crtc_will_be_orphaned(xf86_config, crtc,
-                                                    other_crtc)) {
-                    continue;
-                }
+            for (i = 0; i < xf86_config->num_output; i++) {
+                drmmode_output_private_ptr drmmode_output =
+                    xf86_config->output[i]->driver_private;
 
-                orphaned_flipping_was_active[i] =
-                    other_drmmode_crtc->flipping_active;
-                if (orphaned_flipping_was_active[i]) {
-                    drmmode_FiniSharedPixmapFlipping(other_crtc, drmmode);
-                }
+                saved_output_dpms[i] = drmmode_output->dpms;
+            }
+        }
+
+        for (i = 0; orphaned_flipping_was_active &&
+             i < xf86_config->num_crtc; i++) {
+            xf86CrtcPtr other_crtc = xf86_config->crtc[i];
+            drmmode_crtc_private_ptr other_drmmode_crtc =
+                other_crtc->driver_private;
+
+            if (!drmmode_crtc_will_be_orphaned(xf86_config, crtc,
+                                                other_crtc)) {
+                continue;
+            }
+
+            orphaned_flipping_was_active[i] =
+                other_drmmode_crtc->flipping_active;
+            if (orphaned_flipping_was_active[i]) {
+                drmmode_FiniSharedPixmapFlipping(other_crtc, drmmode);
             }
         }
 
         flipping_was_active = drmmode_crtc->flipping_active;
         drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
         if (!drmmmode_prepare_modeset(crtc->scrn, crtc)) {
+            free(saved_output_dpms);
             free(orphaned_flipping_was_active);
             return FALSE;
         }
@@ -1977,6 +2000,7 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
                                                other_crtc)) {
                 xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
                            "unable to drain orphaned CRTC DRM events; skipping modeset\n");
+                free(saved_output_dpms);
                 free(orphaned_flipping_was_active);
                 return FALSE;
             }
@@ -2057,9 +2081,19 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
         crtc->y = saved_y;
         crtc->rotation = saved_rotation;
         crtc->mode = saved_mode;
+        drmmode_crtc->need_modeset = saved_need_modeset;
+        drmmode_crtc->dpms_mode = saved_dpms_mode;
+        for (i = 0; saved_output_dpms && i < xf86_config->num_output; i++) {
+            drmmode_output_private_ptr drmmode_output =
+                xf86_config->output[i]->driver_private;
+
+            drmmode_output->dpms = saved_output_dpms[i];
+        }
         drmmode_create_tearfree_shadow(crtc);
         if (flipping_was_active && drmmode_crtc->prime_pixmap_back) {
             drmmode_InitSharedPixmapFlipping(crtc, drmmode);
+        } else if (drmmode_crtc->flipping_active) {
+            drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
         }
         for (i = 0; orphaned_flipping_was_active &&
              i < xf86_config->num_crtc; i++) {
@@ -2076,6 +2110,7 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
         crtc->active = TRUE;
     }
 
+    free(saved_output_dpms);
     free(orphaned_flipping_was_active);
     return ret;
 }
