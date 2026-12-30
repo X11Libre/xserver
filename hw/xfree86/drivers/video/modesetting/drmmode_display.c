@@ -3759,6 +3759,8 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
     drmmode_output_private_ptr drmmode_output = output->driver_private;
     drmmode_ptr drmmode = drmmode_output->drmmode;
     xf86CrtcPtr crtc = output->crtc;
+    xf86CrtcPtr dpms_crtc = drmmode_output->current_crtc ?
+        drmmode_output->current_crtc : crtc;
     drmModeConnectorPtr koutput = drmmode_output->mode_output;
     bool flipping_was_active = false;
     int ret;
@@ -3776,18 +3778,18 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
             return;
         }
     } else {
-        if (mode != DPMSModeOn && crtc && !ms->pending_modeset &&
+        if (mode != DPMSModeOn && dpms_crtc && !ms->pending_modeset &&
             !ms->drmmode.pending_modeset) {
-            drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+            drmmode_crtc_private_ptr drmmode_crtc = dpms_crtc->driver_private;
 
             /* Stop PRIME callbacks before changing the connector DPMS state. */
             flipping_was_active = drmmode_crtc->flipping_active;
             if (flipping_was_active) {
-                drmmode_FiniSharedPixmapFlipping(crtc, drmmode);
+                drmmode_FiniSharedPixmapFlipping(dpms_crtc, drmmode);
             }
 
             if (!ms_drain_drm_events_for_crtc(xf86ScrnToScreen(output->scrn),
-                                               crtc)) {
+                                               dpms_crtc)) {
                 xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
                            "unable to drain DRM events; skipping output DPMS change\n");
                 return;
@@ -3799,7 +3801,7 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
         if (ret != 0) {
             if (ms_pageflip_shared_pixmap_should_resume(flipping_was_active,
                                                         false)) {
-                drmmode_InitSharedPixmapFlipping(crtc, drmmode);
+                drmmode_InitSharedPixmapFlipping(dpms_crtc, drmmode);
             }
             xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
                        "failed to set connector DPMS property: %s\n",
