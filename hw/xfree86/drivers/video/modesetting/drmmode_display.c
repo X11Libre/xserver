@@ -1121,7 +1121,7 @@ drmmode_crtc_disable(xf86CrtcPtr crtc)
     return ret;
 }
 
-static void
+static Bool
 drmmode_set_ctm(xf86CrtcPtr crtc, const struct drm_color_ctm *ctm)
 {
     drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
@@ -1132,14 +1132,14 @@ drmmode_set_ctm(xf86CrtcPtr crtc, const struct drm_color_ctm *ctm)
     uint32_t blob_id = 0;
 
     if (ctm_info->prop_id == 0)
-        return;
+        return FALSE;
 
     if (ctm && drmmode_crtc->use_gamma_lut && !ctm_is_identity(ctm)) {
         ret = drmModeCreatePropertyBlob(drmmode->fd, ctm, sizeof(*ctm), &blob_id);
         if (ret != 0) {
             xf86DrvMsg(crtc->scrn->scrnIndex, X_ERROR,
                        "Failed to create CTM property blob: %d\n", ret);
-            return;
+            return FALSE;
         }
     }
 
@@ -1153,6 +1153,8 @@ drmmode_set_ctm(xf86CrtcPtr crtc, const struct drm_color_ctm *ctm)
 
     if (blob_id)
         drmModeDestroyPropertyBlob(drmmode->fd, blob_id);
+
+    return ret == 0;
 }
 
 static bool
@@ -1289,7 +1291,8 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
         drmmode_crtc->src_y = y;
     }
 
-    drmmode_set_ctm(crtc, ctm);
+    if (ret == 0)
+        drmmode_set_ctm(crtc, ctm);
 
     free(output_ids);
     if (ret == 0) {
@@ -4218,12 +4221,15 @@ drmmode_output_set_property(xf86OutputPtr output, Atom property,
             value->size * 4 != matrix_size)
             return FALSE;
 
-        memcpy(&drmmode_output->ctm, value->data, matrix_size);
+        struct drm_color_ctm ctm;
 
-        // Update the CRTC if there is one bound to this output.
-        if (output->crtc) {
-            drmmode_set_ctm(output->crtc, &drmmode_output->ctm);
-        }
+        memcpy(&ctm, value->data, matrix_size);
+
+        /* Update the CRTC before publishing the new cached value. */
+        if (output->crtc && !drmmode_set_ctm(output->crtc, &ctm))
+            return FALSE;
+
+        drmmode_output->ctm = ctm;
     }
 
     return TRUE;
