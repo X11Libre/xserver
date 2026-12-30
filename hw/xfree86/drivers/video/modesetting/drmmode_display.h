@@ -256,6 +256,7 @@ typedef struct {
 
     Bool vrr_enabled;
     Bool use_gamma_lut;
+    Bool ctm_dirty;
 
     /* For damage-like tracking of the cursor buffer */
     uint32_t cursor_glyph_width;

@@ -1017,6 +1017,15 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
     ms->pending_modeset = TRUE;
     xf86DPMSSet(scrn, dpms, flags);
     ms->pending_modeset = FALSE;
+    if (dpms == DPMSModeOn) {
+        for (i = 0; i < xf86_config->num_crtc; i++) {
+            xf86CrtcPtr crtc = xf86_config->crtc[i];
+            drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+            if (drmmode_crtc->ctm_dirty)
+                drmmode_crtc_apply_ctm(crtc);
+        }
+    }
 }
 
 static int
@@ -1185,6 +1194,27 @@ drmmode_crtc_sync_ctm(xf86CrtcConfigPtr xf86_config, xf86CrtcPtr crtc,
     }
 }
 
+static Bool
+drmmode_crtc_apply_ctm(xf86CrtcPtr crtc)
+{
+    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+    xf86CrtcConfigPtr xf86_config = XF86_CRTC_CONFIG_PTR(crtc->scrn);
+    const struct drm_color_ctm *ctm =
+        drmmode_crtc_get_ctm(xf86_config, crtc);
+
+    if (!drmmode_set_ctm(crtc, ctm)) {
+        xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
+                   "Failed to restore CRTC CTM; will retry later\n");
+        return FALSE;
+    }
+
+    drmmode_crtc->ctm_dirty = FALSE;
+    if (ctm)
+        drmmode_crtc_sync_ctm(xf86_config, crtc, ctm, NULL);
+
+    return TRUE;
+}
+
 static int
 drmmode_crtc_add_ctm_prop(drmModeAtomicReq *req, xf86CrtcPtr crtc,
                           const struct drm_color_ctm *ctm, uint32_t *blob_id)
@@ -1329,6 +1359,8 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
     uint32_t ctm_blob_id = 0;
 
     ctm = drmmode_crtc_get_ctm(xf86_config, crtc);
+    if (!drmmode_crtc_supports_ctm(crtc, ctm))
+        return -1;
 
     if (!drmmode_crtc_get_fb_id(crtc, &fb_id, &x, &y))
         return 1;
@@ -1383,6 +1415,7 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
                 else if (drmmode_output->current_crtc == crtc)
                     drmmode_output->current_crtc = NULL;
             }
+            drmmode_crtc->ctm_dirty = FALSE;
             if (ctm)
                 drmmode_crtc_sync_ctm(xf86_config, crtc, ctm, NULL);
         }
@@ -1434,8 +1467,9 @@ drmmode_crtc_set_mode(xf86CrtcPtr crtc, Bool test_only)
             else if (drmmode_output->current_crtc == crtc)
                 drmmode_output->current_crtc = NULL;
         }
-        if (drmmode_set_ctm(crtc, ctm) && ctm)
+        if (ctm)
             drmmode_crtc_sync_ctm(xf86_config, crtc, ctm, NULL);
+        drmmode_crtc->ctm_dirty = !drmmode_set_ctm(crtc, ctm);
     }
 
     free(output_ids);
@@ -1892,6 +1926,10 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
             }
         }
     }
+
+    if (mode == DPMSModeOn && drmmode_crtc->ctm_dirty &&
+        !ms->pending_modeset && !drmmode->pending_modeset)
+        drmmode_crtc_apply_ctm(crtc);
 }
 
 #ifdef GLAMOR
@@ -2330,6 +2368,8 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
             goto done;
         }
         ms->pending_modeset = FALSE;
+        if (drmmode_crtc->ctm_dirty)
+            drmmode_crtc_apply_ctm(crtc);
     }
 
  done:
@@ -4133,6 +4173,9 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
         if (drmmode_crtc->need_modeset) {
             drmmode_set_mode_major(crtc, &crtc->mode, crtc->rotation,
                                    crtc->x, crtc->y);
+        } else if (drmmode_crtc->ctm_dirty && !ms->pending_modeset &&
+                   !drmmode->pending_modeset) {
+            drmmode_crtc_apply_ctm(crtc);
         }
 
         if (drmmode_crtc->enable_flipping) {
@@ -4380,9 +4423,13 @@ drmmode_output_set_property(xf86OutputPtr output, Atom property,
             !drmmode_set_ctm(output->crtc, &ctm))
             return FALSE;
 
-        if (output->crtc)
+        if (output->crtc) {
+            drmmode_crtc_private_ptr drmmode_crtc = output->crtc->driver_private;
+
+            drmmode_crtc->ctm_dirty = !output->scrn->vtSema;
             drmmode_crtc_sync_ctm(XF86_CRTC_CONFIG_PTR(output->scrn),
                                   output->crtc, &ctm, output);
+        }
         drmmode_output->ctm = ctm;
     }
 
