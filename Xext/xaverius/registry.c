@@ -67,6 +67,10 @@ uint32_t xaverius_tombstone_count = 0;
 struct xorg_list xaverius_module_roles = { 0 };
 uint32_t xaverius_module_role_count = 0;
 
+/* Lease allocations outlive their owner pin and are freed at registry shutdown. */
+struct xorg_list xaverius_module_leases = { 0 };
+uint32_t xaverius_module_lease_count = 0;
+
 /* Registered discovery sources */
 struct xorg_list xaverius_discovery_sources = { 0 };
 uint32_t xaverius_discovery_source_count = 0;
@@ -220,6 +224,8 @@ bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info)
     xaverius_tombstone_count = 0;
     xorg_list_init(&xaverius_module_roles);
     xaverius_module_role_count = 0;
+    xorg_list_init(&xaverius_module_leases);
+    xaverius_module_lease_count = 0;
     xorg_list_init(&xaverius_discovery_sources);
     xaverius_discovery_source_count = 0;
     xorg_list_init(&xaverius_observations);
@@ -273,7 +279,9 @@ bool XaveriusRegistryBeginShutdown(void)
  * Returns true if shutdown phase was initiated, false if already done. */
 /* Forward declarations for callbacks used in registry shutdown. */
 static Bool xaverius_registry_module_owner_lease_cleanup(ModuleOwnerPtr owner, void *data);
-static void xaverius_module_owner_release_if_final(ModuleOwnerPtr owner);
+static XaveriusRegistryResult
+xaverius_module_owner_release_if_final(ModuleOwnerPtr owner, XaveriusModuleLease *lease);
+static bool xaverius_registry_free_module_leases(void);
 
 bool XaveriusRegistryBeginModuleRoleShutdown(void)
 {
@@ -314,7 +322,8 @@ bool XaveriusRegistryBeginModuleRoleShutdown(void)
     /* Clean up any remaining module owner leases that weren't
      * released (e.g., module loaded but no role created, or
      * role creation failed before lease retain). */
-    LoaderIterateModuleOwners(xaverius_registry_module_owner_lease_cleanup, NULL);
+    if (!LoaderIterateModuleOwners(xaverius_registry_module_owner_lease_cleanup, NULL))
+        return false;
 
     bool all_empty =
         xorg_list_is_empty(&xaverius_physical_devices) &&
@@ -328,7 +337,7 @@ bool XaveriusRegistryBeginModuleRoleShutdown(void)
         xaverius_discovery_source_count == 0 &&
         xaverius_observation_count == 0;
 
-    if (all_empty)
+    if (all_empty && xaverius_registry_free_module_leases())
     {
         if (xaverius_binding_preference_owner_keys != NULL)
         {
@@ -346,60 +355,58 @@ bool XaveriusRegistryBeginModuleRoleShutdown(void)
     return any_finalized;
 }
 
-/* Callback for LoaderIterateModuleOwners: release owner's lease reference. */
+/* Release an owner's initial lease reference only after its last role is gone. */
+static XaveriusRegistryResult
+xaverius_module_owner_release_if_final(ModuleOwnerPtr owner, XaveriusModuleLease *lease)
+{
+    XaveriusModuleRole *role;
+
+    if (owner == NULL || lease == NULL)
+        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
+
+    if (owner->module_lease != lease)
+        return owner->module_lease == NULL ? XAVERIUS_REGISTRY_SUCCESS :
+                                             XAVERIUS_REGISTRY_INTERNAL_ERROR;
+
+    xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
+        if (role->module_lease == lease)
+            return XAVERIUS_REGISTRY_SUCCESS;
+    }
+
+    /* The final unpin may destroy ModuleOwner; do not dereference it afterward. */
+    return XaveriusModuleLeaseRelease(lease);
+}
+
+/* Loader iteration permits the callback to remove the current owner. */
 static Bool
 xaverius_registry_module_owner_lease_cleanup(ModuleOwnerPtr owner, void *data)
 {
     (void)data;
-    if (owner->module_lease != NULL) {
-        XaveriusModuleLeaseRelease(owner->module_lease);
-        owner->module_lease = NULL;
-    }
-    return TRUE;  // continue iteration
+
+    if (owner == NULL || owner->module_lease == NULL)
+        return TRUE;
+
+    return xaverius_module_owner_release_if_final(owner, owner->module_lease) ==
+           XAVERIUS_REGISTRY_SUCCESS;
 }
 
-/*** Check if all roles for a given ModuleOwner have finalized.
- * If so, release the owner's initial lease reference (the one acquired
- * at XaveriusModuleLeaseCreate time). This allows the final unload
- * to proceed per the normative lease contract.
- *
- * The owner holds refcount=1 from LeaseCreate. Each role retains a
- * reference. When all roles have finalized and released their lease
- * references, the refcount will be 1 (only the owner's reference).
- * We then release that final reference, which unpins the owner and
- * allows the final unload to proceed. */
-static void
-xaverius_module_owner_release_if_final(ModuleOwnerPtr owner)
+/* Lease storage remains registry-owned after refcount reaches zero. */
+static bool
+xaverius_registry_free_module_leases(void)
 {
-    struct _XaveriusModuleLease *lease;
+    XaveriusModuleLease *lease, *next;
 
-    if (owner == NULL)
-        return;
-
-    lease = owner->module_lease;
-    if (lease == NULL)
-        return;
-
-    /* Check if any other role still uses this owner's lease.
-     * If other roles exist, we must not release the owner's reference yet. */
-    XaveriusModuleRole *role;
-    xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
-        if (role->module_lease == lease) {
-            /* Another active role shares this lease — don't release yet. */
-            return;
-        }
+    xorg_list_for_each_entry(lease, &xaverius_module_leases, list) {
+        if (lease->refcount != 0 || !lease->released)
+            return false;
     }
 
-    /* No other roles use this lease. Release the owner's initial reference.
-     * This is the refcount acquired at LeaseCreate time. */
-    XaveriusRegistryResult res = XaveriusModuleLeaseRelease(lease);
-    if (res == XAVERIUS_REGISTRY_SUCCESS) {
-        /* Lease released — clear the owner's reference. */
-        owner->module_lease = NULL;
+    xorg_list_for_each_entry_safe(lease, next, &xaverius_module_leases, list) {
+        xorg_list_del(&lease->list);
+        free(lease);
     }
-    /* If release failed (e.g., final unpin failed), lease remains
-     * attached to owner and will be retried on next role finalization
-     * or at RegistryFini. */
+    xaverius_module_lease_count = 0;
+    return true;
 }
 
 void XaveriusRegistryFini(void)
@@ -553,7 +560,8 @@ void XaveriusRegistryFini(void)
     /* Clean up any remaining module owner leases that weren't
      * released (e.g., module loaded but no role created, or
      * role creation failed before lease retain). */
-    LoaderIterateModuleOwners(xaverius_registry_module_owner_lease_cleanup, NULL);
+    if (!LoaderIterateModuleOwners(xaverius_registry_module_owner_lease_cleanup, NULL))
+        return false;
 
     bool all_empty =
         xorg_list_is_empty(&xaverius_physical_devices) &&
@@ -567,7 +575,7 @@ void XaveriusRegistryFini(void)
         xaverius_discovery_source_count == 0 &&
         xaverius_observation_count == 0;
 
-    if (all_empty)
+    if (all_empty && xaverius_registry_free_module_leases())
     {
         /* Free the copied preference strings and array */
         if (xaverius_binding_preference_owner_keys != NULL)
@@ -721,6 +729,9 @@ XaveriusModuleLease *XaveriusModuleLeaseCreate(
     lease->refcount = 1;
     lease->module_owner = owner;
     lease->released = false;
+    xorg_list_init(&lease->list);
+    xorg_list_append(&lease->list, &xaverius_module_leases);
+    xaverius_module_lease_count++;
 
     /* Link lease to owner for lifecycle integration. */
     owner->module_lease = lease;
@@ -921,6 +932,7 @@ XaveriusRegistryResult XaveriusModuleLeaseRetain(XaveriusModuleLease *lease)
 XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
 {
     struct _XaveriusModuleLease *l = (struct _XaveriusModuleLease *)lease;
+    ModuleOwnerPtr owner;
 
     if (l == NULL)
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
@@ -928,24 +940,27 @@ XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
     /* Retry-safe: if already released (refcount == 0), return SUCCESS
      * instead of error. This allows retry after unpin failure without
      * double-release errors. */
-    if (l->refcount == 0) {
+    if (l->refcount == 0)
         return XAVERIUS_REGISTRY_SUCCESS;
-    }
 
     l->refcount--;
 
-    /* Final release: refcount reached 0 - release the owner pin.
-     * Only mark released if unpin succeeds; otherwise preserve state for retry. */
+    /* The final unpin may destroy ModuleOwner. Detach the owner pointer
+     * before calling it, and restore it only when the unpin fails. */
     if (l->refcount == 0) {
-        if (l->module_owner != NULL) {
-            ModuleUnpinResult unpin_res = ModuleOwnerUnpin(l->module_owner);
-            if (unpin_res != MODULE_UNPIN_OK) {
-                /* Unpin failed — restore refcount and state for retry.
-                 * Do not mark released; role finalization will retry. */
+        owner = l->module_owner;
+        if (owner != NULL) {
+            if (owner->module_lease == l)
+                owner->module_lease = NULL;
+
+            if (ModuleOwnerUnpin(owner) != MODULE_UNPIN_OK) {
+                owner->module_lease = l;
                 l->refcount++;
                 return XAVERIUS_REGISTRY_INTERNAL_ERROR;
             }
         }
+
+        l->module_owner = NULL;
         l->released = true;
     }
 
@@ -1187,6 +1202,8 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
     XaveriusRegistryResult lease_result;
+    ModuleOwnerPtr module_owner;
+    XaveriusModuleLease *module_lease;
 
     if (r == NULL)
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
@@ -1248,53 +1265,42 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
         r->finalized = 1;
     }
 
-    if (r->module_lease != NULL) {
-        /* Leased role: release only this role's lease reference.
-         * The lease owns the single loader pin; it is unpinned only when
-         * the lease refcount reaches 0 (owner's final reference).
-         * Do NOT call ModuleOwnerUnpin here — it would invalidate the owner
-         * while other roles sharing this lease are still alive. */
-        lease_result = XaveriusModuleLeaseRelease(r->module_lease);
+    module_owner = r->module_owner;
+    module_lease = r->module_lease;
+
+    if (module_lease != NULL) {
+        /* Drop only this role's reference. The owner's original reference
+         * remains until every role sharing the lease has been finalized. */
+        lease_result = XaveriusModuleLeaseRelease(module_lease);
         if (lease_result != XAVERIUS_REGISTRY_SUCCESS) {
-            /* Lease release failed (e.g., final unpin failed) — preserve
-             * role/lease record for retry. Do not re-call release_module_role. */
             r->quarantined = 1;
             return lease_result;
         }
-        r->module_owner = NULL;
-    } else {
-        /* Legacy path (no lease): unpin the module owner directly. */
-        if (r->module_owner != NULL) {
-            ModuleUnpinResult unpin_res = ModuleOwnerUnpin(r->module_owner);
-            if (unpin_res == MODULE_UNPIN_FINAL_UNLOAD_FAILED) {
-                /* Failed final unload — preserve role for retry. */
-                r->quarantined = 1;
-                return XAVERIUS_REGISTRY_INTERNAL_ERROR;
-            }
-            r->module_owner = NULL;
+    } else if (module_owner != NULL) {
+        /* Permanent/legacy role without a shared lease. */
+        ModuleUnpinResult unpin_res = ModuleOwnerUnpin(module_owner);
+        if (unpin_res == MODULE_UNPIN_FINAL_UNLOAD_FAILED) {
+            r->quarantined = 1;
+            return XAVERIUS_REGISTRY_INTERNAL_ERROR;
         }
+        module_owner = NULL;
     }
 
-    /* Lease released successfully — safe to free role storage. */
     if (!xorg_list_is_empty(&r->list)) {
         xorg_list_del(&r->list);
         if (xaverius_module_role_count > 0)
             xaverius_module_role_count--;
     }
 
-    /* After this role is freed, check if all roles for the owner
-     * have finalized. If so, release the owner's initial lease
-     * reference (the one acquired at LeaseCreate time). */
-    if (r->module_owner != NULL) {
-        xaverius_module_owner_release_if_final(r->module_owner);
-    }
-
     free(r->owner_key);
     free(r);
 
+    /* The final owner release may destroy ModuleOwner. */
+    if (module_lease != NULL && module_owner != NULL)
+        return xaverius_module_owner_release_if_final(module_owner, module_lease);
+
     return XAVERIUS_REGISTRY_SUCCESS;
 }
-
 
 
 bool XaveriusModuleRoleAdmissionOpen(XaveriusModuleRole *role)

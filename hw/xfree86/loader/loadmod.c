@@ -1734,7 +1734,11 @@ LoaderIterateModuleOwners(ModuleOwnerIterator iter, void *data)
     if (iter == NULL)
         return FALSE;
 
-    xorg_list_for_each_entry(owner, &moduleLoadedList, loaded_list) {
+    /* The callback may unload and destroy the current owner. Cache the
+     * next list entry before invoking it; callbacks must not remove any
+     * other owner from the list. */
+    ModuleOwnerPtr next_owner;
+    xorg_list_for_each_entry_safe(owner, next_owner, &moduleLoadedList, loaded_list) {
         if (!iter(owner, data)) {
             result = FALSE;
             break;

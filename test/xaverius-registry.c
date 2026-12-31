@@ -189,10 +189,23 @@ reset_hook_counts(void)
 static void
 create_test_lease(void)
 {
-    /* Clean up any previous fixture and lease */
-    if (test_lease) {
-        XaveriusRegistryResult res = XaveriusModuleLeaseRelease(test_lease);
-        assert(res == XAVERIUS_REGISTRY_SUCCESS);
+    /* RegistryFini may already have freed the previous lease. Check
+     * membership before dereferencing the saved test pointer. */
+    if (test_lease != NULL) {
+        bool found = false;
+        if (xaverius_module_lease_count != 0) {
+            XaveriusModuleLease *lease;
+            xorg_list_for_each_entry(lease, &xaverius_module_leases, list) {
+                if (lease == test_lease) {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (found && test_lease->refcount != 0) {
+            XaveriusRegistryResult res = XaveriusModuleLeaseRelease(test_lease);
+            assert(res == XAVERIUS_REGISTRY_SUCCESS);
+        }
         test_lease = NULL;
     }
     if (test_fixture_module) {
@@ -2468,16 +2481,14 @@ xaverius_registry_owner_release_after_all_roles(void)
     reset_hook_counts();
     res = XaveriusRegistryFinalizeModuleRoleShutdown(role2);
     assert(res == XAVERIUS_REGISTRY_SUCCESS);
-    assert(lease->refcount == 1);  /* owner only */
+    assert(lease->refcount == 0);
+    assert(lease->released);
+    assert(test_fixture_owner->module_lease == NULL);
+    assert(test_fixture_owner->pin_count == 0);
 
-    /* Now owner releases its original reference via the public API */
-    reset_hook_counts();
-    res = XaveriusModuleLeaseRelease(lease);
-    assert(res == XAVERIUS_REGISTRY_SUCCESS);
-    /* lease refcount is now 0; lease object has been freed.
-     * Do NOT dereference lease after this point. */
-
+    /* The final role automatically released the owner's original reference. */
     XaveriusRegistryFini();
+    test_lease = NULL;
     
 }
 

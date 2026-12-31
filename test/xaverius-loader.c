@@ -21,8 +21,9 @@
 #include "tests-common.h"
 #include "loaderProcs.h"
 
-/* Declare UnloadModule since it's in loader.c */
+/* Declare loader symbols used by the independent lifecycle tests. */
 void UnloadModule(ModuleDescPtr mod);
+extern struct xorg_list moduleLoadedList;
 
 /* Test fixture */
 static ModuleDescPtr test_module = NULL;
@@ -383,6 +384,39 @@ xaverius_loader_loadmodule_failure_rollback(void)
     /* mod is already freed by UnloadModule */
 }
 
+static Bool
+unload_current_owner(ModuleOwnerPtr owner, void *data)
+{
+    ModuleDescPtr mod = owner->primary_desc;
+
+    (*(unsigned int *)data)++;
+    UnloadModule(mod);
+    free(mod);
+    return TRUE;
+}
+
+/* A callback may unload the current owner without invalidating iteration. */
+static void
+xaverius_loader_iterate_owner_removal(void)
+{
+    ModuleDescPtr mod1, mod2;
+    unsigned int calls = 0;
+
+    reset_globals();
+
+    mod1 = calloc(1, sizeof(*mod1));
+    mod2 = calloc(1, sizeof(*mod2));
+    assert(mod1 != NULL && mod2 != NULL);
+    create_dummy_module(mod1);
+    create_dummy_module(mod2);
+    xorg_list_append(&mod1->owner->loaded_list, &moduleLoadedList);
+    xorg_list_append(&mod2->owner->loaded_list, &moduleLoadedList);
+
+    assert(LoaderIterateModuleOwners(unload_current_owner, &calls) == TRUE);
+    assert(calls == 2);
+    assert(xorg_list_is_empty(&moduleLoadedList));
+}
+
 /* Test entry point - returns array of test functions */
 const testfunc_t *
 xaverius_loader_test(void)
@@ -398,6 +432,7 @@ xaverius_loader_test(void)
         xaverius_loader_final_unpin_retry,
         xaverius_loader_exactly_once_teardown,
         xaverius_loader_loadmodule_failure_rollback,
+        xaverius_loader_iterate_owner_removal,
         NULL
     };
     return testfuncs;

@@ -92,6 +92,7 @@ struct _XaveriusModuleLease {
     uint32_t refcount;      /* reference count: 1 = owner, +1 per role */
     void *module_owner;     /* opaque pointer to module owner (DDX driver) */
     bool released;          /* true after final owner+role release; freed at server shutdown */
+    struct xorg_list list;  /* registry-owned allocation tracking */
 };
 
 /* ---- Canonical PhysicalDevice identity (shared with DDX-facing header) ----
@@ -399,6 +400,8 @@ extern struct xorg_list xaverius_physical_devices;
 extern uint32_t xaverius_physical_device_count;
 extern struct xorg_list xaverius_module_roles;
 extern uint32_t xaverius_module_role_count;
+extern struct xorg_list xaverius_module_leases;
+extern uint32_t xaverius_module_lease_count;
 extern struct xorg_list xaverius_tombstones;
 extern uint32_t xaverius_tombstone_count;
 
