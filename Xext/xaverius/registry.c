@@ -394,8 +394,7 @@ xaverius_module_lease_find_owner(ModuleOwnerPtr owner)
     }
 
     xorg_list_for_each_entry(lease, &xaverius_module_leases, list) {
-        if (lease->module_owner == owner &&
-            lease->module_owner_generation == owner->generation) {
+        if (lease->module_owner == owner) {
             return (XaveriusModuleLease *)lease;
         }
     }

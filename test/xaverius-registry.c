@@ -2687,6 +2687,37 @@ xaverius_registry_owner_lease_retry_after_failed_unpin(void)
     test_fixture_owner = NULL;
 }
 
+/* Owner generation mismatch must fail closed without losing the retry handle. */
+static void
+xaverius_registry_owner_generation_mismatch_fails_closed(void)
+{
+    uint64_t owner_generation;
+    XaveriusModuleLease *lease;
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1
+    }) == true);
+    create_test_lease();
+    lease = test_lease;
+    assert(lease != NULL);
+    assert(test_fixture_owner != NULL);
+    assert(lease->module_owner_generation == test_fixture_owner->generation);
+
+    owner_generation = test_fixture_owner->generation;
+    test_fixture_owner->generation++;
+    assert(XaveriusModuleLeaseRelease(lease) == XAVERIUS_REGISTRY_INTERNAL_ERROR);
+    assert(lease->refcount == 1);
+    assert(!lease->released);
+    assert(lease->module_owner == test_fixture_owner);
+    assert(test_fixture_owner->pin_count == 1);
+
+    test_fixture_owner->generation = owner_generation;
+    XaveriusRegistryFini();
+    assert(test_fixture_owner->pin_count == 0);
+    test_lease = NULL;
+}
+
 static void
 xaverius_registry_owner_release_after_all_roles(void)
 {
@@ -3998,6 +4029,7 @@ xaverius_registry_test(void)
         /* W0-153 Stage 1-4 focused regression: module-lease ownership */
         xaverius_registry_shared_owner_lease,
         xaverius_registry_owner_release_after_all_roles,
+        xaverius_registry_owner_generation_mismatch_fails_closed,
         xaverius_registry_owner_lease_retry_after_failed_unpin,
         xaverius_registry_owner_ref_released_once,
         xaverius_registry_failed_role_creation_no_lease,
