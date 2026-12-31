@@ -3836,6 +3836,11 @@ xaverius_registry_module_lease_concurrent_retain_release(void)
     test_lease = NULL;
 }
 
+static void xaverius_role_race_retain(XaveriusModuleRole *role);
+static void xaverius_role_race_release(XaveriusModuleRole *role);
+static XaveriusModuleQuiescenceResult
+xaverius_role_race_quiesce(XaveriusModuleRole *role);
+
 typedef struct {
     XaveriusModuleLease *lease;
     uint64_t *values;
