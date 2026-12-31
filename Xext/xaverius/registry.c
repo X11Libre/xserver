@@ -1581,17 +1581,49 @@ bool XaveriusModuleRoleAdmissionOpen(XaveriusModuleRole *role)
     return open;
 }
 
-/* Find a ModuleRole by its exact generation. */
-struct _XaveriusModuleRole* xaverius_find_module_role_by_generation(uint64_t role_generation)
+/* Find and retain a ModuleRole by its exact generation. The temporary
+ * caller reference prevents finalization from freeing the record while a
+ * registration is being prepared. */
+static XaveriusRegistryResult
+xaverius_module_role_acquire_by_generation(
+    uint64_t role_generation,
+    struct _XaveriusModuleRole **out_role)
 {
     struct _XaveriusModuleRole *role;
+    XaveriusRegistryResult result = XAVERIUS_REGISTRY_NOT_REGISTERED;
 
-    xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
-        if (role->role_generation == role_generation)
-            return role;
+    if (out_role == NULL) {
+        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
     }
-
-    return NULL;
+    *out_role = NULL;
+    if (!xaverius_module_role_state_lock()) {
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
+    xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
+        if (role->role_generation != role_generation) {
+            continue;
+        }
+        if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_FAILURE) {
+            result = XAVERIUS_REGISTRY_QUARANTINED;
+        } else if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
+            result = XAVERIUS_REGISTRY_STALE_GENERATION;
+        } else if (role->admission != XAVERIUS_MODULE_ROLE_ADMISSION_OPEN ||
+                   role->callback_admission_open == 0) {
+            result = XAVERIUS_REGISTRY_SHUTTING_DOWN;
+        } else if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_PENDING ||
+                   role->quarantined || role->finalization_in_progress) {
+            result = XAVERIUS_REGISTRY_UNAVAILABLE;
+        } else if (role->caller_refcount == UINT32_MAX) {
+            result = XAVERIUS_REGISTRY_INTERNAL_ERROR;
+        } else {
+            role->caller_refcount++;
+            *out_role = role;
+            result = XAVERIUS_REGISTRY_SUCCESS;
+        }
+        break;
+    }
+    xaverius_module_role_state_unlock();
+    return result;
 }
 
 /* Allocate and initialize a direct DDX device backend binding. The binding
@@ -1883,37 +1915,20 @@ XaveriusRegistryResult XaveriusRegistryRegisterDdxDevice(
     if (registration->ops->query_physical_snapshot == NULL)
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
 
-    /* Resolve the exact ModuleRole generation. No retain happens on lookup;
-     * binding allocation retains the role for binding lifetime. */
-    role = xaverius_find_module_role_by_generation(
-        registration->owner_role_generation);
-    if (role == NULL)
-        return XAVERIUS_REGISTRY_NOT_REGISTERED;
+    /* Resolve and temporarily retain the exact ModuleRole generation.
+     * The helper checks admission/quiescence under the role-state lock and
+     * keeps the record alive until binding_alloc takes its own reference. */
+    XaveriusRegistryResult role_result =
+        xaverius_module_role_acquire_by_generation(
+            registration->owner_role_generation, &role);
+    if (role_result != XAVERIUS_REGISTRY_SUCCESS)
+        return role_result;
 
-    /* owner_key belongs to ModuleRole, resolved through role. Validate
-     * that role has a non-empty owner_key. */
-    if (role->owner_key == NULL || role->owner_key[0] == '\0')
+    if (role->owner_key == NULL || role->owner_key[0] == '\0') {
+        XaveriusModuleRoleRelease((XaveriusModuleRole *)role,
+                                  registration->owner_role_generation);
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-
-    /* Per spec §1041: validate role state before installing binding.
-     * Order: most specific first (QUARANTINED, STALE_GENERATION),
-     * then admission-based (SHUTTING_DOWN, UNAVAILABLE). */
-    if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_FAILURE)
-        return XAVERIUS_REGISTRY_QUARANTINED;
-
-    if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS)
-        return XAVERIUS_REGISTRY_STALE_GENERATION;
-
-    if (role->admission == XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED)
-        return XAVERIUS_REGISTRY_SHUTTING_DOWN;
-
-    if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_PENDING)
-        return XAVERIUS_REGISTRY_UNAVAILABLE;
-
-    /* Check callback admission under the same lock used by AcquireExecRef;
-     * reject before allocating a provisional binding. */
-    if (!XaveriusModuleRoleAdmissionOpen(role))
-        return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
 
     /* Canonicalize identity: check for an existing exact incarnation.
      * registration->struct_size/abi_version validate the registration
@@ -1950,6 +1965,8 @@ XaveriusRegistryResult XaveriusRegistryRegisterDdxDevice(
                     *out_device_generation = existing->device_generation;
                 if (out_binding_generation != NULL)
                     *out_binding_generation = existing->binding->binding_generation;
+                XaveriusModuleRoleRelease((XaveriusModuleRole *)role,
+                                          registration->owner_role_generation);
                 return XAVERIUS_REGISTRY_SUCCESS;
             }
             /* Conflict: same identity, different role. Apply owner-key
@@ -1962,13 +1979,18 @@ XaveriusRegistryResult XaveriusRegistryRegisterDdxDevice(
                 if (existing_rank <= new_rank) {
                     /* Existing binding wins (higher preference or equal
                      * rank → ambiguous). New binding not selected. */
+                    XaveriusModuleRoleRelease((XaveriusModuleRole *)role,
+                                              registration->owner_role_generation);
                     return XAVERIUS_REGISTRY_AMBIGUOUS;
                 }
                 /* New binding wins: defer replacement until after the
                  * provisional binding is fully validated. Never replace a
                  * published binding (dev->xid != 0). */
-                if (existing->xid != 0)
+                if (existing->xid != 0) {
+                    XaveriusModuleRoleRelease((XaveriusModuleRole *)role,
+                                              registration->owner_role_generation);
                     return XAVERIUS_REGISTRY_AMBIGUOUS;
+                }
                 is_replacement = 1;
             }
         }
@@ -1980,6 +2002,8 @@ XaveriusRegistryResult XaveriusRegistryRegisterDdxDevice(
      * the ModuleRole for its lifetime. Built provisionally; installed only
      * after snapshot validation succeeds. */
     XaveriusRegistryResult alloc_res = xaverius_binding_alloc(registration, role, &binding);
+    XaveriusModuleRoleRelease((XaveriusModuleRole *)role,
+                              registration->owner_role_generation);
     if (alloc_res != XAVERIUS_REGISTRY_SUCCESS)
         return alloc_res;
 
@@ -2023,7 +2047,7 @@ XaveriusRegistryResult XaveriusRegistryRegisterDdxDevice(
                 dev->ordering_key,
                 sizeof(dev->ordering_key),
                 &dev->identity,
-                role->owner_key);
+                binding->module_role->owner_key);
             if (key_result != XAVERIUS_REGISTRY_SUCCESS) {
                 xaverius_binding_free(binding);
                 free(dev->identity_evidence);
