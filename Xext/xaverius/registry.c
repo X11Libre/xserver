@@ -53,6 +53,7 @@ static XaveriusPhysicalDevice *
 xaverius_find_device_by_identity(const XaveriusDeviceIdentity *identity);
 static int
 xaverius_owner_key_rank(const char *owner_key);
+static bool xaverius_module_leases_init(void);
 
 /* ---- Process-wide generation counter (non-reusable generations) ---- */
 uint64_t xaverius_next_generation = 1;
@@ -346,7 +347,6 @@ static XaveriusRegistryResult xaverius_module_role_finalize_internal(struct _Xav
 static bool xaverius_module_owner_is_tracked(ModuleOwnerPtr owner);
 static XaveriusModuleLease *xaverius_module_lease_find_owner(ModuleOwnerPtr owner);
 static bool xaverius_registry_free_module_leases(void);
-static bool xaverius_module_leases_init(void);
 
 bool XaveriusRegistryBeginModuleRoleShutdown(void)
 {
