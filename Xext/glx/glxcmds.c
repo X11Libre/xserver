@@ -646,6 +646,11 @@ xorgGlxMakeCurrent(ClientPtr client, GLXContextTag tag, XID drawId, XID readId,
         if (prevglxc->releaseBehavior == GLX_CONTEXT_RELEASE_BEHAVIOR_NONE_ARB)
             need_flush = GL_FALSE;
 #endif
+        /* A destroyed draw or read drawable has already been flushed. */
+        if (!prevglxc->isDirect &&
+            (!prevglxc->drawPriv || !prevglxc->readPriv)) {
+            need_flush = GL_FALSE;
+        }
         if (need_flush) {
             if (!__glXForceCurrent(cl, tag, (int *) &error))
                 return error;
