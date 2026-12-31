@@ -2409,6 +2409,49 @@ xaverius_registry_shared_owner_lease(void)
 
 
 /* Verify a failed final owner unpin preserves the role and retries once. */
+/* Verify the owner's initial reference is dropped once when other lease refs remain. */
+static void
+xaverius_registry_owner_ref_released_once(void)
+{
+    XaveriusModuleLease *lease;
+    ModuleOwnerPtr owner;
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1,
+        .ddx_binding_preference_owner_keys = NULL,
+        .ddx_binding_preference_count = 0
+    }));
+
+    create_test_lease();
+    lease = test_lease;
+    owner = test_fixture_owner;
+    assert(XaveriusModuleLeaseRetain(lease) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(lease->refcount == 2);
+
+    XaveriusRegistryFini();
+    assert(lease->refcount == 1);
+    assert(lease->owner_ref_released);
+    assert(owner->module_lease == lease);
+    assert(owner->pin_count == 1);
+
+    /* A repeated cleanup pass must not consume the remaining reference. */
+    XaveriusRegistryFini();
+    assert(lease->refcount == 1);
+    assert(owner->pin_count == 1);
+    assert(XaveriusModuleLeaseRetain(lease) == XAVERIUS_REGISTRY_INTERNAL_ERROR);
+
+    /* Release the remaining holder's reference; this performs the final unpin. */
+    assert(XaveriusModuleLeaseRelease(lease) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(lease->released);
+    assert(owner->module_lease == NULL);
+    assert(owner->pin_count == 0);
+
+    XaveriusRegistryFini();
+    assert(xaverius_module_lease_count == 0);
+    test_lease = NULL;
+}
+
 static void
 xaverius_registry_owner_lease_retry_after_failed_unpin(void)
 {
@@ -3756,6 +3799,7 @@ xaverius_registry_test(void)
         xaverius_registry_shared_owner_lease,
         xaverius_registry_owner_release_after_all_roles,
         xaverius_registry_owner_lease_retry_after_failed_unpin,
+        xaverius_registry_owner_ref_released_once,
         xaverius_registry_failed_role_creation_no_lease,
         xaverius_registry_permanent_role_no_loader_lease,
         /* Permanent role void-finalizer negative regression tests */
