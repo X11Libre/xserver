@@ -61,11 +61,13 @@ uint64_t xaverius_next_generation_id(void)
 {
     uint64_t generation;
 
-    if (!xaverius_module_role_state_lock())
+    if (!xaverius_module_role_state_lock()) {
         return 0;
+    }
     generation = xaverius_next_generation;
-    if (generation != 0)
+    if (generation != 0) {
         xaverius_next_generation = generation == UINT64_MAX ? 0 : generation + 1;
+    }
     xaverius_module_role_state_unlock();
     return generation;
 }
@@ -408,8 +410,9 @@ xaverius_module_lease_find_owner(ModuleOwnerPtr owner)
 {
     XaveriusModuleLease *lease;
 
-    if (!xaverius_module_role_state_lock())
+    if (!xaverius_module_role_state_lock()) {
         return NULL;
+    }
     lease = xaverius_module_lease_find_owner_locked(owner);
     xaverius_module_role_state_unlock();
     return lease;
@@ -420,10 +423,12 @@ xaverius_module_owner_release_if_final(ModuleOwnerPtr owner, XaveriusModuleLease
 {
     XaveriusModuleRole *role;
 
-    if (owner == NULL || lease == NULL)
+    if (owner == NULL || lease == NULL) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-    if (!xaverius_module_role_state_lock())
+    }
+    if (!xaverius_module_role_state_lock()) {
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
     if (!xaverius_module_lease_is_tracked_locked(lease)) {
         xaverius_module_role_state_unlock();
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
@@ -486,8 +491,9 @@ xaverius_registry_module_owner_lease_cleanup(ModuleOwnerPtr owner, void *data)
 static void
 xaverius_module_leases_init(void)
 {
-    if (!xaverius_module_role_state_lock())
+    if (!xaverius_module_role_state_lock()) {
         return;
+    }
     if (!xaverius_module_leases_initialized) {
         xorg_list_init(&xaverius_module_leases);
         xaverius_module_lease_count = 0;
@@ -503,8 +509,9 @@ xaverius_registry_free_module_leases(void)
     XaveriusModuleLease *lease, *next;
     bool freed = false;
 
-    if (!xaverius_module_role_state_lock())
+    if (!xaverius_module_role_state_lock()) {
         return false;
+    }
     xorg_list_for_each_entry(lease, &xaverius_module_leases, list) {
         if (lease->refcount != 0 || lease->release_in_progress ||
             !lease->owner_ref_released || !lease->released) {
@@ -1052,8 +1059,9 @@ XaveriusRegistryResult XaveriusModuleLeaseRetain(XaveriusModuleLease *lease)
     struct _XaveriusModuleLease *l;
     XaveriusRegistryResult result = XAVERIUS_REGISTRY_SUCCESS;
 
-    if (!xaverius_module_role_state_lock())
+    if (!xaverius_module_role_state_lock()) {
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
     if (!xaverius_module_lease_is_tracked_locked(lease)) {
         result = XAVERIUS_REGISTRY_INVALID_ARGUMENT;
     } else {
@@ -1077,8 +1085,9 @@ XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
     ModuleOwnerPtr owner;
     ModuleUnpinResult unpin_result;
 
-    if (!xaverius_module_role_state_lock())
+    if (!xaverius_module_role_state_lock()) {
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
     if (!xaverius_module_lease_is_tracked_locked(lease)) {
         xaverius_module_role_state_unlock();
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
