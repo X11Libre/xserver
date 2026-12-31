@@ -13,6 +13,7 @@ struct ms_pageflip_state {
     bool submission_done;
     bool any_submitted;
     bool aborted;
+    bool reference_event_required;
     bool reference_event_received;
     bool callback_done;
 };
@@ -38,7 +39,9 @@ static inline enum ms_pageflip_state_result ms_pageflip_state_finish(
     }
 
     state->callback_done = true;
-    if (state->aborted || !state->reference_event_received) {
+    if (state->aborted ||
+        (state->reference_event_required &&
+         !state->reference_event_received)) {
         return MS_PAGEFLIP_STATE_ABORT;
     }
 
