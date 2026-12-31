@@ -2693,6 +2693,7 @@ xaverius_registry_owner_generation_mismatch_fails_closed(void)
 {
     uint64_t owner_generation;
     XaveriusModuleLease *lease;
+    XaveriusRegistryResult res;
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){
         .struct_size = sizeof(XaveriusRegistryCreateInfo),
@@ -2706,6 +2707,8 @@ xaverius_registry_owner_generation_mismatch_fails_closed(void)
 
     owner_generation = test_fixture_owner->generation;
     test_fixture_owner->generation++;
+    assert(XaveriusModuleLeaseCreate(test_fixture_owner, &res) == NULL);
+    assert(res == XAVERIUS_REGISTRY_INTERNAL_ERROR);
     assert(XaveriusModuleLeaseRelease(lease) == XAVERIUS_REGISTRY_INTERNAL_ERROR);
     assert(lease->refcount == 1);
     assert(!lease->released);
