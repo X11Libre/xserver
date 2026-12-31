@@ -4,7 +4,9 @@
 
 set -e
 
-./.github/scripts/DragonFlyBSD/install-pkg.sh
+if [ ! -f /etc/xserver-ci-deps-ready ]; then
+    ./.github/scripts/DragonFlyBSD/install-pkg.sh
+fi
 
 echo "--> running xserver build ...."
 export MESON_BUILDDIR=_build
@@ -18,5 +20,7 @@ meson compile -v -C "$MESON_BUILDDIR" $jobcount $ninja_args
 # tests not working yet
 # meson test -C "$MESON_BUILDDIR" --print-errorlogs $MESON_TEST_ARGS
 meson install --no-rebuild  -C "$MESON_BUILDDIR" $MESON_INSTALL_ARGS
+
+printf 'success\n' > .ci-vm-build-success
 # making trouble w/ git tree copied into the VM
 # meson dist -C "$MESON_BUILDDIR" $MESON_DIST_ARGS
