@@ -40,7 +40,13 @@ uint64_t xaverius_next_generation = 1;
 
 uint64_t xaverius_next_generation_id(void)
 {
-    return xaverius_next_generation++;
+    uint64_t generation = xaverius_next_generation;
+
+    if (generation == 0) {
+        return 0;
+    }
+    xaverius_next_generation = generation == UINT64_MAX ? 0 : generation + 1;
+    return generation;
 }
 
 /* ---- Process-wide observation ID counter (non-reusable) ---- */
@@ -1354,6 +1360,10 @@ XaveriusRegistryResult xaverius_binding_alloc(
     binding->native_handle = registration->native_physical_device;
     binding->context = registration->device_context;
     binding->binding_generation = xaverius_next_generation_id();
+    if (binding->binding_generation == 0) {
+        free(binding);
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
     binding->availability = XAVERIUS_REGISTRY_SUCCESS;
     binding->module_role = role;
 
@@ -1723,6 +1733,11 @@ XaveriusRegistryResult XaveriusRegistryRegisterDdxDevice(
             return XAVERIUS_REGISTRY_OUT_OF_MEMORY;
         }
         dev->device_generation = xaverius_next_generation_id();
+        if (dev->device_generation == 0) {
+            xaverius_binding_free(binding);
+            free(dev);
+            return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+        }
         dev->xid = 0;
 
         /* Copy and validate identity evidence, then create ordering key from the
@@ -1849,6 +1864,14 @@ XaveriusRegistryResult XaveriusRegistryRegisterDdxDevice(
         dev->snapshot.data = snapshot_copy;
         dev->snapshot.size = snapshot_copy_size;
     } else {
+        uint64_t device_generation = xaverius_next_generation_id();
+
+        if (device_generation == 0) {
+            free(snapshot_copy);
+            xaverius_binding_free(binding);
+            return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+        }
+
         /* Re-registration: mutate existing device atomically now that all
          * validation has succeeded. No partial state is visible on failure.
          * For a preference-driven binding replacement (is_replacement), free
@@ -1869,8 +1892,7 @@ XaveriusRegistryResult XaveriusRegistryRegisterDdxDevice(
         }
         dev->snapshot.data = snapshot_copy;
         dev->snapshot.size = snapshot_copy_size;
-        dev->device_generation = xaverius_next_generation_id();
-        binding->binding_generation = xaverius_next_generation_id(); /* independent generation */
+        dev->device_generation = device_generation;
         dev->binding = binding;
     }
 
