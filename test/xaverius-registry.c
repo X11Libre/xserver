@@ -3544,6 +3544,30 @@ XaveriusRegistryFini();
 
 
 static void
+xaverius_registry_lease_retain_refuses_shutdown(void)
+{
+    XaveriusRegistryResult result;
+
+    create_test_lease();
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1
+    }));
+    assert(XaveriusModuleLeaseRetain(test_lease) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(test_lease->refcount == 2);
+    assert(XaveriusModuleLeaseRelease(test_lease) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(test_lease->refcount == 1);
+
+    assert(XaveriusRegistryBeginShutdown());
+    result = XaveriusModuleLeaseRetain(test_lease);
+    assert(result == XAVERIUS_REGISTRY_UNAVAILABLE);
+    assert(test_lease->refcount == 1);
+
+    XaveriusRegistryFini();
+    test_lease = NULL;
+}
+
+static void
 xaverius_registry_init_idempotent_after_shutdown(void)
 {
     XaveriusModuleRoleDescriptor desc;
@@ -4347,6 +4371,7 @@ xaverius_registry_test(void)
         /* Normative ModuleLease API contract tests */
         xaverius_registry_lease_refcount_overflow,
         xaverius_registry_lease_duplicate_release,
+        xaverius_registry_lease_retain_refuses_shutdown,
         xaverius_registry_module_lease_concurrent_retain_release,
         xaverius_registry_generation_ids_are_unique_concurrently,
         xaverius_registry_concurrent_role_create_finalize,
