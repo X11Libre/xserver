@@ -259,8 +259,9 @@ make_valid_desc(XaveriusModuleRoleDescriptor *desc, const char *owner_key)
             }
         }
     }
-    if (!lease_found)
+    if (!lease_found) {
         test_lease = NULL;
+    }
 
     memset(desc, 0, sizeof(*desc));
     desc->struct_size = sizeof(*desc);

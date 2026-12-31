@@ -67,8 +67,9 @@ clear_wrapper_tree(ModuleDescPtr desc)
 {
     while (desc) {
         desc->owner = NULL;
-        if (desc->child)
+        if (desc->child) {
             clear_wrapper_tree(desc->child);
+        }
         desc = desc->sib;
     }
 }
@@ -77,11 +78,13 @@ clear_wrapper_tree(ModuleDescPtr desc)
 static void
 owner_destroy(ModuleOwnerPtr owner)
 {
-    if (owner == NULL)
+    if (owner == NULL) {
         return;
+    }
 
-    if (owner->primary_desc)
+    if (owner->primary_desc) {
         clear_wrapper_tree(owner->primary_desc);
+    }
     free(owner);
 }
 
@@ -94,8 +97,9 @@ owner_finish_unload(ModuleOwnerPtr owner)
 
     if (!owner->teardown_called) {
         owner->teardown_called = TRUE;
-        if (owner->TearDownProc)
+        if (owner->TearDownProc) {
             owner->TearDownProc(owner->TearDownData);
+        }
     }
 
     if (owner->is_test_dummy) {
@@ -111,11 +115,13 @@ owner_finish_unload(ModuleOwnerPtr owner)
         owner->unload_completed = TRUE;
     }
 
-    if (!owner->unload_completed)
+    if (!owner->unload_completed) {
         return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
+    }
 
-    if (!xorg_list_is_empty(&owner->loaded_list))
+    if (!xorg_list_is_empty(&owner->loaded_list)) {
         xorg_list_del(&owner->loaded_list);
+    }
     owner_destroy(owner);
     return MODULE_UNPIN_OK;
 }
@@ -156,8 +162,9 @@ LoaderOpen(const char *module, int *errmaj)
 {
     LogMessage(X_WARNING, "LoaderOpen: dynamic loading of %s is not supported\n",
                module ? module : "(null)");
-    if (errmaj)
+    if (errmaj) {
         *errmaj = LDR_NOLOAD;
+    }
     return NULL;
 }
 
@@ -225,13 +232,15 @@ LoadModule(const char *module, void *options, const XF86ModReqInfo *modreq, int 
 
     if (module != NULL) {
         for (name = compiled_in_modules; *name != NULL; name++) {
-            if (strcmp(module, *name) == 0)
+            if (strcmp(module, *name) == 0) {
                 return (ModuleDescPtr)1;
+            }
         }
     }
 
-    if (errmaj)
+    if (errmaj) {
         *errmaj = module ? LDR_NOLOAD : LDR_BADUSAGE;
+    }
     LogMessage(X_WARNING, "LoadModule: dynamic loading is not supported for %s\n",
                module ? module : "(null)");
     return NULL;
@@ -247,15 +256,18 @@ LoadSubModule(void *parent, const char *module, const char **subdirlist,
     (void)patternlist;
 
     if (module != NULL && module[0] == '/') {
-        if (errmaj)
+        if (errmaj) {
             *errmaj = LDR_BADUSAGE;
-        if (errmin)
+        }
+        if (errmin) {
             *errmin = 0;
+        }
         return NULL;
     }
 
-    if (errmin)
+    if (errmin) {
         *errmin = 0;
+    }
     return LoadModule(module, options, modreq, errmaj);
 }
 
@@ -264,18 +276,22 @@ DuplicateModule(ModuleDescPtr mod, ModuleDescPtr parent)
 {
     ModuleDescPtr ret;
 
-    if (mod == NULL)
+    if (mod == NULL) {
         return NULL;
-    if (mod == (ModuleDescPtr)1)
+    }
+    if (mod == (ModuleDescPtr)1) {
         return mod;
+    }
 
     ret = calloc(1, sizeof(*ret));
-    if (ret == NULL)
+    if (ret == NULL) {
         return NULL;
+    }
 
     ret->owner = mod->owner;
-    if (ret->owner)
+    if (ret->owner) {
         ret->owner->refcount++;
+    }
     ret->is_wrapper = TRUE;
     ret->child = DuplicateModule(mod->child, ret);
     ret->sib = DuplicateModule(mod->sib, parent);
@@ -290,17 +306,20 @@ remove_wrapper_from_parent(ModuleDescPtr mod)
 {
     ModuleDescPtr prev;
 
-    if (mod->parent == NULL)
+    if (mod->parent == NULL) {
         return;
+    }
 
-    if (mod->parent->child == mod)
+    if (mod->parent->child == mod) {
         mod->parent->child = mod->sib;
+    }
     else {
         for (prev = mod->parent->child; prev && prev->sib != mod; prev = prev->sib) {
             /* Find the preceding wrapper in the parent chain. */
         }
-        if (prev)
+        if (prev) {
             prev->sib = mod->sib;
+        }
     }
 
     mod->parent = NULL;
@@ -317,17 +336,20 @@ UnloadModule(ModuleDescPtr mod)
     }
 
     owner = mod->owner;
-    if (owner == NULL)
+    if (owner == NULL) {
         return;
+    }
 
     if (mod->is_wrapper) {
-        if (owner->refcount > 0)
+        if (owner->refcount > 0) {
             owner->refcount--;
+        }
         if (owner->refcount > 0) {
             remove_wrapper_from_parent(mod);
             free(mod);
-            if (owner->refcount == 1 && owner->unload_pending && owner->pin_count == 0)
+            if (owner->refcount == 1 && owner->unload_pending && owner->pin_count == 0) {
                 UnloadModule(owner->primary_desc);
+            }
             return;
         }
 
@@ -360,8 +382,9 @@ UnloadModule(ModuleDescPtr mod)
 void
 UnloadSubModule(ModuleDescPtr mod)
 {
-    if (mod == NULL || mod == (ModuleDescPtr)1)
+    if (mod == NULL || mod == (ModuleDescPtr)1) {
         return;
+    }
     remove_wrapper_from_parent(mod);
     UnloadModule(mod);
 }
@@ -470,8 +493,9 @@ ModuleFindByName(const char *name)
 ModuleOwnerPtr
 ModuleDescGetOwner(ModuleDescPtr mod)
 {
-    if (mod == NULL || mod == (ModuleDescPtr)1)
+    if (mod == NULL || mod == (ModuleDescPtr)1) {
         return NULL;
+    }
     return mod->owner;
 }
 
@@ -526,8 +550,9 @@ ModuleOwnerPin(ModuleOwnerPtr owner)
 ModuleUnpinResult
 ModuleOwnerUnpin(ModuleOwnerPtr owner)
 {
-    if (owner == NULL)
+    if (owner == NULL) {
         return MODULE_UNPIN_OK;
+    }
 
     if (owner->pin_count > 0) {
         owner->pin_count--;
