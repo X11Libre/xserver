@@ -931,7 +931,7 @@ XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
 {
     struct _XaveriusModuleLease *l;
     ModuleOwnerPtr owner;
-    ModuleOwnerUnpinResult unpin_result;
+    ModuleUnpinResult unpin_result;
 
     if (!xaverius_module_lease_is_tracked(lease)) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;

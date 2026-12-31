@@ -11,6 +11,7 @@
 #include <assert.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdint.h>
 
 #include "dix/dix_priv.h"
 #include "dix/resource_priv.h"
@@ -324,6 +325,34 @@ xaverius_module_role_descriptor_validation(void)
         d.quiesce_module_role = NULL;
         assert(xaverius_module_role_descriptor_validate(&d) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
     }
+}
+
+static void
+xaverius_module_lease_invalid_handle(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = (XaveriusModuleRole *)(uintptr_t)1;
+    XaveriusModuleLease *invalid_lease = (XaveriusModuleLease *)(uintptr_t)1;
+    int retain_calls = test_retain_calls;
+
+    assert(XaveriusModuleLeaseRetain(invalid_lease) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
+    assert(XaveriusModuleLeaseRelease(invalid_lease) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1,
+        .ddx_binding_preference_owner_keys = NULL,
+        .ddx_binding_preference_count = 0
+    }) == true);
+
+    make_valid_desc(&desc, "invalid-lease");
+    desc.module_lease = invalid_lease;
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
+    assert(role == NULL);
+    assert(test_retain_calls == retain_calls);
+
+    assert(XaveriusModuleRoleCreate(&desc, NULL) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
+    XaveriusRegistryFini();
 }
 
 static void
@@ -3799,6 +3828,7 @@ xaverius_registry_test(void)
 {
     static const testfunc_t testfuncs[] = {
         xaverius_module_role_descriptor_validation,
+    xaverius_module_lease_invalid_handle,
         xaverius_identity_comparison,
         xaverius_ordering_key,
         xaverius_module_role_ownership,
