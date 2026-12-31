@@ -125,7 +125,9 @@ void LoaderClose(void);
 
 ModuleDescPtr LoadModule(const char *, void *, const XF86ModReqInfo *, int *);
 ModuleDescPtr DuplicateModule(ModuleDescPtr mod, ModuleDescPtr parent);
+/** Release a loader module descriptor, deferring unload while pinned. */
 void UnloadModule(ModuleDescPtr mod);
+/** Release a submodule descriptor and detach it from its parent. */
 void UnloadSubModule(ModuleDescPtr mod);
 void UnloadDriver(ModuleDescPtr);
 
