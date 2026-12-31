@@ -59,6 +59,62 @@ static const char *compiled_in_modules[] = {
     NULL
 };
 
+static void
+clear_wrapper_tree(ModuleDescPtr desc)
+{
+    while (desc) {
+        desc->owner = NULL;
+        if (desc->child)
+            clear_wrapper_tree(desc->child);
+        desc = desc->sib;
+    }
+}
+
+static void
+owner_destroy(ModuleOwnerPtr owner)
+{
+    if (owner == NULL)
+        return;
+
+    if (owner->primary_desc)
+        clear_wrapper_tree(owner->primary_desc);
+    free(owner);
+}
+
+static ModuleUnpinResult
+owner_finish_unload(ModuleOwnerPtr owner)
+{
+    LoaderUnloadResult unload_res;
+    const char *name = owner->VersionInfo ? owner->VersionInfo->modname : "?";
+
+    if (!owner->teardown_called) {
+        owner->teardown_called = TRUE;
+        if (owner->TearDownProc)
+            owner->TearDownProc(owner->TearDownData);
+    }
+
+    if (owner->is_test_dummy) {
+        LoaderTestIncrementUnloadCount();
+        owner->unload_completed = TRUE;
+    } else if (!owner->unload_completed) {
+        unload_res = LoaderUnload(name, owner->handle, owner->VersionInfo);
+        if (unload_res != LOADER_UNLOAD_SUCCESS) {
+            owner->unload_failed = TRUE;
+            return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
+        }
+        owner->unload_failed = FALSE;
+        owner->unload_completed = TRUE;
+    }
+
+    if (!owner->unload_completed)
+        return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
+
+    if (!xorg_list_is_empty(&owner->loaded_list))
+        xorg_list_del(&owner->loaded_list);
+    owner_destroy(owner);
+    return MODULE_UNPIN_OK;
+}
+
 void
 LoaderInitLoadedModules(void)
 {
@@ -200,28 +256,108 @@ LoadSubModule(void *parent, const char *module, const char **subdirlist,
 ModuleDescPtr
 DuplicateModule(ModuleDescPtr mod, ModuleDescPtr parent)
 {
-    (void)parent;
+    ModuleDescPtr ret;
+
+    if (mod == NULL)
+        return NULL;
     if (mod == (ModuleDescPtr)1)
         return mod;
-    return NULL;
+
+    ret = calloc(1, sizeof(*ret));
+    if (ret == NULL)
+        return NULL;
+
+    ret->owner = mod->owner;
+    if (ret->owner)
+        ret->owner->refcount++;
+    ret->is_wrapper = TRUE;
+    ret->child = DuplicateModule(mod->child, ret);
+    ret->sib = DuplicateModule(mod->sib, parent);
+    ret->parent = parent;
+    ret->VersionInfo = mod->VersionInfo;
+    return ret;
+}
+
+static void
+remove_wrapper_from_parent(ModuleDescPtr mod)
+{
+    ModuleDescPtr prev;
+
+    if (mod->parent == NULL)
+        return;
+
+    if (mod->parent->child == mod)
+        mod->parent->child = mod->sib;
+    else {
+        for (prev = mod->parent->child; prev && prev->sib != mod; prev = prev->sib)
+            ;
+        if (prev)
+            prev->sib = mod->sib;
+    }
+
+    mod->parent = NULL;
+    mod->sib = NULL;
 }
 
 void
 UnloadModule(ModuleDescPtr mod)
 {
-    (void)mod;
+    ModuleOwnerPtr owner;
+
+    if (mod == NULL || mod == (ModuleDescPtr)1)
+        return;
+
+    owner = mod->owner;
+    if (owner == NULL)
+        return;
+
+    if (mod->is_wrapper) {
+        if (owner->refcount > 0)
+            owner->refcount--;
+        if (owner->refcount > 0) {
+            remove_wrapper_from_parent(mod);
+            free(mod);
+            if (owner->refcount == 1 && owner->unload_pending && owner->pin_count == 0)
+                UnloadModule(owner->primary_desc);
+            return;
+        }
+
+        remove_wrapper_from_parent(mod);
+        free(mod);
+        mod = owner->primary_desc;
+    } else if (owner->pin_count > 0 || owner->refcount > 1) {
+        owner->unload_pending = TRUE;
+        return;
+    }
+
+    if (owner->init_state != OWNER_INITIALIZED) {
+        if (!xorg_list_is_empty(&owner->loaded_list))
+            xorg_list_del(&owner->loaded_list);
+        owner_destroy(owner);
+        free(mod);
+        return;
+    }
+
+    if (owner->unload_pending && owner->pin_count > 0)
+        return;
+
+    if (owner_finish_unload(owner) == MODULE_UNPIN_OK && mod != NULL)
+        mod->owner = NULL;
 }
 
 void
 UnloadSubModule(ModuleDescPtr mod)
 {
-    (void)mod;
+    if (mod == NULL || mod == (ModuleDescPtr)1)
+        return;
+    remove_wrapper_from_parent(mod);
+    UnloadModule(mod);
 }
 
 void
 UnloadDriver(ModuleDescPtr mod)
 {
-    (void)mod;
+    UnloadModule(mod);
 }
 
 void
@@ -291,14 +427,28 @@ LoaderListDir(const char *subdir, const char **patternlist)
 unsigned long
 LoaderGetModuleVersion(ModuleDescPtr mod)
 {
-    (void)mod;
-    return 0;
+    if (mod == NULL || mod == (ModuleDescPtr)1 || mod->VersionInfo == NULL)
+        return 0;
+
+    return MODULE_VERSION_NUMERIC(mod->VersionInfo->majorversion,
+                                  mod->VersionInfo->minorversion,
+                                  mod->VersionInfo->patchlevel);
 }
 
 ModuleDescPtr
 ModuleFindByName(const char *name)
 {
-    (void)name;
+    ModuleOwnerPtr owner;
+
+    if (name == NULL)
+        return NULL;
+
+    xorg_list_for_each_entry(owner, &moduleLoadedList, loaded_list) {
+        if (owner->primary_desc && owner->primary_desc->VersionInfo &&
+            strcmp(owner->primary_desc->VersionInfo->modname, name) == 0)
+            return owner->primary_desc;
+    }
+
     return NULL;
 }
 
@@ -313,38 +463,58 @@ ModuleDescGetOwner(ModuleDescPtr mod)
 Bool
 LoaderIterateModuleOwners(ModuleOwnerIterator iter, void *data)
 {
-    (void)data;
+    ModuleOwnerPtr owner, next_owner;
+
     if (iter == NULL)
         return FALSE;
-    /* No ModuleOwner records can exist when dynamic loading is unavailable. */
+
+    xorg_list_for_each_entry_safe(owner, next_owner, &moduleLoadedList, loaded_list) {
+        if (!iter(owner, data))
+            return FALSE;
+    }
     return TRUE;
 }
 
 ModuleUnpinResult
 ModulePin(ModuleDescPtr mod)
 {
-    (void)mod;
-    return MODULE_UNPIN_OK;
+    return mod == NULL || mod == (ModuleDescPtr)1 ? MODULE_UNPIN_OK :
+           ModuleOwnerPin(mod->owner);
 }
 
 ModuleUnpinResult
 ModuleUnpin(ModuleDescPtr mod)
 {
-    (void)mod;
-    return MODULE_UNPIN_OK;
+    return mod == NULL || mod == (ModuleDescPtr)1 ? MODULE_UNPIN_OK :
+           ModuleOwnerUnpin(mod->owner);
 }
 
 ModuleUnpinResult
 ModuleOwnerPin(ModuleOwnerPtr owner)
 {
-    (void)owner;
+    if (owner == NULL)
+        return MODULE_UNPIN_OK;
+    if (owner->unload_pending || owner->pin_count == UINT32_MAX)
+        return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
+
+    owner->pin_count++;
     return MODULE_UNPIN_OK;
 }
 
 ModuleUnpinResult
 ModuleOwnerUnpin(ModuleOwnerPtr owner)
 {
-    (void)owner;
+    if (owner == NULL)
+        return MODULE_UNPIN_OK;
+
+    if (owner->pin_count > 0)
+        owner->pin_count--;
+
+    if (owner->pin_count == 0 && owner->unload_pending &&
+        !owner->unload_completed && owner->init_state == OWNER_INITIALIZED &&
+        owner->refcount == 1)
+        return owner_finish_unload(owner);
+
     return MODULE_UNPIN_OK;
 }
 
