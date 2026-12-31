@@ -312,8 +312,7 @@ remove_wrapper_from_parent(ModuleDescPtr mod)
 
     if (mod->parent->child == mod) {
         mod->parent->child = mod->sib;
-    }
-    else {
+    } else {
         for (prev = mod->parent->child; prev && prev->sib != mod; prev = prev->sib) {
             /* Find the preceding wrapper in the parent chain. */
         }
