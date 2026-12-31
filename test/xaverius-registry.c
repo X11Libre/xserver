@@ -3837,8 +3837,10 @@ xaverius_registry_module_lease_concurrent_retain_release(void)
 }
 
 typedef struct {
+    XaveriusModuleLease *lease;
     uint64_t *values;
     unsigned int count;
+    unsigned int thread_id;
 } XaveriusGenerationRaceArgs;
 
 static void *
@@ -3847,7 +3849,29 @@ xaverius_generation_race_worker(void *data)
     XaveriusGenerationRaceArgs *args = data;
 
     for (unsigned int i = 0; i < args->count; i++) {
-        args->values[i] = xaverius_next_generation_id();
+        char owner_key[64];
+        XaveriusModuleRoleDescriptor desc = {
+            .struct_size = sizeof(XaveriusModuleRoleDescriptor),
+            .abi_version = 1,
+            .owner_key = owner_key,
+            .module_lease = args->lease,
+            .retain_module_role = xaverius_role_race_retain,
+            .release_module_role = xaverius_role_race_release,
+            .quiesce_module_role = xaverius_role_race_quiesce,
+        };
+        XaveriusModuleRole *role = NULL;
+
+        snprintf(owner_key, sizeof(owner_key), "generation-race-%u-%u",
+                 args->thread_id, i);
+        assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+        assert(role != NULL);
+        args->values[i] = role->role_generation;
+        XaveriusModuleRoleAdmissionClose(role);
+        assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+        assert(XaveriusModuleRoleRelease(role, role->role_generation) ==
+               XAVERIUS_REGISTRY_SUCCESS);
+        assert(XaveriusRegistryFinalizeModuleRoleShutdown(role) ==
+               XAVERIUS_REGISTRY_SUCCESS);
     }
     return NULL;
 }
@@ -3869,10 +3893,16 @@ xaverius_registry_generation_ids_are_unique_concurrently(void)
     uint64_t ids[THREAD_COUNT * IDS_PER_THREAD];
     XaveriusGenerationRaceArgs args[THREAD_COUNT];
 
-    xaverius_next_generation = 1;
+    create_test_lease();
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1
+    }));
     for (unsigned int i = 0; i < THREAD_COUNT; i++) {
+        args[i].lease = test_lease;
         args[i].values = &ids[i * IDS_PER_THREAD];
         args[i].count = IDS_PER_THREAD;
+        args[i].thread_id = i;
         assert(pthread_create(&threads[i], NULL,
                               xaverius_generation_race_worker, &args[i]) == 0);
     }
@@ -3887,6 +3917,10 @@ xaverius_registry_generation_ids_are_unique_concurrently(void)
             assert(ids[i] != ids[i - 1]);
         }
     }
+    assert(test_lease->refcount == 1);
+    assert(test_lease->pending_role_creates == 0);
+    XaveriusRegistryFini();
+    test_lease = NULL;
 }
 
 typedef struct {
@@ -4270,7 +4304,7 @@ xaverius_registry_quarantine_preserved_on_dependent_ref(void)
     assert(role->quarantined == 1);
     assert(lease->refcount == 2);
     assert(lease->module_owner == test_fixture_owner);
-    assert(test_fixture_test_find_module_lease_for_owner(owner) == lease);
+    assert(test_find_module_lease_for_owner(test_fixture_owner) == lease);
     assert(test_fixture_owner->pin_count == 1);
     assert(role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS);
 
