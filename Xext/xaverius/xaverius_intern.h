@@ -82,12 +82,9 @@ typedef struct _XaveriusModuleRoleDescriptor {
 } XaveriusModuleRoleDescriptor;
 
 /* ---- ModuleRole lease object (v1) ----
- * Owned by module owner; retained once per role that binds to it.
- * Lifetime: created by module owner at load time; retained by each role.
- * The lease is NOT an independent loader pin — the DDX module remains
- * loaded for server lifetime per Xorg's loader semantics. This lease
- * only tracks role references for finalization ordering.
- * Freed only at server shutdown (RegistryFini). */
+ * A lease owns one independent loader pin and one initial owner reference.
+ * Each unloadable ModuleRole retains one additional lease reference.
+ * Freed only after every reference is released and RegistryFini runs. */
 struct _XaveriusModuleLease {
     uint32_t refcount;      /* reference count: 1 = owner, +1 per role */
     void *module_owner;     /* opaque pointer to module owner (DDX driver) */
@@ -380,7 +377,7 @@ struct _XaveriusPhysicalDevice {
 struct _XaveriusModuleRole {
     char *owner_key;
     XaveriusModuleLease *module_lease;            /* server-owned module lease */
-    ModuleOwnerPtr module_owner;                  /* loader module owner for pinning (Stage 2) */
+    ModuleOwnerPtr module_owner;                  /* cached owner from module_lease; never separately pinned */
     uint64_t role_generation;
     uint32_t admission;                /* open / quiescing / closed */
     uint32_t quiesce_state;            /* PENDING / SUCCESS / FAILURE */
@@ -460,8 +457,7 @@ typedef enum {
  * a quarantined role cannot be unloaded.
  */
 XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescriptor *desc,
-                                       XaveriusModuleRole **out_role,
-                                       ModuleDescPtr module);
+                                       XaveriusModuleRole **out_role);
 /* Generation-checked caller references: identify the role by server-assigned
  * generation. Returns SUCCESS if the generation matches and refcount updated;
  * INVALID_ARGUMENT if NULL role; DOUBLE_RELEASE if refcount already 0;

@@ -681,17 +681,21 @@ bool xaverius_identity_equal(const XaveriusDeviceIdentity *a,
 XaveriusRegistryResult xaverius_module_role_descriptor_validate(
     const XaveriusModuleRoleDescriptor *desc)
 {
-    if (desc == NULL)
+    if (desc == NULL) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-
-    /* Size/version validation, exactly as specified for v1 descriptors. */
-    if (desc->abi_version == XAVERIUS_MODULE_ROLE_DESCRIPTOR_ABI_VERSION) {
-        if (desc->struct_size != sizeof(*desc))
-            return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-    } else {
+    }
+    if (desc->struct_size != sizeof(*desc)) {
+        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
+    }
+    if (desc->abi_version != XAVERIUS_MODULE_ROLE_DESCRIPTOR_ABI_VERSION) {
         return XAVERIUS_REGISTRY_UNSUPPORTED;
     }
-
+    if (desc->owner_key == NULL || desc->owner_key[0] == '\0' ||
+        desc->retain_module_role == NULL ||
+        desc->release_module_role == NULL ||
+        desc->quiesce_module_role == NULL) {
+        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
+    }
     return XAVERIUS_REGISTRY_SUCCESS;
 }
 #pragma GCC diagnostic pop
@@ -770,118 +774,76 @@ XaveriusModuleLease *XaveriusModuleLeaseCreate(
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wreturn-type"
-XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescriptor *desc,
-                                                 XaveriusModuleRole **out_role,
-                                                 ModuleDescPtr module)
+XaveriusRegistryResult XaveriusModuleRoleCreate(
+    const XaveriusModuleRoleDescriptor *desc,
+    XaveriusModuleRole **out_role)
 {
-    struct _XaveriusModuleRole *role = calloc(1, sizeof(*role));
-    if (role == NULL)
-        return XAVERIUS_REGISTRY_OUT_OF_MEMORY;
+    struct _XaveriusModuleRole *role;
+    XaveriusRegistryResult result;
 
-    /* Validate descriptor header */
-    if (desc == NULL || desc->struct_size != sizeof(*desc)) {
-        free(role);
+    if (out_role == NULL) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
     }
-    if (desc->abi_version != XAVERIUS_MODULE_ROLE_DESCRIPTOR_ABI_VERSION) {
-        free(role);
-        return XAVERIUS_REGISTRY_UNSUPPORTED;
+    *out_role = NULL;
+
+    result = xaverius_module_role_descriptor_validate(desc);
+    if (result != XAVERIUS_REGISTRY_SUCCESS) {
+        return result;
     }
-    if (desc->retain_module_role == NULL || desc->release_module_role == NULL ||
-        desc->quiesce_module_role == NULL) {
-        free(role);
-        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
+    if (!xaverius_registry_initialized || xaverius_registry_shutdown) {
+        return XAVERIUS_REGISTRY_UNAVAILABLE;
     }
 
-    role->owner_key = strdup(desc->owner_key ? desc->owner_key : "");
+    role = calloc(1, sizeof(*role));
+    if (role == NULL) {
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
+    role->owner_key = strdup(desc->owner_key);
     if (role->owner_key == NULL) {
         free(role);
-        return XAVERIUS_REGISTRY_OUT_OF_MEMORY;
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
     }
+
     role->role_generation = xaverius_next_generation_id();
+    if (role->role_generation == 0) {
+        free(role->owner_key);
+        free(role);
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
+
+    if (desc->module_lease != NULL) {
+        result = XaveriusModuleLeaseRetain(desc->module_lease);
+        if (result != XAVERIUS_REGISTRY_SUCCESS) {
+            free(role->owner_key);
+            free(role);
+            return result;
+        }
+        role->module_owner =
+            ((struct _XaveriusModuleLease *)desc->module_lease)->module_owner;
+    }
+
+    role->module_lease = desc->module_lease;
+    role->retain_module_role = desc->retain_module_role;
+    role->release_module_role = desc->release_module_role;
+    role->quiesce_module_role = desc->quiesce_module_role;
+    role->caller_refcount = 1;
     role->admission = XAVERIUS_MODULE_ROLE_ADMISSION_OPEN;
     role->quiesce_state = XAVERIUS_MODULE_QUIESCE_ACTIVE;
     role->exec_ref = 0;
     role->callback_admission_open = 1;
     role->quarantined = 0;
+    role->finalized = 0;
     role->lease_released = 0;
-    role->retain_module_role = desc->retain_module_role;
-    role->release_module_role = desc->release_module_role;
-    role->quiesce_module_role = desc->quiesce_module_role;
-    role->module_lease = desc->module_lease;
-
     xorg_list_init(&role->list);
+
     xorg_list_append(&role->list, &xaverius_module_roles);
     xaverius_module_role_count++;
 
-    /* Role-owned module lease: acquire exactly once after successful
-     * allocation/validation. This is separate from binding-level
-     * retain/release and from role-retain/release. Multiple roles can
-     * share one owner lease; the owner releases its original reference
-     * only after all roles finalize. */
-    if (desc->module_lease != NULL) {
-        struct _XaveriusModuleLease *l = (struct _XaveriusModuleLease *)desc->module_lease;
-
-        /* Validate that the supplied module matches the lease's exact owner.
-         * Reject any supplied module that cannot be proven to match — do not
-         * silently treat an invalid wrapper as a match. */
-        if (module != NULL) {
-            if (module->owner == NULL || module->owner != l->module_owner) {
-                xorg_list_del(&role->list);
-                if (xaverius_module_role_count > 0)
-                    xaverius_module_role_count--;
-                free(role->owner_key);
-                free(role);
-                return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-            }
-        }
-
-        /* Use lease's module_owner as authoritative owner reference */
-        role->module_owner = l->module_owner;
-
-        XaveriusRegistryResult lease_res = XaveriusModuleLeaseRetain(role->module_lease);
-        if (lease_res != XAVERIUS_REGISTRY_SUCCESS) {
-            /* Lease retain failed (e.g., overflow). Roll back role registration. */
-            xorg_list_del(&role->list);
-            if (xaverius_module_role_count > 0)
-                xaverius_module_role_count--;
-            free(role->owner_key);
-            free(role);
-            return lease_res;
-        }
-    } else {
-        /* Legacy path (no lease): pin module directly */
-        if (module != NULL) {
-            ModuleUnpinResult pin_res = ModulePin(module);
-            if (pin_res != MODULE_UNPIN_OK) {
-                /* Pin failed (e.g., overflow). Roll back role registration. */
-                xorg_list_del(&role->list);
-                if (xaverius_module_role_count > 0)
-                    xaverius_module_role_count--;
-                free(role->owner_key);
-                free(role);
-                return XAVERIUS_REGISTRY_INTERNAL_ERROR;
-            }
-            role->module_owner = module->owner;
-        } else {
-            role->module_owner = NULL;
-        }
-    }
-
-    /* Role-owned shared-resource retain: invoked exactly once after
-     * successful creation/registration. Failed creation calls no role hook.
-     * Finalization calls release_module_role exactly once after quiescence. */
-    if (role->retain_module_role != NULL)
-        role->retain_module_role(role);
-
-    /* Returned role reference: caller owns one caller_refcount on Create.
-     * Must be released via XaveriusModuleRoleRelease() before finalization. */
-    role->caller_refcount = 1;
-
+    /* The hook is an infallible, nonblocking role-reference retain. */
+    role->retain_module_role(role);
     *out_role = role;
     return XAVERIUS_REGISTRY_SUCCESS;
 }
-
 XaveriusRegistryResult XaveriusModuleRoleRetain(XaveriusModuleRole *role,
                                                  uint64_t role_generation)
 {
@@ -932,69 +894,76 @@ XaveriusRegistryResult XaveriusModuleRoleRelease(XaveriusModuleRole *role,
  * from role-retain/release. Multiple roles can share one owner lease;
  * the owner releases its original reference only after all roles finalize.
  * Returns INVALID_ARGUMENT if lease is NULL; INTERNAL_ERROR if refcount would wrap. */
+static bool
+xaverius_module_lease_is_tracked(const XaveriusModuleLease *lease)
+{
+    struct _XaveriusModuleLease *iter;
+
+    if (lease == NULL || !xaverius_module_leases_initialized) {
+        return false;
+    }
+    xorg_list_for_each_entry(iter, &xaverius_module_leases, list) {
+        if (iter == (const struct _XaveriusModuleLease *)lease) {
+            return true;
+        }
+    }
+    return false;
+}
+
 XaveriusRegistryResult XaveriusModuleLeaseRetain(XaveriusModuleLease *lease)
 {
-    struct _XaveriusModuleLease *l = (struct _XaveriusModuleLease *)lease;
+    struct _XaveriusModuleLease *l;
 
-    if (l == NULL)
+    if (!xaverius_module_lease_is_tracked(lease)) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-
-    /* The owner reference is dropped only after every role has finalized;
-     * reject any later attempt to register another role on this module. */
-    if (l->owner_ref_released || l->refcount == 0 || l->released)
+    }
+    l = (struct _XaveriusModuleLease *)lease;
+    if (l->owner_ref_released || l->refcount == 0 || l->released) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-
-    /* Check for refcount overflow (UINT32_MAX). */
-    if (l->refcount == UINT32_MAX)
+    }
+    if (l->refcount == UINT32_MAX) {
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
-
+    }
     l->refcount++;
     return XAVERIUS_REGISTRY_SUCCESS;
 }
-
-/* Release one module-lease reference. An invalid or duplicate release returns
- * INVALID_ARGUMENT without mutation. INTERNAL_ERROR on final unpin failure
- * preserves the owner/lease state for retry. The final release may invoke
- * loader teardown; lease storage remains registry-owned until RegistryFini. */
 XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
 {
-    struct _XaveriusModuleLease *l = (struct _XaveriusModuleLease *)lease;
+    struct _XaveriusModuleLease *l;
     ModuleOwnerPtr owner;
+    ModuleOwnerUnpinResult unpin_result;
 
-    if (l == NULL)
+    if (!xaverius_module_lease_is_tracked(lease)) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-
-    /* Retry-safe: if already released (refcount == 0), return SUCCESS
-     * instead of error. This allows retry after unpin failure without
-     * double-release errors. */
-    if (l->refcount == 0)
+    }
+    l = (struct _XaveriusModuleLease *)lease;
+    if (l->refcount == 0 || l->released) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-
-    l->refcount--;
-
-    /* The final unpin may destroy ModuleOwner. Detach the owner pointer
-     * before calling it, and restore it only when the unpin fails. */
-    if (l->refcount == 0) {
-        owner = l->module_owner;
-        if (owner != NULL) {
-            if (owner->module_lease == l)
-                owner->module_lease = NULL;
-
-            if (ModuleOwnerUnpin(owner) != MODULE_UNPIN_OK) {
-                owner->module_lease = l;
-                l->refcount++;
-                return XAVERIUS_REGISTRY_INTERNAL_ERROR;
-            }
-        }
-
-        l->module_owner = NULL;
-        l->owner_ref_released = true;
-        l->released = true;
+    }
+    if (l->refcount > 1) {
+        l->refcount--;
+        return XAVERIUS_REGISTRY_SUCCESS;
     }
 
+    owner = l->module_owner;
+    if (owner == NULL || owner->module_lease != l) {
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
+
+    /* Do not touch owner after a successful final unpin: it may be freed. */
+    owner->module_lease = NULL;
+    unpin_result = ModuleOwnerUnpin(owner);
+    if (unpin_result != MODULE_UNPIN_OK) {
+        owner->module_lease = l;
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
+
+    l->refcount = 0;
+    l->module_owner = NULL;
+    l->owner_ref_released = true;
+    l->released = true;
     return XAVERIUS_REGISTRY_SUCCESS;
 }
-
 const XaveriusModuleLease *XaveriusModuleRoleLease(XaveriusModuleRole *role)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
@@ -1195,15 +1164,10 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
         r->finalized = 1;
     }
 
-    /* Release loader pin if this role was pinning a module. */
+    /* Permanent roles have no module owner or loader lease. */
     if (r->module_owner != NULL) {
-        ModuleUnpinResult unpin_res = ModuleOwnerUnpin(r->module_owner);
-        if (unpin_res == MODULE_UNPIN_FINAL_UNLOAD_FAILED) {
-            /* Failed final unload — preserve role for retry.
-             * Do NOT free the role or its lease. */
-            r->quarantined = 1;
-            return;
-        }
+        r->quarantined = 1;
+        return;
     }
 
     if (!xorg_list_is_empty(&r->list)) {
@@ -1309,13 +1273,8 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
             r->lease_released = 1;
         }
     } else if (module_owner != NULL) {
-        /* Permanent/legacy role without a shared lease. */
-        ModuleUnpinResult unpin_res = ModuleOwnerUnpin(module_owner);
-        if (unpin_res == MODULE_UNPIN_FINAL_UNLOAD_FAILED) {
-            r->quarantined = 1;
-            return XAVERIUS_REGISTRY_INTERNAL_ERROR;
-        }
-        module_owner = NULL;
+        r->quarantined = 1;
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
     }
 
     if (!xorg_list_is_empty(&r->list)) {
