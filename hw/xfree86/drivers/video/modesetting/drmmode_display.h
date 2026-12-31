@@ -305,6 +305,7 @@ typedef struct {
     xf86CrtcPtr current_crtc;
     Atom ctm_atom;
     struct drm_color_ctm ctm;
+    Bool ctm_property_dirty;
 } drmmode_output_private_rec, *drmmode_output_private_ptr;
 
 typedef struct {

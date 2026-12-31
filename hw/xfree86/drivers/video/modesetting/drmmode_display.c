@@ -1187,8 +1187,10 @@ drmmode_crtc_sync_ctm(xf86CrtcConfigPtr xf86_config, xf86CrtcPtr crtc,
         bool changed = memcmp(&drmmode_output->ctm, ctm, sizeof(*ctm)) != 0;
 
         drmmode_output->ctm = *ctm;
-        if (!changed || output == skip_output || !drmmode_output->ctm_atom ||
+        if (output == skip_output || !drmmode_output->ctm_atom ||
             !output->randr_output)
+            continue;
+        if (!changed && !drmmode_output->ctm_property_dirty)
             continue;
 
         ret = RRChangeOutputProperty(output->randr_output,
@@ -1196,6 +1198,7 @@ drmmode_crtc_sync_ctm(xf86CrtcConfigPtr xf86_config, xf86CrtcPtr crtc,
                                      PropModeReplace,
                                      sizeof(*ctm) / sizeof(uint32_t), ctm,
                                      TRUE, FALSE);
+        drmmode_output->ctm_property_dirty = ret != Success;
         if (ret != Success)
             xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
                        "Failed to synchronize cloned output CTM property: %d\n",
