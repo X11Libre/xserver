@@ -473,20 +473,22 @@ XaveriusRegistryResult XaveriusModuleRoleRelease(XaveriusModuleRole *role,
 XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *role);
 void XaveriusModuleRoleFinalize(XaveriusModuleRole *role);
 
-/* Module-lease ownership: the module owner holds an original lease reference.
- * Each role retains its own lease reference. The owner releases its original
- * reference only after all roles finalize. Permanent roles have no loader lease
- * but still run role-retain/release hooks. */
+/* Create a lease with one owner reference and one independent loader pin.
+ * Each role retains one reference. The owner reference is dropped exactly once
+ * after the final role is gone; storage remains registry-owned until RegistryFini. */
 XaveriusModuleLease *XaveriusModuleLeaseCreate(
     void *module_owner,
     XaveriusRegistryResult *out_result);
+/* Retain a role reference. Fails after the owner reference has been dropped. */
 XaveriusRegistryResult XaveriusModuleLeaseRetain(XaveriusModuleLease *lease);
+/* Release one reference; zero-refcount repeats are idempotent. Final unpin
+ * failure preserves retryable owner/lease state. */
 XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease);
 
-/* Finalizes a ModuleRole during server shutdown: calls release_module_role
- * once while the lease is held, then releases the role's lease reference.
- * On lease-release failure, retains the closed role/lease record for retry;
- * retry does not re-call release_module_role. */
+/* Finalize a ModuleRole during server shutdown: calls release_module_role
+ * once while its lease is held, then releases the role reference. If the final
+ * owner unpin fails, retains the closed role with lease_released set so retry
+ * does not call the role hook or drop the role reference twice. */
 XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     XaveriusModuleRole *role);
 
