@@ -36,19 +36,6 @@ xaverius_module_role_state_unlock(void)
     (void)pthread_mutex_unlock(&xaverius_module_role_state_mutex);
 }
 
-static bool
-xaverius_module_role_quiesced(XaveriusModuleRole *role)
-{
-    bool quiesced;
-
-    if (role == NULL || !xaverius_module_role_state_lock()) {
-        return false;
-    }
-    quiesced = role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS;
-    xaverius_module_role_state_unlock();
-    return quiesced;
-}
-
 /* Forward declarations for internal functions */
 static XaveriusObservation *
 xaverius_find_observation_by_removal_evidence(const XaveriusDeviceRemovalEvidence *evidence);
@@ -584,7 +571,7 @@ xaverius_registry_free_module_leases(void)
 
 void XaveriusRegistryFini(void)
 {
-    XaveriusPhysicalDevice *dev, *next_dev;
+    XaveriusPhysicalDevice *dev, *next_dev, *candidate;
     struct _XaveriusModuleRole *role, *iter;
     struct _XaveriusDiscoverySource *src, *next_src;
     uint64_t last_role_generation = 0;
@@ -673,8 +660,7 @@ void XaveriusRegistryFini(void)
         if (!xaverius_module_role_state_lock()) {
             goto out;
         }
-        xorg_list_for_each_entry_safe(iter, role, &xaverius_physical_devices, list) {
-            XaveriusPhysicalDevice *candidate = (XaveriusPhysicalDevice *)iter;
+        xorg_list_for_each_entry_safe(candidate, next_dev, &xaverius_physical_devices, list) {
             if (candidate->binding == NULL ||
                 candidate->binding->module_role == NULL ||
                 candidate->binding->module_role->quiesce_state ==
@@ -709,8 +695,7 @@ void XaveriusRegistryFini(void)
         if (!xaverius_module_role_state_lock()) {
             goto out;
         }
-        xorg_list_for_each_entry_safe(iter, role, &xaverius_tombstones, list) {
-            XaveriusPhysicalDevice *candidate = (XaveriusPhysicalDevice *)iter;
+        xorg_list_for_each_entry_safe(candidate, next_dev, &xaverius_tombstones, list) {
             if (candidate->binding == NULL ||
                 candidate->binding->module_role == NULL ||
                 candidate->binding->module_role->quiesce_state ==
