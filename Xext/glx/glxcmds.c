@@ -646,6 +646,13 @@ xorgGlxMakeCurrent(ClientPtr client, GLXContextTag tag, XID drawId, XID readId,
         if (prevglxc->releaseBehavior == GLX_CONTEXT_RELEASE_BEHAVIOR_NONE_ARB)
             need_flush = GL_FALSE;
 #endif
+        /* DrawableGone() already flushed a context whose draw or read drawable
+         * was destroyed. Do not try to make it current again just to flush:
+         * GLX providers may dereference either drawable while rebinding. */
+        if (!prevglxc->isDirect &&
+            (!prevglxc->drawPriv || !prevglxc->readPriv)) {
+            need_flush = GL_FALSE;
+        }
         if (need_flush) {
             if (!__glXForceCurrent(cl, tag, (int *) &error))
                 return error;
