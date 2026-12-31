@@ -4036,8 +4036,19 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
         /* Skip disabled CRTCs */
         if (!crtc->enabled) {
             if (set_hw) {
-                drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
-                               0, 0, 0, NULL, 0, NULL);
+                int ret = drmModeSetCrtc(drmmode->fd,
+                                         drmmode_crtc->mode_crtc->crtc_id,
+                                         0, 0, 0, NULL, 0, NULL);
+
+                if (ret != 0) {
+                    xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+                               "Failed to disable CRTC %u: %s\n",
+                               drmmode_crtc->mode_crtc->crtc_id,
+                               strerror(errno));
+                    success = FALSE;
+                    if (!ign_err)
+                        return FALSE;
+                }
             }
             continue;
         }
