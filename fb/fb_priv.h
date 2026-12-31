@@ -12,11 +12,22 @@
 
 #define FbBitsStrideToStipStride(s) (((s) << (FB_SHIFT - FB_STIP_SHIFT)))
 
-/* NVidia v.340 legacy driver needs this symbol */
+/* NVIDIA ABI export: required by the proprietary legacy NVIDIA 340 driver. */
 extern _X_EXPORT DevPrivateKey
 fbGetGCPrivateKey(GCPtr pGC);
 
-#define fbGetGCPrivate(pGC) ((FbGCPrivPtr)dixLookupPrivate(&(pGC)->devPrivates, fbGetGCPrivateKey((pGC))))
+static inline DevPrivateKey
+fbGetGCPrivateKeyPriv(GCPtr pGC)
+{
+    return &fbGetScreenPrivate(pGC->pScreen)->gcPrivateKeyRec;
+}
+
+static inline FbGCPrivPtr
+fbGetGCPrivate(GCPtr pGC)
+{
+    return (FbGCPrivPtr)dixLookupPrivate(
+        &pGC->devPrivates, fbGetGCPrivateKeyPriv(pGC));
+}
 
 #define fbGetScreenPixmap(s)    ((PixmapPtr) (s)->devPrivate)
 

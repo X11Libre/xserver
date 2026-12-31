@@ -32,10 +32,11 @@ fbGetScreenPrivateKey(void)
     return &fbScreenPrivateKeyRec;
 }
 
+/* NVIDIA ABI export; keep this symbol in the FB module. */
 DevPrivateKey
 fbGetGCPrivateKey(GCPtr pGC)
 {
-    return &fbGetScreenPrivate((pGC)->pScreen)->gcPrivateKeyRec;
+    return fbGetGCPrivateKeyPriv(pGC);
 }
 
 Bool
