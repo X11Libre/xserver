@@ -1387,75 +1387,8 @@ void XaveriusModuleRoleQuarantine(XaveriusModuleRole *role)
 
 void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
 {
-    struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
-    struct _XaveriusPhysicalDevice *dev;
-    bool has_dependent = false;
-    bool call_release = false;
-
-    if (r == NULL) {
-        return;
-    }
-
-    if (!xaverius_module_role_state_lock()) {
-        return;
-    }
-    if (r->quarantined || r->module_lease != NULL || r->module_owner != NULL ||
-        r->exec_ref != 0 || r->caller_refcount != 0 ||
-        r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
-        r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS) {
-        xaverius_module_role_state_unlock();
-        return;
-    }
-    xaverius_module_role_state_unlock();
-
-    xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
-        if (dev->binding != NULL && dev->binding->module_role == r) {
-            has_dependent = true;
-            break;
-        }
-    }
-    if (!has_dependent) {
-        xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
-            if (dev->binding != NULL && dev->binding->module_role == r) {
-                has_dependent = true;
-                break;
-            }
-        }
-    }
-    if (has_dependent) {
-        XaveriusModuleRoleQuarantine(role);
-        return;
-    }
-
-    if (!xaverius_module_role_state_lock()) {
-        return;
-    }
-    if (r->quarantined || r->exec_ref != 0 || r->caller_refcount != 0 ||
-        r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
-        r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS ||
-        r->module_lease != NULL || r->module_owner != NULL) {
-        xaverius_module_role_state_unlock();
-        return;
-    }
-    if (!r->finalized) {
-        r->finalized = 1;
-        call_release = true;
-    }
-    xaverius_module_role_state_unlock();
-
-    if (call_release) {
-        r->release_module_role(r);
-    }
-    if (!xorg_list_is_empty(&r->list)) {
-        xorg_list_del(&r->list);
-        if (xaverius_module_role_count > 0) {
-            xaverius_module_role_count--;
-        }
-    }
-    free(r->owner_key);
-    free(r);
+    (void)XaveriusRegistryFinalizeModuleRoleShutdown(role);
 }
-
 static XaveriusRegistryResult
 xaverius_module_role_finalize_internal(struct _XaveriusModuleRole *r, bool reserved)
 {
