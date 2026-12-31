@@ -24,20 +24,16 @@
  * transitions serialized; never hold this lock while calling a DDX hook. */
 static pthread_mutex_t xaverius_module_role_state_mutex = PTHREAD_MUTEX_INITIALIZER;
 
-static void
+static bool
 xaverius_module_role_state_lock(void)
 {
-    if (pthread_mutex_lock(&xaverius_module_role_state_mutex) != 0) {
-        abort();
-    }
+    return pthread_mutex_lock(&xaverius_module_role_state_mutex) == 0;
 }
 
 static void
 xaverius_module_role_state_unlock(void)
 {
-    if (pthread_mutex_unlock(&xaverius_module_role_state_mutex) != 0) {
-        abort();
-    }
+    (void)pthread_mutex_unlock(&xaverius_module_role_state_mutex);
 }
 
 /* Forward declarations for internal functions */
@@ -881,7 +877,9 @@ XaveriusRegistryResult XaveriusModuleRoleRetain(XaveriusModuleRole *role,
         return XAVERIUS_REGISTRY_STALE_GENERATION;
     }
 
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
     if (r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_OPEN ||
         r->callback_admission_open == 0 || r->quarantined) {
         result = XAVERIUS_REGISTRY_UNAVAILABLE;
@@ -907,7 +905,9 @@ XaveriusRegistryResult XaveriusModuleRoleRelease(XaveriusModuleRole *role,
         return XAVERIUS_REGISTRY_STALE_GENERATION;
     }
 
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
     if (r->caller_refcount == 0) {
         result = XAVERIUS_REGISTRY_DOUBLE_RELEASE;
     } else {
@@ -1017,7 +1017,9 @@ bool XaveriusModuleRoleAcquireExecRef(XaveriusModuleRole *role)
         return false;
     }
 
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return false;
+    }
     if (r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN &&
         r->callback_admission_open != 0 && !r->quarantined &&
         r->exec_ref != UINT32_MAX) {
@@ -1038,7 +1040,9 @@ void XaveriusModuleRoleReleaseExecRef(XaveriusModuleRole *role)
         return;
     }
 
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return;
+    }
     if (r->exec_ref > 0) {
         r->exec_ref--;
     }
@@ -1055,7 +1059,9 @@ void XaveriusModuleRoleAdmissionClose(XaveriusModuleRole *role)
         return;
     }
 
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return;
+    }
     r->admission = XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED;
     r->callback_admission_open = 0;
     xaverius_module_role_state_unlock();
@@ -1076,7 +1082,9 @@ XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *rol
         return XAVERIUS_MODULE_QUIESCE_FAILURE;
     }
 
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return XAVERIUS_MODULE_QUIESCE_FAILURE;
+    }
     if (r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
         r->callback_admission_open != 0) {
         xaverius_module_role_state_unlock();
@@ -1100,7 +1108,9 @@ XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *rol
      * across this module callback. */
     qr = r->quiesce_module_role(r);
 
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return XAVERIUS_MODULE_QUIESCE_FAILURE;
+    }
     r->quiesce_in_progress = false;
     if (qr == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
         r->quiesce_state = XAVERIUS_MODULE_QUIESCE_SUCCESS;
@@ -1129,7 +1139,9 @@ void XaveriusModuleRoleQuarantine(XaveriusModuleRole *role)
     if (r == NULL) {
         return;
     }
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return;
+    }
     r->quarantined = 1;
     xaverius_module_role_state_unlock();
 }
@@ -1145,7 +1157,9 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
         return;
     }
 
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return;
+    }
     if (r->quarantined || r->module_lease != NULL || r->module_owner != NULL ||
         r->exec_ref != 0 || r->caller_refcount != 0 ||
         r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
@@ -1174,7 +1188,9 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
         return;
     }
 
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return;
+    }
     if (r->quarantined || r->exec_ref != 0 || r->caller_refcount != 0 ||
         r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
         r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS ||
@@ -1216,7 +1232,9 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
     }
 
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
     if (r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
         r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS ||
         r->exec_ref != 0 || r->caller_refcount != 0) {
@@ -1250,7 +1268,9 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
         return XAVERIUS_REGISTRY_UNAVAILABLE;
     }
 
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
     if (r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
         r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS ||
         r->exec_ref != 0 || r->caller_refcount != 0 ||
@@ -1316,7 +1336,9 @@ bool XaveriusModuleRoleAdmissionOpen(XaveriusModuleRole *role)
     if (r == NULL) {
         return false;
     }
-    xaverius_module_role_state_lock();
+    if (!xaverius_module_role_state_lock()) {
+        return false;
+    }
     open = r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN &&
            r->callback_admission_open != 0 && !r->quarantined;
     xaverius_module_role_state_unlock();

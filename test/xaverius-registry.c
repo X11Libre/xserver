@@ -3928,7 +3928,7 @@ xaverius_registry_test(void)
 {
     static const testfunc_t testfuncs[] = {
         xaverius_module_role_descriptor_validation,
-    xaverius_module_lease_invalid_handle,
+        xaverius_module_lease_invalid_handle,
         xaverius_module_role_exec_ref_close_race,
         xaverius_identity_comparison,
         xaverius_ordering_key,
