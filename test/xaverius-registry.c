@@ -3667,6 +3667,51 @@ xaverius_registry_void_finalize_refuses_lease(void)
     XaveriusRegistryFini();
 }
 
+
+
+typedef struct {
+    XaveriusModuleLease *lease;
+    unsigned int iterations;
+} XaveriusLeaseRaceArgs;
+
+static void *
+xaverius_module_lease_retain_release_worker(void *data)
+{
+    XaveriusLeaseRaceArgs *args = data;
+
+    for (unsigned int i = 0; i < args->iterations; i++) {
+        assert(XaveriusModuleLeaseRetain(args->lease) == XAVERIUS_REGISTRY_SUCCESS);
+        assert(XaveriusModuleLeaseRelease(args->lease) == XAVERIUS_REGISTRY_SUCCESS);
+    }
+    return NULL;
+}
+
+static void
+xaverius_registry_module_lease_concurrent_retain_release(void)
+{
+    enum { THREAD_COUNT = 8, ITERATIONS = 20000 };
+    pthread_t threads[THREAD_COUNT];
+    XaveriusLeaseRaceArgs args;
+
+    create_test_lease();
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1
+    }));
+    args.lease = test_lease;
+    args.iterations = ITERATIONS;
+    for (unsigned int i = 0; i < THREAD_COUNT; i++)
+        assert(pthread_create(&threads[i], NULL,
+                              xaverius_module_lease_retain_release_worker,
+                              &args) == 0);
+    for (unsigned int i = 0; i < THREAD_COUNT; i++)
+        assert(pthread_join(threads[i], NULL) == 0);
+    assert(test_lease->refcount == 1);
+    assert(!test_lease->release_in_progress);
+    XaveriusRegistryFini();
+    test_lease = NULL;
+}
+
 /* Regression: Retain overflow classification (caller_refcount = UINT32_MAX). */
 static void
 xaverius_registry_retain_overflow(void)
@@ -4047,6 +4092,7 @@ xaverius_registry_test(void)
         /* Normative ModuleLease API contract tests */
         xaverius_registry_lease_refcount_overflow,
         xaverius_registry_lease_duplicate_release,
+        xaverius_registry_module_lease_concurrent_retain_release,
         xaverius_registry_begin_module_role_shutdown_guard,
         xaverius_registry_quarantine_preserved_on_dependent_ref,
         xaverius_registry_init_idempotent_after_shutdown,
