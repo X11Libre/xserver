@@ -1150,3 +1150,75 @@ class TestXkbSetMapDesync:
             "from widened key_sym_map.width but the action array was sized to "
             "the old count (ZDI-CAN-32408)"
         )
+
+class TestXkbNamesNotifyByteSwapping:
+    """Regression tests for per-client XKB event byte swapping."""
+
+    @pytest.fixture
+    def xserver_args(self):
+        return ["+byteswappedclients"]
+
+    def test_names_notify_preserves_selection_for_later_clients(
+        self, xserver, xclient, xclient_swapped
+    ):
+        """A swapped recipient must not alter later clients' event selection."""
+        native_opcode = xclient.xkb_use_extension()
+        swapped_opcode = xclient_swapped.xkb_use_extension()
+        extension = xclient_swapped.query_extension("XKEYBOARD")
+        assert extension is not None, "XKB extension is unavailable"
+
+        # Xkb interests are inserted at the head of the list. Subscribe the
+        # native client first so the swapped client is visited before it.
+        subscriptions = (
+            (xclient, native_opcode, xkb.XkbKeyNamesMask),
+            (xclient_swapped, swapped_opcode, xkb.XkbGeometryNameMask),
+        )
+        for client, opcode, mask in subscriptions:
+            request = xkb.SelectEventsRequest(
+                opcode=opcode,
+                affect_which=xkb.XkbNamesNotifyMask,
+                payload=struct.pack(f"{client._byte_order}HH", mask, mask),
+            )
+            client.send_request(request)
+            errors = [
+                response
+                for response in client.flush_responses(timeout=0.1)
+                if isinstance(response, X11Error)
+            ]
+            assert not errors, f"XkbSelectEvents failed: {errors}"
+
+        geometry_atom = xclient.intern_atom("X11LibreXkbNamesNotifyByteSwapTest")
+        compat_atom = xclient.intern_atom("X11LibreXkbNamesNotifyByteSwapCompatTest")
+        assert geometry_atom != 0 and compat_atom != 0, (
+            "Could not intern the NamesNotify test atoms"
+        )
+        request = xkb.SetNamesRequest(
+            opcode=native_opcode,
+            which=xkb.XkbGeometryNameMask | xkb.XkbCompatNameMask,
+            payload=struct.pack(
+                f"{xclient._byte_order}II", geometry_atom, compat_atom
+            ),
+        )
+        xclient.send_request(request)
+        responses = xclient.flush_responses(timeout=0.1)
+        errors = [response for response in responses if isinstance(response, X11Error)]
+        assert not errors, f"XkbSetNames failed: {errors}"
+        assert not responses, f"Native client received an unexpected response: {responses}"
+
+        event = xclient_swapped.recv_response(timeout=5.0)
+        assert isinstance(event, X11Reply), (
+            f"Expected NamesNotify for swapped client, got {event}"
+        )
+        assert len(event.data) == 32
+        assert event.data[0] == extension.first_event
+        assert (
+            struct.unpack_from(">H", event.data, 10)[0]
+            == (xkb.XkbGeometryNameMask | xkb.XkbCompatNameMask)
+        )
+
+        unexpected = xclient.recv_response(timeout=0.25)
+        assert unexpected is None, (
+            "Native client received NamesNotify selected only by the swapped "
+            "client's byte-reversed mask"
+        )
+
