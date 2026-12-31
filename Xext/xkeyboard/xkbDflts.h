@@ -161,7 +161,7 @@ initTypeNames(DPYTYPE dpy)
 }
 
 /* compat name is "default" */
-static XkbSymInterpretRec dfltSI[69] = {
+static const XkbSymInterpretRec dfltSI[69] = {
     {XK_ISO_Level2_Latch, 0x0000,
      XkbSI_LevelOneOnly | XkbSI_Exactly, ShiftMask,
      255,
@@ -443,7 +443,7 @@ static XkbSymInterpretRec dfltSI[69] = {
 #define num_dfltSI ARRAY_SIZE(dfltSI)
 
 static XkbCompatMapRec compatMap = {
-    dfltSI,
+    (XkbSymInterpretPtr) dfltSI,
     {                           /* group compatibility */
      {0, 0, 0},
      {0, 0, vmod_AltGrMask},
