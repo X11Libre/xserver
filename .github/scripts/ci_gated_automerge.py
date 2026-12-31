@@ -251,7 +251,29 @@ def pr_association(run, pr_number):
     return None
 
 
+def opted_in_pr_numbers():
+    numbers = []
+    page = 1
+    while True:
+        prs = api_request(
+            "GET",
+            f"/pulls?state=open&per_page={PAGE_SIZE}&page={page}",
+        )
+        if not isinstance(prs, list):
+            raise ApiError("GitHub returned an invalid open pull request list")
+        numbers.extend(
+            pr["number"]
+            for pr in prs
+            if active_opt_in_actor(pr.get("labels", []))
+        )
+        if len(prs) < PAGE_SIZE:
+            return sorted(numbers)
+        page += 1
+
+
 def get_event_pr_numbers(event):
+    if EVENT_NAME in ("schedule", "workflow_dispatch"):
+        return opted_in_pr_numbers()
     if EVENT_NAME == "issue_comment":
         issue = event.get("issue", {})
         if issue.get("pull_request"):
@@ -373,12 +395,24 @@ def pr_changes_automerge_logic(pr_number):
         page += 1
 
 
+def live_base_sha(base_ref):
+    encoded_ref = urllib.parse.quote(base_ref, safe="")
+    result = api_request("GET", f"/git/ref/heads/{encoded_ref}")
+    return (result.get("object") or {}).get("sha")
+
+
 def check_ci(pr):
     head = pr["head"]
     base = pr["base"]
     sha = head["sha"]
     branch = head["ref"]
     base_sha = base["sha"]
+    current_base_sha = live_base_sha(base["ref"])
+    if current_base_sha != base_sha:
+        return False, (
+            f"PR base is {base_sha}, but {base['ref']} is now "
+            f"{current_base_sha}; update the PR branch and rerun CI"
+        )
 
     required_events = ci_events_for_branch(branch)
     automerge_logic_changed = pr_changes_automerge_logic(pr["number"])
@@ -500,6 +534,9 @@ def evaluate_pr(pr_number):
         return
     if final_pr["head"]["sha"] != head_sha or final_pr["base"]["sha"] != base_sha:
         log("WAIT: PR head or base changed immediately before merge")
+        return
+    if live_base_sha(final_pr["base"]["ref"]) != base_sha:
+        log("WAIT: base branch moved immediately before merge")
         return
 
     result = api_request(

@@ -317,7 +317,7 @@ class AutoMergeGateTests(unittest.TestCase):
         pr = {
             "number": 4561,
             "head": {"sha": head_sha, "ref": "feature/topic"},
-            "base": {"sha": base_sha},
+            "base": {"sha": base_sha, "ref": "master"},
         }
         runs = [{
             "id": 2,
@@ -352,6 +352,8 @@ class AutoMergeGateTests(unittest.TestCase):
             self.fail(f"Unexpected paginated API request: {path}")
 
         def fake_api_request(method, path, body=None):
+            if path == "/git/ref/heads/master":
+                return {"object": {"sha": base_sha}}
             if path == "/pulls/4561/files?per_page=100&page=1":
                 return []
             if path == f"/commits/{head_sha}/status":
@@ -362,6 +364,22 @@ class AutoMergeGateTests(unittest.TestCase):
             MODULE, "api_request", side_effect=fake_api_request
         ):
             self.assertTrue(MODULE.check_ci(pr)[0])
+
+    def test_ci_rejects_a_pr_base_snapshot_older_than_the_live_branch(self):
+        pr = {
+            "number": 4562,
+            "head": {"sha": "head-sha", "ref": "feature/topic"},
+            "base": {"sha": "old-base-sha", "ref": "master"},
+        }
+        with patch.object(
+            MODULE,
+            "api_request",
+            return_value={"object": {"sha": "new-base-sha"}},
+        ) as request:
+            green, reason = MODULE.check_ci(pr)
+        self.assertFalse(green)
+        self.assertIn("master is now new-base-sha", reason)
+        request.assert_called_once_with("GET", "/git/ref/heads/master")
 
     def test_pr_changes_automerge_logic_only_for_relevant_paths(self):
         with patch.object(
@@ -424,10 +442,34 @@ class AutoMergeGateTests(unittest.TestCase):
 
     def test_manual_unit_test_workflow_is_not_part_of_merge_gate(self):
         self.assertNotIn("Test CI-gated auto-merge", MODULE.CI_WORKFLOWS)
+
+    def test_reconciliation_finds_only_open_opted_in_prs_across_pages(self):
+        with patch.object(
+            MODULE,
+            "api_request",
+            side_effect=[
+                [
+                    {"number": 4524, "labels": [{"name": "ci-am-metux"}]},
+                    {"number": 4525, "labels": [{"name": "bug-fix"}]},
+                ],
+                [{"number": 4526, "labels": [{"name": "ci-am-maintainer"}]}],
+            ],
+        ) as request:
+            self.assertEqual(MODULE.opted_in_pr_numbers(), [4524, 4526])
+        self.assertEqual(request.call_count, 2)
+
+    def test_schedule_and_manual_dispatch_reconcile_opted_in_prs(self):
         previous = MODULE.EVENT_NAME
-        MODULE.EVENT_NAME = "workflow_dispatch"
         try:
-            self.assertEqual(MODULE.get_event_pr_numbers({}), [])
+            with patch.object(
+                MODULE, "opted_in_pr_numbers", return_value=[4524, 4526]
+            ) as reconcile:
+                for event_name in ("schedule", "workflow_dispatch"):
+                    MODULE.EVENT_NAME = event_name
+                    self.assertEqual(
+                        MODULE.get_event_pr_numbers({}), [4524, 4526]
+                    )
+                self.assertEqual(reconcile.call_count, 2)
         finally:
             MODULE.EVENT_NAME = previous
 
@@ -441,6 +483,13 @@ class AutoMergeGateTests(unittest.TestCase):
         self.assertIn("types: [success]", content)
         self.assertIn("workflow_run:", content)
         self.assertIn("types: [completed]", content)
+        self.assertIn("schedule:", content)
+        self.assertIn("workflow_dispatch:", content)
+        self.assertIn("github.event.workflow_run.id", content)
+        self.assertIn("ci-gated-automerge-${{ github.event_name }}-", content)
+        self.assertIn("github.event.comment.body == '/ci-automerge'", content)
+        self.assertIn("github.event.comment.body == '/ci-automerge cancel'", content)
+        self.assertNotIn("github.event.workflow_run.head_branch ||", content)
 
 
 if __name__ == "__main__":
