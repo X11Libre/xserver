@@ -287,8 +287,7 @@ RegionPrint(RegionPtr rgn)
     num = RegionNumRects(rgn);
     size = RegionSize(rgn);
     rects = RegionRects(rgn);
-    ErrorF("[mi] num: %d size: %d\n", num, size);
-    ErrorF("[mi] extents: %d %d %d %d\n",
+    ErrorF("[mi] num: %d size: %d\n[mi] extents: %d %d %d %d\n", num, size,
            rgn->extents.x1, rgn->extents.y1, rgn->extents.x2, rgn->extents.y2);
     for (int i = 0; i < num; i++)
         ErrorF("[mi] %d %d %d %d \n",
