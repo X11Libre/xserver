@@ -1121,33 +1121,41 @@ xaverius_module_lease_is_tracked_locked(const XaveriusModuleLease *lease)
         return false;
     }
     xorg_list_for_each_entry(iter, &xaverius_module_leases, list) {
-        if (iter == (const struct _XaveriusModuleLease *)lease)
+        if (iter == (const struct _XaveriusModuleLease *)lease) {
             return true;
+        }
     }
     return false;
 }
 
-XaveriusRegistryResult XaveriusModuleLeaseRetain(XaveriusModuleLease *lease)
+static XaveriusRegistryResult
+xaverius_module_lease_retain_locked(XaveriusModuleLease *lease)
 {
     struct _XaveriusModuleLease *l;
-    XaveriusRegistryResult result = XAVERIUS_REGISTRY_SUCCESS;
+
+    if (!xaverius_module_lease_is_tracked_locked(lease)) {
+        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
+    }
+    l = (struct _XaveriusModuleLease *)lease;
+    if (l->owner_ref_released || l->refcount == 0 || l->released ||
+        l->release_in_progress) {
+        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
+    }
+    if (l->refcount == UINT32_MAX) {
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
+    l->refcount++;
+    return XAVERIUS_REGISTRY_SUCCESS;
+}
+
+XaveriusRegistryResult XaveriusModuleLeaseRetain(XaveriusModuleLease *lease)
+{
+    XaveriusRegistryResult result;
 
     if (!xaverius_module_role_state_lock()) {
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
     }
-    if (!xaverius_module_lease_is_tracked_locked(lease)) {
-        result = XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-    } else {
-        l = (struct _XaveriusModuleLease *)lease;
-        if (l->owner_ref_released || l->refcount == 0 || l->released ||
-            l->release_in_progress) {
-            result = XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-        } else if (l->refcount == UINT32_MAX) {
-            result = XAVERIUS_REGISTRY_INTERNAL_ERROR;
-        } else {
-            l->refcount++;
-        }
-    }
+    result = xaverius_module_lease_retain_locked(lease);
     xaverius_module_role_state_unlock();
     return result;
 }
