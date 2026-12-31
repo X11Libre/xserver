@@ -258,6 +258,7 @@ typedef struct {
     Bool use_gamma_lut;
     Bool ctm_dirty;
     Bool gamma_dirty;
+    Bool link_retrain_pending;
 
     /* For damage-like tracking of the cursor buffer */
     uint32_t cursor_glyph_width;

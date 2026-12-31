@@ -868,6 +868,7 @@ drmmode_crtc_get_fb_id(xf86CrtcPtr crtc, uint32_t *fb_id, int *x, int *y)
 
 static Bool drmmode_crtc_apply_ctm(xf86CrtcPtr crtc);
 static Bool drmmode_crtc_apply_gamma(xf86CrtcPtr crtc);
+static void drmmode_crtc_try_link_retrain(xf86CrtcPtr crtc);
 
 void
 drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
@@ -1029,6 +1030,7 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
                 drmmode_crtc_apply_ctm(crtc);
             if (drmmode_crtc->gamma_dirty)
                 drmmode_crtc_apply_gamma(crtc);
+            drmmode_crtc_try_link_retrain(crtc);
         }
     }
 }
@@ -1940,6 +1942,7 @@ drmmode_crtc_dpms(xf86CrtcPtr crtc, int mode)
             drmmode_crtc_apply_ctm(crtc);
         if (drmmode_crtc->gamma_dirty)
             drmmode_crtc_apply_gamma(crtc);
+        drmmode_crtc_try_link_retrain(crtc);
     }
 }
 
@@ -2378,6 +2381,7 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
             ms->pending_modeset = FALSE;
             goto done;
         }
+        drmmode_crtc->link_retrain_pending = FALSE;
         ms->pending_modeset = FALSE;
         if (!drmmode->pending_modeset) {
             if (drmmode_crtc->ctm_dirty)
@@ -2427,6 +2431,47 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
     free(saved_output_dpms);
     free(orphaned_flipping_was_active);
     return ret;
+}
+
+static void
+drmmode_crtc_try_link_retrain(xf86CrtcPtr crtc)
+{
+    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+    xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(crtc->scrn);
+    modesettingPtr ms = modesettingPTR(crtc->scrn);
+    bool have_output = false;
+    int i;
+
+    if (!drmmode_crtc->link_retrain_pending || !crtc->scrn->vtSema ||
+        !crtc->enabled || drmmode_crtc->dpms_mode != DPMSModeOn ||
+        ms->pending_modeset || drmmode_crtc->drmmode->pending_modeset)
+        return;
+
+    for (i = 0; i < config->num_output; i++) {
+        xf86OutputPtr output = config->output[i];
+        drmmode_output_private_ptr drmmode_output = output->driver_private;
+
+        if (output->crtc != crtc || drmmode_output->output_id == -1 ||
+            !drmmode_output->mode_output)
+            continue;
+
+        have_output = true;
+        if (drmmode_output->dpms != DPMSModeOn)
+            return;
+    }
+
+    if (!have_output)
+        return;
+
+    /* Avoid a recursive retry from the DPMS callbacks in set_mode_major(). */
+    drmmode_crtc->link_retrain_pending = FALSE;
+    if (!drmmode_set_mode_major(crtc, &crtc->mode, crtc->rotation,
+                                crtc->x, crtc->y)) {
+        drmmode_crtc->link_retrain_pending = TRUE;
+        xf86DrvMsg(crtc->scrn->scrnIndex, X_WARNING,
+                   "failed to retrain a connector link; will retry on the next modeset "
+                   "or DPMS transition\n");
+    }
 }
 
 static void
@@ -4240,6 +4285,7 @@ drmmode_output_dpms(xf86OutputPtr output, int mode)
         if (drmmode_crtc->enable_flipping) {
             drmmode_InitSharedPixmapFlipping(crtc, drmmode_crtc->drmmode);
         }
+        drmmode_crtc_try_link_retrain(crtc);
     } else if (mode != DPMSModeOn && dpms_crtc) {
         drmmode_crtc_private_ptr dpms_drmmode_crtc = dpms_crtc->driver_private;
 
@@ -5393,6 +5439,7 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
                 drmmode_crtc_apply_ctm(crtc);
             if (drmmode_crtc->gamma_dirty)
                 drmmode_crtc_apply_gamma(crtc);
+            drmmode_crtc_try_link_retrain(crtc);
         }
     }
 
@@ -5547,6 +5594,13 @@ drmmode_update_kms_state(drmmode_ptr drmmode)
     bool found = FALSE;
     bool changed = FALSE;
 
+    /* Refresh pending retrains from the current connector state. */
+    for (i = 0; i < config->num_crtc; i++) {
+        drmmode_crtc_private_ptr drmmode_crtc = config->crtc[i]->driver_private;
+
+        drmmode_crtc->link_retrain_pending = FALSE;
+    }
+
     /* Try to re-set the mode on all the connectors with a BAD link-state:
      * This may happen if a link degrades and a new modeset is necessary, using
      * different link-training parameters. If the kernel found that the current
@@ -5561,6 +5615,8 @@ drmmode_update_kms_state(drmmode_ptr drmmode)
         drmmode_output_private_ptr drmmode_output = output->driver_private;
 
         drmmode_output_detect(output);
+        if (drmmode_output->output_id == -1 || !drmmode_output->mode_output)
+            continue;
 
         /* Get an updated view of the properties for the current connector and
          * look for the link-status property
@@ -5574,28 +5630,20 @@ drmmode_update_kms_state(drmmode_ptr drmmode)
                     if (!crtc)
                         continue;
 
-                    /* the connector got a link failure, re-set the current mode */
-                    drmmode_set_mode_major(crtc, &crtc->mode, crtc->rotation,
-                                           crtc->x, crtc->y);
-
-                    drmModeConnectorPtr mode_output = drmmode_output->mode_output;
-                    if (mode_output) {
-                        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
-                                   "hotplug event: connector %u's link-state is BAD, "
-                                   "tried resetting the current mode. You may be left "
-                                   "with a black screen if this fails...\n",
-                                   mode_output->connector_id);
-                    } else {
-                        xf86DrvMsg(scrn->scrnIndex, X_WARNING,
-                                   "hotplug event: NULL connector's link-state is BAD, "
-                                   "tried resetting the current mode. You may be left "
-                                   "with a black screen if this fails...\n");
-                    }
+                    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+                    drmmode_crtc->link_retrain_pending = TRUE;
+                    xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                               "hotplug event: connector %u's link-state is BAD; "
+                               "scheduling a modeset retry\n",
+                               drmmode_output->mode_output->connector_id);
                 }
                 break;
             }
         }
     }
+
+    for (i = 0; i < config->num_crtc; i++)
+        drmmode_crtc_try_link_retrain(config->crtc[i]);
 
     mode_res = drmModeGetResources(drmmode->fd);
     if (!mode_res)
