@@ -3700,12 +3700,14 @@ xaverius_registry_module_lease_concurrent_retain_release(void)
     }));
     args.lease = test_lease;
     args.iterations = ITERATIONS;
-    for (unsigned int i = 0; i < THREAD_COUNT; i++)
+    for (unsigned int i = 0; i < THREAD_COUNT; i++) {
         assert(pthread_create(&threads[i], NULL,
                               xaverius_module_lease_retain_release_worker,
                               &args) == 0);
-    for (unsigned int i = 0; i < THREAD_COUNT; i++)
+    }
+    for (unsigned int i = 0; i < THREAD_COUNT; i++) {
         assert(pthread_join(threads[i], NULL) == 0);
+    }
     assert(test_lease->refcount == 1);
     assert(!test_lease->release_in_progress);
     XaveriusRegistryFini();
@@ -3752,14 +3754,16 @@ xaverius_registry_generation_ids_are_unique_concurrently(void)
         assert(pthread_create(&threads[i], NULL,
                               xaverius_generation_race_worker, &args[i]) == 0);
     }
-    for (unsigned int i = 0; i < THREAD_COUNT; i++)
+    for (unsigned int i = 0; i < THREAD_COUNT; i++) {
         assert(pthread_join(threads[i], NULL) == 0);
+    }
     qsort(ids, THREAD_COUNT * IDS_PER_THREAD, sizeof(ids[0]),
           xaverius_compare_generation_ids);
     for (unsigned int i = 0; i < THREAD_COUNT * IDS_PER_THREAD; i++) {
         assert(ids[i] != 0);
-        if (i != 0)
+        if (i != 0) {
             assert(ids[i] != ids[i - 1]);
+        }
     }
 }
 
