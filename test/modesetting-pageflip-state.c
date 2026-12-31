@@ -60,7 +60,6 @@ static void test_partial_success_then_queue_allocation_failure_aborts(void)
     struct ms_pageflip_state state = {
         .submission_done = true,
         .any_submitted = true,
-        .reference_event_required = true,
         .aborted = true,
         .reference_event_received = true,
     };
@@ -76,7 +75,6 @@ static void test_partial_success_waits_for_remaining_crtc(void)
         .pending_flips = 1,
         .submission_done = true,
         .any_submitted = true,
-        .reference_event_required = true,
         .aborted = true,
     };
 
