@@ -110,11 +110,11 @@ InputLineAddChar(InputLine * line, int ch)
         line->sz_line *= 2;
     }
     line->line[line->num_line++] = ch;
-    return ch;
+    return 0;
 }
 
 #define	ADD_CHAR(l,c)	(((l)->num_line<(l)->sz_line?\
-				(int)((l)->line[(l)->num_line++]= (c)):\
+				((l)->line[(l)->num_line++]= (c), 0):\
 				InputLineAddChar((l),(c))))
 
 static Bool
