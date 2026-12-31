@@ -916,7 +916,7 @@ XaveriusModuleLease *XaveriusModuleLeaseCreate(
         *out_result = XAVERIUS_REGISTRY_INTERNAL_ERROR;
         return NULL;
     }
-    if (xaverius_registry_shutdown) {
+    if (xaverius_registry_shutdown || xaverius_registry_fini_in_progress) {
         xaverius_module_role_state_unlock();
         *out_result = XAVERIUS_REGISTRY_UNAVAILABLE;
         return NULL;
