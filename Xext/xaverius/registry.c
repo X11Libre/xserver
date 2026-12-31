@@ -1183,6 +1183,9 @@ xaverius_module_lease_retain_locked(XaveriusModuleLease *lease)
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
     }
     l = (struct _XaveriusModuleLease *)lease;
+    if (xaverius_registry_shutdown || xaverius_registry_fini_in_progress) {
+        return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
     if (l->owner_ref_released || l->refcount == 0 || l->released ||
         l->release_in_progress) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
