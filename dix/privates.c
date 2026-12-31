@@ -70,7 +70,7 @@ from The Open Group.
 
 static DevPrivateSetRec global_keys[PRIVATE_LAST];
 
-static const Bool xselinux_private[PRIVATE_LAST] = {
+static const uint8_t xselinux_private[PRIVATE_LAST] = {
     [PRIVATE_SCREEN] = TRUE,
     [PRIVATE_CLIENT] = TRUE,
     [PRIVATE_WINDOW] = TRUE,
@@ -115,7 +115,7 @@ static const char *key_names[PRIVATE_LAST] = {
     [PRIVATE_SYNC_FENCE] = "SYNC_FENCE",
 };
 
-static const Bool screen_specific_private[PRIVATE_LAST] = {
+static const uint8_t screen_specific_private[PRIVATE_LAST] = {
     [PRIVATE_SCREEN] = FALSE,
     [PRIVATE_CLIENT] = FALSE,
     [PRIVATE_WINDOW] = TRUE,
