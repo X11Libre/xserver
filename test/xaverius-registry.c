@@ -3725,8 +3725,9 @@ xaverius_generation_race_worker(void *data)
 {
     XaveriusGenerationRaceArgs *args = data;
 
-    for (unsigned int i = 0; i < args->count; i++)
+    for (unsigned int i = 0; i < args->count; i++) {
         args->values[i] = xaverius_next_generation_id();
+    }
     return NULL;
 }
 
