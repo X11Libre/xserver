@@ -470,7 +470,6 @@ ms_setup_entity(ScrnInfoPtr scrn, int entity_num)
 
         ms_ent->fd = -1;
         ms_ent->event_epoch = 1;
-        ms_ent->drm_stream_fd = -1;
         xorg_list_init(&ms_ent->entity_list);
         xorg_list_init(&ms_ent->pending_flips);
         xorg_list_init(&ms_ent->current_scanout);
@@ -1304,7 +1303,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
                    " reusing fd for second head\n");
         ms->fd = ms_ent->fd;
         ms_ent->fd_ref++;
-        ms_drm_entity_fd_open(ms_ent, ms->fd);
+        ms_drm_entity_fd_open(ms_ent)
         return TRUE;
     }
 
@@ -1313,7 +1312,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
         ms_ent->fd = ms->fd;
         ms_ent->fd_ref = 1;
         ms_ent->fd_owner = MS_DRM_FD_PASSED;
-        ms_drm_entity_fd_open(ms_ent, ms->fd);
+        ms_drm_entity_fd_open(ms_ent)
         return TRUE;
     }
 
@@ -1366,7 +1365,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
     ms_ent->fd = ms->fd;
     ms_ent->fd_ref = 1;
     ms_ent->fd_owner = fd_owner;
-    ms_drm_entity_fd_open(ms_ent, ms->fd);
+    ms_drm_entity_fd_open(ms_ent)
     return TRUE;
 }
 

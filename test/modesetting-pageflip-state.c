@@ -268,31 +268,24 @@ static void test_real_stream_close_rejects_old_pending_event(void)
                                       reopened_stream_id, 42));
 }
 
-static void test_passed_fd_reddup_keeps_stream_id_on_reopen(void)
+static void test_borrowed_fd_replacement_preserves_pending_event_identity(void)
 {
-    struct ms_pageflip_stream_open_result stream;
+    const uint64_t stream_id = 9;
+    uint64_t detached_stream_id, reattached_stream_id;
 
-    stream = ms_pageflip_stream_after_fd_open(9, -1, 12);
-    assert(stream.stream_id == 9);
-    assert(!stream.changed);
-}
-
-static void test_replacing_live_fd_advances_stream_id(void)
-{
-    struct ms_pageflip_stream_open_result stream;
-
-    stream = ms_pageflip_stream_after_fd_open(9, 12, 13);
-    assert(stream.stream_id == 10);
-    assert(stream.changed);
+    /* A different FD number does not change the borrowed open file description. */
+    detached_stream_id =
+        ms_pageflip_stream_id_after_fd_close(stream_id, true);
+    reattached_stream_id =
+        ms_pageflip_stream_id_after_fd_open(detached_stream_id);
+    assert(reattached_stream_id == stream_id);
+    assert(ms_pageflip_event_matches(stream_id, 42,
+                                     reattached_stream_id, 42));
 }
 
 static void test_first_fd_open_initializes_stream_id(void)
 {
-    struct ms_pageflip_stream_open_result stream;
-
-    stream = ms_pageflip_stream_after_fd_open(0, -1, 12);
-    assert(stream.stream_id == 1);
-    assert(!stream.changed);
+    assert(ms_pageflip_stream_id_after_fd_open(0) == 1);
 }
 
 const testfunc_t *modesetting_pageflip_state_test(void)
@@ -315,8 +308,7 @@ const testfunc_t *modesetting_pageflip_state_test(void)
         test_pending_event_requires_matching_stream_and_sequence,
         test_passed_fd_reddup_preserves_pending_event_identity,
         test_real_stream_close_rejects_old_pending_event,
-        test_passed_fd_reddup_keeps_stream_id_on_reopen,
-        test_replacing_live_fd_advances_stream_id,
+        test_borrowed_fd_replacement_preserves_pending_event_identity,
         test_first_fd_open_initializes_stream_id,
         NULL,
     };

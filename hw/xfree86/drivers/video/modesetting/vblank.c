@@ -116,25 +116,16 @@ static void ms_drm_entity_clear_physical_state(modesettingEntPtr entity)
 
 }
 
-void ms_drm_entity_fd_open(modesettingEntPtr entity, int fd)
+void ms_drm_entity_fd_open(modesettingEntPtr entity)
 {
-    struct ms_pageflip_stream_open_result stream;
-
-    stream = ms_pageflip_stream_after_fd_open(entity->drm_stream_id,
-                                              entity->drm_stream_fd, fd);
-    entity->drm_stream_id = stream.stream_id;
-    if (stream.changed) {
-        ms_drm_entity_invalidate_scanout(entity);
-    }
-
-    entity->drm_stream_fd = fd;
+    entity->drm_stream_id =
+        ms_pageflip_stream_id_after_fd_open(entity->drm_stream_id);
 }
 
 void ms_drm_entity_fd_closed(modesettingEntPtr entity)
 {
     entity->drm_stream_id =
         ms_pageflip_stream_id_after_fd_close(entity->drm_stream_id, false);
-    entity->drm_stream_fd = -1;
     ms_drm_entity_clear_physical_state(entity);
 }
 
@@ -143,7 +134,6 @@ void ms_drm_entity_fd_detached(modesettingEntPtr entity)
 {
     entity->drm_stream_id =
         ms_pageflip_stream_id_after_fd_close(entity->drm_stream_id, true);
-    entity->drm_stream_fd = -1;
     ms_drm_entity_invalidate_scanout(entity);
 }
 
@@ -156,7 +146,12 @@ static void ms_drm_entity_invalidate_scanout(modesettingEntPtr entity)
     }
 }
 
-/* A borrowed server FD remains open, but scanout may change while detached. */
+/*
+ * The server owns this FD and keeps its open file description (and DRM event
+ * queue) alive across Screen teardown. A later attach may use another FD
+ * number for that same stream, so do not derive stream identity from the
+ * descriptor number.
+ */
 void ms_drm_entity_fd_borrowed_detached(modesettingEntPtr entity)
 {
     ms_drm_entity_invalidate_scanout(entity);

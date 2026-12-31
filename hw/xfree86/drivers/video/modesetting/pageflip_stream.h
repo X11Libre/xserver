@@ -28,31 +28,10 @@ static inline uint64_t ms_pageflip_stream_id_after_fd_close(
            ms_pageflip_next_stream_id(stream_id);
 }
 
-typedef struct ms_pageflip_stream_open_result {
-    uint64_t stream_id;
-    bool changed;
-} ms_pageflip_stream_open_result;
-
-/* Resolve whether a new descriptor refers to a different DRM event stream. */
-static inline ms_pageflip_stream_open_result ms_pageflip_stream_after_fd_open(
-    uint64_t stream_id, int old_fd, int new_fd)
+/* Initialize a stream identity on first attach; later attaches preserve it. */
+static inline uint64_t ms_pageflip_stream_id_after_fd_open(uint64_t stream_id)
 {
-    if (!stream_id) {
-        return (struct ms_pageflip_stream_open_result) {
-            .stream_id = 1,
-        };
-    }
-
-    if (old_fd >= 0 && old_fd != new_fd) {
-        return (struct ms_pageflip_stream_open_result) {
-            .stream_id = ms_pageflip_next_stream_id(stream_id),
-            .changed = true,
-        };
-    }
-
-    return (struct ms_pageflip_stream_open_result) {
-        .stream_id = stream_id,
-    };
+    return stream_id ? stream_id : 1;
 }
 
 /* Match a kernel event to its exact physical stream and sequence. */

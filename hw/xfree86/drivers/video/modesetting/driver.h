@@ -93,7 +93,6 @@ typedef struct
     int fd_wakeup_ref;
     uint64_t event_epoch; /* advanced when the last Screen detaches */
     uint64_t drm_stream_id;
-    int drm_stream_fd;
     unsigned int assigned_crtcs;
     bool entity_registered;
     drmEventContext event_context;
@@ -218,7 +217,7 @@ typedef struct _modesettingRec {
 #define modesettingPTR(p) ((modesettingPtr)((p)->driverPrivate))
 modesettingEntPtr ms_ent_priv(ScrnInfoPtr scrn);
 void ms_drm_entity_register(modesettingEntPtr entity);
-void ms_drm_entity_fd_open(modesettingEntPtr entity, int fd);
+void ms_drm_entity_fd_open(modesettingEntPtr entity);
 void ms_drm_entity_fd_closed(modesettingEntPtr entity);
 /* Drop entity-owned FB retirement records after the final DRM fd closes. */
 /**
