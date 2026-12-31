@@ -912,7 +912,7 @@ static const void *Render_function_table[408][2] = {
                           __glXDispSwap_BindFramebuffer},
 };
 
-static const int_fast16_t Render_size_table[408][2] = {
+static const int16_t Render_size_table[408][2] = {
     /* [  0] =     0 */ {0, ~0},
     /* [  1] =     1 */ {8, ~0},
     /* [  2] =     2 */ {12, 0},

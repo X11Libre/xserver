@@ -70,7 +70,7 @@ struct __glXDispatchInfo {
      * If size checking is not to be performed on this type of protocol
      * data, this pointer will be \c NULL.
      */
-    const int_fast16_t(*size_table)[2];
+    const int16_t(*size_table)[2];
 
     /**
      * Array of functions used to calculate the variable-size portion of
