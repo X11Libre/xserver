@@ -58,12 +58,12 @@
 extern DeviceIntPtr xtestpointer, xtestkeyboard;
 
 /* Needed for the screen setup, otherwise we crash during sprite initialization */
-static Bool device_cursor_init(DeviceIntPtr dev, ScreenPtr screen)
+static Bool xtest_device_cursor_init(DeviceIntPtr dev, ScreenPtr screen)
 {
     return TRUE;
 }
 
-static void device_cursor_cleanup(DeviceIntPtr dev, ScreenPtr screen)
+static void xtest_device_cursor_cleanup(DeviceIntPtr dev, ScreenPtr screen)
 {
 }
 
@@ -89,8 +89,8 @@ static void xtest_init(void)
     screen.id = 100;
     screen.width = 640;
     screen.height = 480;
-    screen.DeviceCursorInitialize = device_cursor_init;
-    screen.DeviceCursorCleanup = device_cursor_cleanup;
+    screen.DeviceCursorInitialize = xtest_device_cursor_init;
+    screen.DeviceCursorCleanup = xtest_device_cursor_cleanup;
     dixResetPrivates();
     serverClient = &server_client;
     InitClient(serverClient, 0, (void *) NULL);

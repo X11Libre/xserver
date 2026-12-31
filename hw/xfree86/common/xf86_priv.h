@@ -91,8 +91,10 @@ const char * xf86ModeStatusToString(ModeStatus status);
 ModeStatus xf86CheckModeForDriver(ScrnInfoPtr scrp, DisplayModePtr mode, int flags);
 
 /* xf86DefaultModes (auto-generated) */
+#ifndef _XF86_DEFAULT_MODES_DEFINED
 extern const DisplayModeRec xf86DefaultModes[];
 extern const int xf86NumDefaultModes;
+#endif
 
 /* xf86RandR.c */
 Bool xf86RandRInit(ScreenPtr pScreen);

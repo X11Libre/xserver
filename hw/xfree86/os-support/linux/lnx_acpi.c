@@ -35,7 +35,10 @@
 
 static void lnxCloseACPI(void);
 static void *ACPIihPtr = NULL;
+#ifndef _LNX_ACPI_OPEN_DECLARED
+#define _LNX_ACPI_OPEN_DECLARED
 PMClose lnxACPIOpen(void);
+#endif
 
 /* in milliseconds */
 #define ACPI_REOPEN_DELAY 1000

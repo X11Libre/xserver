@@ -11,7 +11,10 @@
 #include "xf86_OSproc.h"
 
 #ifdef HAVE_ACPI
+#ifndef _LNX_ACPI_OPEN_DECLARED
+#define _LNX_ACPI_OPEN_DECLARED
 extern PMClose lnxACPIOpen(void);
+#endif
 #endif
 
 #ifdef HAVE_APM

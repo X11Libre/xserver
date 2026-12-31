@@ -66,8 +66,11 @@ SOFTWARE.
 #include "swaprep.h"
 #include "getprop.h"
 
+#ifndef _XI_EVENT_INFO_DECLARED
+#define _XI_EVENT_INFO_DECLARED
 extern XExtEventInfo EventInfo[];
 extern int ExtEventIndex;
+#endif
 
 /***********************************************************************
  *

@@ -65,7 +65,7 @@ static struct {
     int num_masks_expected;
     unsigned char mask[MAXDEVICES][XI2LASTEVENT];       /* intentionally bigger */
     int mask_len;
-} test_data;
+} xigetselectedevents_test_data;
 
 extern ClientRec client_window;
 
@@ -92,7 +92,7 @@ reply_XIGetSelectedEvents(ClientPtr client, int len, void *data)
 
     reply_check_defaults(&reply, len, XIGetSelectedEvents);
 
-    assert(reply.num_masks == test_data.num_masks_expected);
+    assert(reply.num_masks == xigetselectedevents_test_data.num_masks_expected);
 
     wrapped_dixWriteToClient = reply_XIGetSelectedEvents_data;
 }
@@ -107,7 +107,7 @@ reply_XIGetSelectedEvents_data(ClientPtr client, int len, void *data)
     assert(len < 0xffff); /* suspicious size, swapping bug */
 
     mask = (xXIEventMask *) data;
-    for (i = 0; i < test_data.num_masks_expected; i++) {
+    for (i = 0; i < xigetselectedevents_test_data.num_masks_expected; i++) {
         if (client->swapped) {
             swaps(&mask->deviceid);
             swaps(&mask->mask_len);
@@ -118,7 +118,7 @@ reply_XIGetSelectedEvents_data(ClientPtr client, int len, void *data)
 
         bitmask = (unsigned char *) &mask[1];
         assert(memcmp(bitmask,
-                      test_data.mask[mask->deviceid], mask->mask_len * 4) == 0);
+                      xigetselectedevents_test_data.mask[mask->deviceid], mask->mask_len * 4) == 0);
 
         mask =
             (xXIEventMask *) ((char *) mask + mask->mask_len * 4 +
@@ -180,14 +180,14 @@ test_XIGetSelectedEvents(void)
 
     dbg("Testing for zero-length (unset) masks.\n");
     /* No masks set yet */
-    test_data.num_masks_expected = 0;
+    xigetselectedevents_test_data.num_masks_expected = 0;
     request.win = ROOT_WINDOW_ID;
     request_XIGetSelectedEvents(&request, Success);
 
     request.win = CLIENT_WINDOW_ID;
     request_XIGetSelectedEvents(&request, Success);
 
-    memset(test_data.mask, 0, sizeof(test_data.mask));
+    memset(xigetselectedevents_test_data.mask, 0, sizeof(xigetselectedevents_test_data.mask));
 
     dbg("Testing for valid masks\n");
     memset(&dev, 0, sizeof(dev));       /* dev->id is enough for XISetEventMask */
@@ -196,9 +196,9 @@ test_XIGetSelectedEvents(void)
     /* devices 6 - MAXDEVICES don't exist, they mustn't be included in the
      * reply even if a mask is set */
     for (j = 0; j < MAXDEVICES; j++) {
-        test_data.num_masks_expected = MIN(j + 1, devices.num_devices + 2);
+        xigetselectedevents_test_data.num_masks_expected = MIN(j + 1, devices.num_devices + 2);
         dev.id = j;
-        mask = test_data.mask[j];
+        mask = xigetselectedevents_test_data.mask[j];
         /* bits one-by-one */
         for (i = 0; i < XI2LASTEVENT; i++) {
             SetBit(mask, i);
@@ -219,9 +219,9 @@ test_XIGetSelectedEvents(void)
     /* Unset all masks one-by-one */
     for (j = MAXDEVICES - 1; j >= 0; j--) {
         if (j < devices.num_devices + 2)
-            test_data.num_masks_expected--;
+            xigetselectedevents_test_data.num_masks_expected--;
 
-        mask = test_data.mask[j];
+        mask = xigetselectedevents_test_data.mask[j];
         memset(mask, 0, XI2LASTEVENT);
 
         dev.id = j;

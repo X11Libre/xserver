@@ -7,5 +7,6 @@
 #include <stddef.h>
 
 #include "include/callback.h"
+#include "dix/client_priv.h"
 
 CallbackListPtr ClientDestroyCallback = NULL;

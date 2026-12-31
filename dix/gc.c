@@ -65,7 +65,7 @@ SOFTWARE.
 #include "dix.h"
 #include "xace.h"
 
-extern FontPtr defaultFont;
+#include "dix/dix_priv.h"
 
 static Bool CreateDefaultTile(GCPtr pGC);
 

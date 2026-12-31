@@ -194,7 +194,7 @@ __glXDispSwap_GetPolygonStipple(__GLXclientState * cl, GLbyte * pc)
 }
 
 static int
-GetSeparableFilter(__GLXclientState * cl, GLbyte * pc, GLXContextTag tag)
+GetSeparableFilterSwap(__GLXclientState * cl, GLbyte * pc, GLXContextTag tag)
 {
     GLint compsize, compsize2;
     GLenum format, type, target;
@@ -263,7 +263,7 @@ __glXDispSwap_GetSeparableFilter(__GLXclientState * cl, GLbyte * pc)
     ClientPtr client = cl->client;
 
     REQUEST_FIXED_SIZE(xGLXSingleReq, 16);
-    return GetSeparableFilter(cl, pc + __GLX_SINGLE_HDR_SIZE, tag);
+    return GetSeparableFilterSwap(cl, pc + __GLX_SINGLE_HDR_SIZE, tag);
 }
 
 int
@@ -273,11 +273,11 @@ __glXDispSwap_GetSeparableFilterEXT(__GLXclientState * cl, GLbyte * pc)
     ClientPtr client = cl->client;
 
     REQUEST_FIXED_SIZE(xGLXVendorPrivateReq, 16);
-    return GetSeparableFilter(cl, pc + __GLX_VENDPRIV_HDR_SIZE, tag);
+    return GetSeparableFilterSwap(cl, pc + __GLX_VENDPRIV_HDR_SIZE, tag);
 }
 
 static int
-GetConvolutionFilter(__GLXclientState * cl, GLbyte * pc, GLXContextTag tag)
+GetConvolutionFilterSwap(__GLXclientState * cl, GLbyte * pc, GLXContextTag tag)
 {
     GLint compsize;
     GLenum format, type, target;
@@ -344,7 +344,7 @@ __glXDispSwap_GetConvolutionFilter(__GLXclientState * cl, GLbyte * pc)
     ClientPtr client = cl->client;
 
     REQUEST_FIXED_SIZE(xGLXSingleReq, 16);
-    return GetConvolutionFilter(cl, pc + __GLX_SINGLE_HDR_SIZE, tag);
+    return GetConvolutionFilterSwap(cl, pc + __GLX_SINGLE_HDR_SIZE, tag);
 }
 
 int
@@ -354,11 +354,11 @@ __glXDispSwap_GetConvolutionFilterEXT(__GLXclientState * cl, GLbyte * pc)
     ClientPtr client = cl->client;
 
     REQUEST_FIXED_SIZE(xGLXVendorPrivateReq, 16);
-    return GetConvolutionFilter(cl, pc + __GLX_VENDPRIV_HDR_SIZE, tag);
+    return GetConvolutionFilterSwap(cl, pc + __GLX_VENDPRIV_HDR_SIZE, tag);
 }
 
 static int
-GetHistogram(__GLXclientState * cl, GLbyte * pc, GLXContextTag tag)
+GetHistogramSwap(__GLXclientState * cl, GLbyte * pc, GLXContextTag tag)
 {
     GLint compsize;
     GLenum format, type, target;
@@ -417,7 +417,7 @@ __glXDispSwap_GetHistogram(__GLXclientState * cl, GLbyte * pc)
     ClientPtr client = cl->client;
 
     REQUEST_FIXED_SIZE(xGLXSingleReq, 16);
-    return GetHistogram(cl, pc + __GLX_SINGLE_HDR_SIZE, tag);
+    return GetHistogramSwap(cl, pc + __GLX_SINGLE_HDR_SIZE, tag);
 }
 
 int
@@ -427,11 +427,11 @@ __glXDispSwap_GetHistogramEXT(__GLXclientState * cl, GLbyte * pc)
     ClientPtr client = cl->client;
 
     REQUEST_FIXED_SIZE(xGLXVendorPrivateReq, 16);
-    return GetHistogram(cl, pc + __GLX_VENDPRIV_HDR_SIZE, tag);
+    return GetHistogramSwap(cl, pc + __GLX_VENDPRIV_HDR_SIZE, tag);
 }
 
 static int
-GetMinmax(__GLXclientState * cl, GLbyte * pc, GLXContextTag tag)
+GetMinmaxSwap(__GLXclientState * cl, GLbyte * pc, GLXContextTag tag)
 {
     GLint compsize;
     GLenum format, type, target;
@@ -481,7 +481,7 @@ __glXDispSwap_GetMinmax(__GLXclientState * cl, GLbyte * pc)
     ClientPtr client = cl->client;
 
     REQUEST_FIXED_SIZE(xGLXSingleReq, 16);
-    return GetMinmax(cl, pc + __GLX_SINGLE_HDR_SIZE, tag);
+    return GetMinmaxSwap(cl, pc + __GLX_SINGLE_HDR_SIZE, tag);
 }
 
 int
@@ -491,11 +491,11 @@ __glXDispSwap_GetMinmaxEXT(__GLXclientState * cl, GLbyte * pc)
     ClientPtr client = cl->client;
 
     REQUEST_FIXED_SIZE(xGLXVendorPrivateReq, 16);
-    return GetMinmax(cl, pc + __GLX_VENDPRIV_HDR_SIZE, tag);
+    return GetMinmaxSwap(cl, pc + __GLX_VENDPRIV_HDR_SIZE, tag);
 }
 
 static int
-GetColorTable(__GLXclientState * cl, GLbyte * pc, GLXContextTag tag)
+GetColorTableSwap(__GLXclientState * cl, GLbyte * pc, GLXContextTag tag)
 {
     GLint compsize;
     GLenum format, type, target;
@@ -554,7 +554,7 @@ __glXDispSwap_GetColorTable(__GLXclientState * cl, GLbyte * pc)
     ClientPtr client = cl->client;
 
     REQUEST_FIXED_SIZE(xGLXSingleReq, 16);
-    return GetColorTable(cl, pc + __GLX_SINGLE_HDR_SIZE, tag);
+    return GetColorTableSwap(cl, pc + __GLX_SINGLE_HDR_SIZE, tag);
 }
 
 int
@@ -564,5 +564,5 @@ __glXDispSwap_GetColorTableSGI(__GLXclientState * cl, GLbyte * pc)
     ClientPtr client = cl->client;
 
     REQUEST_FIXED_SIZE(xGLXVendorPrivateReq, 16);
-    return GetColorTable(cl, pc + __GLX_VENDPRIV_HDR_SIZE, tag);
+    return GetColorTableSwap(cl, pc + __GLX_VENDPRIV_HDR_SIZE, tag);
 }

@@ -47,6 +47,8 @@ Author:  Bob Scheifler, MIT X Consortium
 #define M_PI	3.14159265358979323846
 #endif
 
+#undef Dsin
+#undef Dcos
 #define Dsin(d)	sin((double)(d)*(M_PI/11520.0))
 #define Dcos(d)	cos((double)(d)*(M_PI/11520.0))
 
@@ -651,26 +653,26 @@ miPolyFillArc(DrawablePtr pDraw, GCPtr pGC, int narcs_all, xArc * parcs)
         int narcs;
         int i;
         xArc *arc;
-        int nspans = 0;
+        int arc_nspans = 0;
         DDXPointPtr pts, points;
         int *wids, *widths;
         int n;
 
         for (narcs = 0, arc = parcs; narcs < narcs_all; narcs++, arc++) {
-            if (narcs && nspans + arc->height > MAX_SPANS_PER_LOOP)
+            if (narcs && arc_nspans + arc->height > MAX_SPANS_PER_LOOP)
                 break;
-            nspans += arc->height;
+            arc_nspans += arc->height;
 
             /* A pie-slice arc may add another pile of spans */
             if (pGC->arcMode == ArcPieSlice &&
                 (-FULLCIRCLE < arc->angle2 && arc->angle2 < FULLCIRCLE))
-                nspans += (arc->height + 1) >> 1;
+                arc_nspans += (arc->height + 1) >> 1;
         }
 
-        pts = points = calloc(1, sizeof(xPoint) * nspans +
-                               sizeof(int) * nspans);
+        pts = points = calloc(1, sizeof(xPoint) * arc_nspans +
+                               sizeof(int) * arc_nspans);
         if (points) {
-            wids = widths = (int *) (points + nspans);
+            wids = widths = (int *) (points + arc_nspans);
 
             for (i = 0, arc = parcs; i < narcs; arc++, i++) {
                 if (miFillArcEmpty(arc))
@@ -692,9 +694,9 @@ miPolyFillArc(DrawablePtr pDraw, GCPtr pGC, int narcs_all, xArc * parcs)
                 pts += n;
                 wids += n;
             }
-            nspans = pts - points;
-            if (nspans)
-                (*pGC->ops->FillSpans) (pDraw, pGC, nspans, points,
+            arc_nspans = pts - points;
+            if (arc_nspans)
+                (*pGC->ops->FillSpans) (pDraw, pGC, arc_nspans, points,
                                         widths, FALSE);
             free (points);
         }

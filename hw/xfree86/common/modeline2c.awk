@@ -64,6 +64,7 @@ BEGIN {
 	print "#define MODEPREFIX NULL, NULL, NULL, MODE_OK, M_T_DEFAULT"
 	print "#define MODESUFFIX 0,0, 0,0,0,0,0,0,0, 0,0,0,0,0,0,FALSE,FALSE,0,NULL,0,0.0,0.0"
 	print ""
+	print "#define _XF86_DEFAULT_MODES_DEFINED"
 	print "const DisplayModeRec xf86DefaultModes [] = {"
 
 	modeline = "\t{MODEPREFIX,%d, %d,%d,%d,%d,0, %d,%d,%d,%d,0, %s, MODESUFFIX},\n"

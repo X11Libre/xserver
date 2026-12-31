@@ -67,7 +67,10 @@ SOFTWARE.
 #include "exglobals.h"
 #include "exevents.h"
 
+#ifndef _XI_EVENT_BASE_DECLARED
+#define _XI_EVENT_BASE_DECLARED
 extern CARD8 event_base[];
+#endif
 
 /***********************************************************************
  *

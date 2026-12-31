@@ -20,6 +20,7 @@
  * PERFORMANCE OF THIS SOFTWARE.
  */
 
+#undef FbSelectPart
 #define FbSelectPart(xor,o,t)    (xor)
 
 #include <dix-config.h>

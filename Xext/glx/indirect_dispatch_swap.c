@@ -39,12 +39,12 @@
 
 typedef struct {
     __GLX_PIXEL_3D_HDR;
-} __GLXpixel3DHeader;
+} __GLXpixel3DHeaderSwap;
 
 extern GLboolean __glXErrorOccured(void);
 extern void __glXClearErrorOccured(void);
 
-static const unsigned dummy_answer[2] = { 0, 0 };
+static const unsigned dummy_answer_swap[2] = { 0, 0 };
 
 static GLsizei
 bswap_CARD32(const void *src)
@@ -250,7 +250,7 @@ __glXDispSwap_GenLists(__GLXclientState * cl, GLbyte * pc)
         GLuint retval;
 
         retval = glGenLists((GLsizei) bswap_CARD32(pc + 0));
-        __glXSendReplySwap(cl->client, dummy_answer, 0, 0, GL_FALSE, retval);
+        __glXSendReplySwap(cl->client, dummy_answer_swap, 0, 0, GL_FALSE, retval);
         error = Success;
     }
 
@@ -1792,7 +1792,7 @@ __glXDispSwap_GetError(__GLXclientState * cl, GLbyte * pc)
         GLenum retval;
 
         retval = glGetError();
-        __glXSendReplySwap(cl->client, dummy_answer, 0, 0, GL_FALSE, retval);
+        __glXSendReplySwap(cl->client, dummy_answer_swap, 0, 0, GL_FALSE, retval);
         error = Success;
     }
 
@@ -2468,7 +2468,7 @@ __glXDispSwap_IsEnabled(__GLXclientState * cl, GLbyte * pc)
         GLboolean retval;
 
         retval = glIsEnabled((GLenum) bswap_ENUM(pc + 0));
-        __glXSendReplySwap(cl->client, dummy_answer, 0, 0, GL_FALSE, retval);
+        __glXSendReplySwap(cl->client, dummy_answer_swap, 0, 0, GL_FALSE, retval);
         error = Success;
     }
 
@@ -2488,7 +2488,7 @@ __glXDispSwap_IsList(__GLXclientState * cl, GLbyte * pc)
         GLboolean retval;
 
         retval = glIsList((GLuint) bswap_CARD32(pc + 0));
-        __glXSendReplySwap(cl->client, dummy_answer, 0, 0, GL_FALSE, retval);
+        __glXSendReplySwap(cl->client, dummy_answer_swap, 0, 0, GL_FALSE, retval);
         error = Success;
     }
 
@@ -2926,7 +2926,7 @@ __glXDispSwap_IsTexture(__GLXclientState * cl, GLbyte * pc)
         GLboolean retval;
 
         retval = glIsTexture((GLuint) bswap_CARD32(pc + 0));
-        __glXSendReplySwap(cl->client, dummy_answer, 0, 0, GL_FALSE, retval);
+        __glXSendReplySwap(cl->client, dummy_answer_swap, 0, 0, GL_FALSE, retval);
         error = Success;
     }
 
@@ -2946,7 +2946,7 @@ __glXDispSwap_IsTextureEXT(__GLXclientState * cl, GLbyte * pc)
         GLboolean retval;
 
         retval = glIsTexture((GLuint) bswap_CARD32(pc + 0));
-        __glXSendReplySwap(cl->client, dummy_answer, 0, 0, GL_FALSE, retval);
+        __glXSendReplySwap(cl->client, dummy_answer_swap, 0, 0, GL_FALSE, retval);
         error = Success;
     }
 
@@ -3750,7 +3750,7 @@ __glXDispSwap_TexImage3D(GLbyte * pc)
     const CARD32 ptr_is_null = *(CARD32 *) (pc + 76);
     const GLvoid *const pixels =
         (const GLvoid *) ((ptr_is_null != 0) ? NULL : (pc + 80));
-    __GLXpixel3DHeader *const hdr = (__GLXpixel3DHeader *) (pc);
+    __GLXpixel3DHeaderSwap *const hdr = (__GLXpixel3DHeaderSwap *) (pc);
 
     glPixelStorei(GL_UNPACK_SWAP_BYTES, hdr->swapBytes);
     glPixelStorei(GL_UNPACK_LSB_FIRST, hdr->lsbFirst);
@@ -3779,7 +3779,7 @@ void
 __glXDispSwap_TexSubImage3D(GLbyte * pc)
 {
     const GLvoid *const pixels = (const GLvoid *) ((pc + 88));
-    __GLXpixel3DHeader *const hdr = (__GLXpixel3DHeader *) (pc);
+    __GLXpixel3DHeaderSwap *const hdr = (__GLXpixel3DHeaderSwap *) (pc);
 
     glPixelStorei(GL_UNPACK_SWAP_BYTES, hdr->swapBytes);
     glPixelStorei(GL_UNPACK_LSB_FIRST, hdr->lsbFirst);
@@ -4415,7 +4415,7 @@ __glXDispSwap_IsQuery(__GLXclientState * cl, GLbyte * pc)
         GLboolean retval;
 
         retval = IsQuery((GLuint) bswap_CARD32(pc + 0));
-        __glXSendReplySwap(cl->client, dummy_answer, 0, 0, GL_FALSE, retval);
+        __glXSendReplySwap(cl->client, dummy_answer_swap, 0, 0, GL_FALSE, retval);
         error = Success;
     }
 
@@ -4856,7 +4856,7 @@ __glXDispSwap_IsProgramARB(__GLXclientState * cl, GLbyte * pc)
         GLboolean retval;
 
         retval = IsProgramARB((GLuint) bswap_CARD32(pc + 0));
-        __glXSendReplySwap(cl->client, dummy_answer, 0, 0, GL_FALSE, retval);
+        __glXSendReplySwap(cl->client, dummy_answer_swap, 0, 0, GL_FALSE, retval);
         error = Success;
     }
 
@@ -5020,7 +5020,7 @@ __glXDispSwap_CheckFramebufferStatus(__GLXclientState * cl, GLbyte * pc)
         GLenum retval;
 
         retval = CheckFramebufferStatus((GLenum) bswap_ENUM(pc + 0));
-        __glXSendReplySwap(cl->client, dummy_answer, 0, 0, GL_FALSE, retval);
+        __glXSendReplySwap(cl->client, dummy_answer_swap, 0, 0, GL_FALSE, retval);
         error = Success;
     }
 
@@ -5248,7 +5248,7 @@ __glXDispSwap_IsFramebuffer(__GLXclientState * cl, GLbyte * pc)
         GLboolean retval;
 
         retval = IsFramebuffer((GLuint) bswap_CARD32(pc + 0));
-        __glXSendReplySwap(cl->client, dummy_answer, 0, 0, GL_FALSE, retval);
+        __glXSendReplySwap(cl->client, dummy_answer_swap, 0, 0, GL_FALSE, retval);
         error = Success;
     }
 
@@ -5270,7 +5270,7 @@ __glXDispSwap_IsRenderbuffer(__GLXclientState * cl, GLbyte * pc)
         GLboolean retval;
 
         retval = IsRenderbuffer((GLuint) bswap_CARD32(pc + 0));
-        __glXSendReplySwap(cl->client, dummy_answer, 0, 0, GL_FALSE, retval);
+        __glXSendReplySwap(cl->client, dummy_answer_swap, 0, 0, GL_FALSE, retval);
         error = Success;
     }
 

@@ -63,7 +63,10 @@ static int eventToGestureSwipeEvent(GestureEvent *ev, xEvent **xi);
 static int eventToGesturePinchEvent(GestureEvent *ev, xEvent **xi);
 
 /* Do not use, read comments below */
+/* (declared in events.c for non-unity builds; avoid -Wredundant-decls) */
+#ifndef _EVENTS_C_DECLARED_KEYREPEAT
 BOOL EventIsKeyRepeat(xEvent *event);
+#endif
 
 /**
  * Hack to allow detectable autorepeat for core and XI1 events.

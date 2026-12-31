@@ -48,7 +48,7 @@ typedef struct {
     } while (0);
 
 static inline uint32_t
-get_opaque_format(uint32_t format)
+drmmode_bo_get_opaque_format(uint32_t format)
 {
     switch (format) {
     case DRM_FORMAT_ARGB8888:
@@ -373,7 +373,7 @@ drmmode_bo_import(drmmode_ptr drmmode, struct gbm_bo *bo,
             uint64_t modifiers[GBM_MAX_PLANES] = {0};
 
             format = gbm_bo_get_format(bo);
-            format = get_opaque_format(format);
+            format = drmmode_bo_get_opaque_format(format);
             for (i = 0; i < num_fds; i++) {
                 handles[i] = gbm_bo_get_handle_for_plane(bo, i).u32;
                 strides[i] = gbm_bo_get_stride_for_plane(bo, i);

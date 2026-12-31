@@ -239,6 +239,7 @@ static Bool IsWrongPointerBarrierClient(ClientPtr client,
                                         xEvent *event);
 
 /** Key repeat hack. Do not use but in TryClientEvents */
+#define _EVENTS_C_DECLARED_KEYREPEAT
 extern BOOL EventIsKeyRepeat(xEvent *event);
 
 /**
