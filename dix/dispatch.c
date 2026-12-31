@@ -3986,6 +3986,7 @@ int AddScreen(ScreenInitProcPtr pfnInit, int argc, char **argv, void *closure)
     screenInfo.screens[i] = pScreen;
     screenInfo.numScreens++;
     if (!(*pfnInit) (pScreen, argc, argv, closure)) {
+        screenInfo.screens[i] = NULL;
         dixFreeScreenSpecificPrivates(pScreen);
         dixFreePrivates(pScreen->devPrivates, PRIVATE_SCREEN);
         free(pScreen);
