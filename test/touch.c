@@ -60,6 +60,7 @@ touch_grow_queue(void)
     Atom labels[2] = { 0 };
 
     screenInfo.screens[0] = &screen;
+    screenInfo.numScreens = 1;
 
     memset(&dev, 0, sizeof(dev));
     dev.type = MASTER_POINTER;  /* claim it's a master to stop ptracccel */
@@ -112,6 +113,8 @@ touch_grow_queue(void)
     }
 
     free_device(&dev);
+    screenInfo.numScreens = 0;
+    screenInfo.screens[0] = NULL;
 }
 
 static void
@@ -126,6 +129,7 @@ touch_find_ddxid(void)
     ScreenRec screen;
 
     screenInfo.screens[0] = &screen;
+    screenInfo.numScreens = 1;
 
     memset(&dev, 0, sizeof(dev));
     dev.type = MASTER_POINTER;  /* claim it's a master to stop ptracccel */
@@ -186,6 +190,8 @@ touch_find_ddxid(void)
     assert(ti == &dev.last.touches[size+1]);
 
     free_device(&dev);
+    screenInfo.numScreens = 0;
+    screenInfo.screens[0] = NULL;
 }
 
 static void
@@ -200,6 +206,7 @@ touch_begin_ddxtouch(void)
     ScreenRec screen;
 
     screenInfo.screens[0] = &screen;
+    screenInfo.numScreens = 1;
 
     memset(&dev, 0, sizeof(dev));
     dev.type = MASTER_POINTER;  /* claim it's a master to stop ptracccel */
@@ -236,6 +243,8 @@ touch_begin_ddxtouch(void)
     last_client_id = ti->client_id;
 
     free_device(&dev);
+    screenInfo.numScreens = 0;
+    screenInfo.screens[0] = NULL;
 }
 
 static void
@@ -250,6 +259,7 @@ touch_begin_touch(void)
     Atom labels[2] = { 0 };
 
     screenInfo.screens[0] = &screen;
+    screenInfo.numScreens = 1;
 
     memset(&dev, 0, sizeof(dev));
     dev.type = MASTER_POINTER;  /* claim it's a master to stop ptracccel */
@@ -275,6 +285,8 @@ touch_begin_touch(void)
     assert(dev.touch->num_touches == 5);
 
     free_device(&dev);
+    screenInfo.numScreens = 0;
+    screenInfo.screens[0] = NULL;
 }
 
 static void
@@ -287,6 +299,7 @@ touch_init(void)
     ScreenRec screen;
 
     screenInfo.screens[0] = &screen;
+    screenInfo.numScreens = 1;
 
     memset(&dev, 0, sizeof(dev));
     dev.type = MASTER_POINTER;  /* claim it's a master to stop ptracccel */
@@ -305,6 +318,8 @@ touch_init(void)
     assert(dev.touch);
 
     free_device(&dev);
+    screenInfo.numScreens = 0;
+    screenInfo.screens[0] = NULL;
 }
 
 const testfunc_t*
