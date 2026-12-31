@@ -560,7 +560,6 @@ xaverius_registry_fini_retains_role_during_quiesce(void)
     assert(pthread_create(&worker, NULL, module_role_fini_race_worker, &state) == 0);
 
     XaveriusRegistryFini();
-    assert(XaveriusRegistryInit(NULL));
 
     assert(pthread_join(worker, NULL) == 0);
     assert(state.release_result == XAVERIUS_REGISTRY_SUCCESS);
@@ -568,6 +567,7 @@ xaverius_registry_fini_retains_role_during_quiesce(void)
     assert(xaverius_module_role_count == 0);
     assert(xorg_list_is_empty(&xaverius_module_roles));
     module_role_fini_race_state = NULL;
+    assert(XaveriusRegistryInit(NULL));
 
     pthread_cond_destroy(&state.cond);
     pthread_mutex_destroy(&state.mutex);
