@@ -149,7 +149,7 @@ ModuleUnpinResult ModulePin(ModuleDescPtr mod);
 ModuleUnpinResult ModuleUnpin(ModuleDescPtr mod);
 
 /* Owner-native pin/unpin APIs. Operate directly on ModuleOwner without
- * requiring a ModuleDesc wrapper. Used by XaveriusModuleRole finalizers
+ * requiring a ModuleDesc wrapper. Used by server-side module-lifetime registries
  * to avoid casting unrelated object types. */
 ModuleUnpinResult ModuleOwnerPin(ModuleOwnerPtr owner);
 ModuleUnpinResult ModuleOwnerUnpin(ModuleOwnerPtr owner);
