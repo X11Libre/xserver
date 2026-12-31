@@ -560,6 +560,7 @@ xaverius_registry_fini_retains_role_during_quiesce(void)
     assert(pthread_create(&worker, NULL, module_role_fini_race_worker, &state) == 0);
 
     XaveriusRegistryFini();
+    assert(XaveriusRegistryInit(NULL));
 
     assert(pthread_join(worker, NULL) == 0);
     assert(state.release_result == XAVERIUS_REGISTRY_SUCCESS);
@@ -3565,6 +3566,7 @@ xaverius_registry_lease_retain_refuses_shutdown(void)
 
     XaveriusRegistryFini();
     test_lease = NULL;
+    assert(XaveriusRegistryInit(NULL));
 }
 
 static void
@@ -3940,6 +3942,7 @@ xaverius_registry_generation_ids_are_unique_concurrently(void)
     assert(test_lease->released);
     XaveriusRegistryFini();
     test_lease = NULL;
+    assert(XaveriusRegistryInit(NULL));
 }
 
 typedef struct {
