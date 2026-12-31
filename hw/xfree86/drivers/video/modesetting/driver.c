@@ -473,6 +473,8 @@ ms_setup_entity(ScrnInfoPtr scrn, int entity_num)
         xorg_list_init(&ms_ent->entity_list);
         xorg_list_init(&ms_ent->pending_flips);
         xorg_list_init(&ms_ent->current_scanout);
+        xorg_list_init(&ms_ent->retired_fbs);
+        xorg_list_init(&ms_ent->retired_cursor_bos);
         ms_drm_entity_register(ms_ent);
         pPriv->ptr = ms_ent;
     }
@@ -977,6 +979,7 @@ msBlockHandler(ScreenPtr pScreen, void *timeout)
 
     ms_dirty_update(pScreen, timeout);
     ms_tearfree_do_flips(pScreen);
+    ms_drm_retry_cursor_bos(ms_ent_priv(xf86ScreenToScrn(pScreen)));
 }
 
 static void
@@ -2525,6 +2528,7 @@ CloseScreen(ScreenPtr pScreen)
     if (pScrn->vtSema) {
         LeaveVT(pScrn);
     }
+    ms_drm_retry_cursor_bos(ms_ent);
 
     pScreen->BlockHandler = ms->BlockHandler;
 

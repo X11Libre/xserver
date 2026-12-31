@@ -99,6 +99,8 @@ typedef struct
     struct xorg_list entity_list;
     struct xorg_list pending_flips;
     struct xorg_list current_scanout;
+    struct xorg_list retired_fbs;
+    struct xorg_list retired_cursor_bos;
 } modesettingEntRec, *modesettingEntPtr;
 
 typedef void (*ms_drm_handler_proc)(uint64_t frame,
@@ -219,7 +221,33 @@ modesettingEntPtr ms_ent_priv(ScrnInfoPtr scrn);
 void ms_drm_entity_register(modesettingEntPtr entity);
 void ms_drm_entity_fd_open(modesettingEntPtr entity);
 void ms_drm_entity_fd_closed(modesettingEntPtr entity);
-/* Drop entity-owned FB retirement records after the final DRM fd closes. */
+/**
+ * ms_drm_forget_retired_fbs - discard records after the final DRM fd closes
+ * @entity: modesetting entity whose DRM file was closed
+ */
+void ms_drm_forget_retired_fbs(modesettingEntPtr entity);
+/**
+ * ms_drm_retire_cursor_bo - retain retry state after cursor disable failure
+ * @crtc: CRTC whose cursor could not be disabled
+ */
+void ms_drm_retire_cursor_bo(xf86CrtcPtr crtc);
+/**
+ * ms_drm_retry_cursor_bos - retry disabling entity-owned retired cursors
+ * @entity: modesetting entity owning the DRM stream
+ */
+void ms_drm_retry_cursor_bos(modesettingEntPtr entity);
+/**
+ * ms_drm_release_cursor_bos - forget retired cursors replaced on a CRTC
+ * @entity: modesetting entity owning the DRM stream
+ * @crtc_id: CRTC whose cursor was successfully replaced
+ */
+void ms_drm_release_cursor_bos(modesettingEntPtr entity, uint32_t crtc_id);
+/**
+ * ms_drm_forget_cursor_bos - forget cursor state after its DRM stream closes
+ * @entity: modesetting entity owning the retired cursors
+ * @stream_id: stream whose final DRM file descriptor has closed
+ */
+void ms_drm_forget_cursor_bos(modesettingEntPtr entity, uint64_t stream_id);
 /**
  * ms_drm_entity_fd_detached - detach the entity's duplicate DRM descriptor
  * @entity: modesetting entity whose duplicate descriptor was closed
@@ -230,19 +258,57 @@ void ms_drm_entity_fd_closed(modesettingEntPtr entity);
 void ms_drm_entity_fd_detached(modesettingEntPtr entity);
 void ms_drm_entity_fd_borrowed_detached(modesettingEntPtr entity);
 void ms_drm_entity_refresh_scanout(modesettingEntPtr entity);
+/**
+ * ms_drm_entity_crtc_uses_fb - check cached CRTC scanout references
+ * @entity: modesetting entity to inspect
+ * @fb_id: framebuffer ID to find
+ *
+ * Returns true if a valid cached CRTC scanout references @fb_id.
+ */
+bool ms_drm_entity_crtc_uses_fb(modesettingEntPtr entity, uint32_t fb_id);
 
 uint32_t ms_drm_queue_alloc(xf86CrtcPtr crtc,
                             void *data,
                             ms_drm_handler_proc handler,
                             ms_drm_abort_proc abort);
-/* Mark a sequence after KMS has accepted its pageflip submission. */
+/**
+ * ms_drm_queue_mark_kernel_queued - mark a pageflip accepted by KMS
+ * @scrn: screen that submitted the pageflip
+ * @seq: logical pageflip sequence
+ */
 void ms_drm_queue_mark_kernel_queued(ScrnInfoPtr scrn, uint32_t seq);
-/* Prepare stable entity-owned metadata before issuing a KMS pageflip. */
+/**
+ * ms_drm_queue_prepare_pageflip - prepare stable entity-owned flip metadata
+ * @crtc: CRTC submitting the pageflip
+ * @seq: logical pageflip sequence
+ * @old_fb_id: framebuffer currently scanned out
+ * @fb_id: framebuffer targeted by the pageflip
+ * @retire_old_fb: whether to retire the old framebuffer after acceptance
+ *
+ * Returns true if the physical submission record was prepared.
+ */
 bool ms_drm_queue_prepare_pageflip(xf86CrtcPtr crtc, uint32_t seq,
-                                   uint32_t old_fb_id, uint32_t fb_id);
-/* Check whether a prepared or accepted submission still targets an FB. */
-/* Transfer an FB ID to the entity-owned retirement list. */
-/* Release retired FB IDs only when no CRTC, plane or pending flip uses them. */
+                                   uint32_t old_fb_id, uint32_t fb_id,
+                                   bool retire_old_fb);
+/**
+ * ms_drm_entity_has_pending_fb - check pending physical pageflip references
+ * @entity: modesetting entity to inspect
+ * @fb_id: framebuffer ID to find
+ *
+ * Returns true if a pending pageflip references @fb_id.
+ */
+bool ms_drm_entity_has_pending_fb(modesettingEntPtr entity, uint32_t fb_id);
+/**
+ * ms_drm_retire_fb - transfer a framebuffer ID to entity-owned retirement
+ * @entity: modesetting entity owning the framebuffer
+ * @fb_id: framebuffer ID to retire
+ */
+void ms_drm_retire_fb(modesettingEntPtr entity, uint32_t fb_id);
+/**
+ * ms_drm_retire_fbs - release framebuffer IDs proven unused by KMS
+ * @entity: modesetting entity whose retired framebuffers are checked
+ */
+void ms_drm_retire_fbs(modesettingEntPtr entity);
 
 typedef enum ms_queue_flag {
     MS_QUEUE_ABSOLUTE = 0,
