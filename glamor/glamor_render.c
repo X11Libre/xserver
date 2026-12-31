@@ -737,7 +737,7 @@ glamor_flush_composite_rects(ScreenPtr screen)
     glamor_glDrawArrays_GL_QUADS(glamor_priv, glamor_priv->render_nr_quads);
 }
 
-static const int pict_format_combine_tab[][3] = {
+static const uint8_t pict_format_combine_tab[][3] = {
     {PIXMAN_TYPE_ARGB, PIXMAN_TYPE_A, PIXMAN_TYPE_ARGB},
     {PIXMAN_TYPE_ABGR, PIXMAN_TYPE_A, PIXMAN_TYPE_ABGR},
 };
