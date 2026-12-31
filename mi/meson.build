@@ -1,6 +1,5 @@
 srcs_mi = [
     'miarc.c',
-    'micmap.c',
     'micopy.c',
     'midash.c',
     'midispcur.c',
@@ -26,6 +25,15 @@ srcs_mi = [
     'mizerline.c',
 ]
 
+libxserver_mi_cmap = static_library('xserver_mi_cmap',
+    'micmap.c',
+    include_directories: inc,
+    dependencies: [
+        common_dep,
+        m_dep,
+    ],
+)
+
 libxserver_mi = static_library('xserver_mi',
     srcs_mi,
     include_directories: inc,
@@ -33,4 +41,6 @@ libxserver_mi = static_library('xserver_mi',
         common_dep,
         m_dep,
     ],
+    link_with: libxserver_mi_cmap,
+    override_options: ['unity_size=16'],
 )

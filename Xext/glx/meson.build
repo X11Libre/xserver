@@ -54,7 +54,8 @@ if build_glx
             glx_align64,
             # XXX: generated code includes an unused function
             '-Wno-unused-function',
-        ]
+        ],
+        override_options: ['unity=off'],
     )
 endif
 

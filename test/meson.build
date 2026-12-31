@@ -313,6 +313,7 @@ if build_xorg
          include_directories: unit_includes,
          link_args: ldwraps,
          link_with: xorg_link,
+         override_options: ['unity=off'],
     )
 
     test('unit', unit)

@@ -20,4 +20,5 @@ libxserver_namespace = static_library(
 	],
 	include_directories: inc,
 	dependencies: common_dep,
+	override_options: ['unity=off'],
 )

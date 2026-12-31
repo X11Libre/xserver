@@ -43,4 +43,5 @@ kdrive = static_library('kdrive',
         libxserver_miext_shadow,
         kdrive_glamor,
     ],
+    override_options: ['unity=off'],
 )

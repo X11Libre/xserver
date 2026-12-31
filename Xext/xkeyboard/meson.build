@@ -26,6 +26,7 @@ libxserver_xkeyboard = static_library('xserver_xkeyboard',
     srcs_xkb,
     include_directories: inc,
     dependencies: common_dep,
+    override_options: ['unity_size=4'],
 )
 
 srcs_xkb_stubs = [
@@ -38,4 +39,5 @@ libxserver_xkeyboard_stubs = static_library('xserver_xkeyboard_stubs',
     srcs_xkb_stubs,
     include_directories: inc,
     dependencies: common_dep,
+    override_options: ['unity_size=4'],
 )

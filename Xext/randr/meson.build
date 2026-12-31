@@ -24,4 +24,5 @@ libxserver_randr = static_library('xserver_randr',
     srcs_randr,
     include_directories: inc,
     dependencies: common_dep,
+    override_options: ['unity_size=4'],
 )

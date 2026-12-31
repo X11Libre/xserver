@@ -1,4 +1,5 @@
 srcs_os = [
+    'inputthread.c',
     'WaitFor.c',
     'access.c',
     'alloc.c',
@@ -8,7 +9,6 @@ srcs_os = [
     'cmdline.c',
     'connection.c',
     'fmt.c',
-    'inputthread.c',
     'io.c',
     'mitauth.c',
     'osinit.c',
@@ -106,4 +106,5 @@ libxserver_os = static_library('xserver_os',
     ],
     c_args: os_c_args,
     link_with: libxlibc,
+    override_options: host_machine.system() == 'linux' ? ['unity_size=16'] : ['unity=off'],
 )

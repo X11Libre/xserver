@@ -51,4 +51,5 @@ xorg_int10 = shared_module('int10',
 
     install: true,
     install_dir: module_abi_dir,
+    override_options: ['unity_size=8'],
 )

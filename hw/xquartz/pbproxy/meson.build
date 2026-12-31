@@ -18,6 +18,7 @@ libxpbproxy = static_library('xpbproxy',
     include_directories: ['..'],
     dependencies: [applewmproto_dep, libapplewm_dep, dependency('xfixes'), dependency('x11')],
     objc_args: pbproxy_defs,
+    override_options: ['unity=off'],
 )
 
 if cc.get_id() == 'clang'

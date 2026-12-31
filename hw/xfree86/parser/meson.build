@@ -26,4 +26,5 @@ xorg_parser = static_library('xorg_parser',
         xorg_c_args,
         '-DDATADIR="' + join_paths(get_option('prefix'), get_option('datadir')) + '"',
     ],
+    override_options: ['unity=off'],
 )
