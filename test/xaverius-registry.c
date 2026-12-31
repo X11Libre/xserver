@@ -3668,8 +3668,6 @@ xaverius_registry_void_finalize_refuses_lease(void)
     XaveriusRegistryFini();
 }
 
-
-
 typedef struct {
     XaveriusModuleLease *lease;
     unsigned int iterations;
@@ -3714,7 +3712,6 @@ xaverius_registry_module_lease_concurrent_retain_release(void)
     XaveriusRegistryFini();
     test_lease = NULL;
 }
-
 
 typedef struct {
     uint64_t *values;
@@ -3768,7 +3765,6 @@ xaverius_registry_generation_ids_are_unique_concurrently(void)
         }
     }
 }
-
 
 typedef struct {
     XaveriusModuleLease *lease;
