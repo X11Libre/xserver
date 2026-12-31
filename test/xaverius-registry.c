@@ -4182,7 +4182,8 @@ xaverius_registry_quarantine_preserved_on_dependent_ref(void)
 
     /* Role should be finalized and removed from list.
      * role is freed here — use saved generation only. */
-    assert(xaverius_find_module_role_by_generation(role_gen) == NULL);
+    assert(xaverius_module_role_count == 0);
+    assert(xorg_list_is_empty(&xaverius_module_roles));
 
     XaveriusRegistryFini();
 }
