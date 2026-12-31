@@ -5370,10 +5370,28 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
 
         /* Skip disabled CRTCs */
         if (!crtc->enabled) {
-            if (set_hw &&
-                drmModeSetCrtc(drmmode->fd, drmmode_crtc->mode_crtc->crtc_id,
-                               0, 0, 0, NULL, 0, NULL) == 0) {
-                ms_drm_entity_refresh_scanout(ms_ent_priv(pScrn));
+            if (set_hw) {
+                int ret = drmModeSetCrtc(drmmode->fd,
+                                         drmmode_crtc->mode_crtc->crtc_id,
+                                         0, 0, 0, NULL, 0, NULL);
+
+                if (ret == 0) {
+                    ms_drm_entity_refresh_scanout(ms_ent_priv(pScrn));
+                } else {
+                    xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+                               "Failed to disable CRTC %u: %s\n",
+                               drmmode_crtc->mode_crtc->crtc_id,
+                               strerror(errno));
+                    success = FALSE;
+                    flipping_was_active[c] = false;
+                    if (!ign_err) {
+                        drmmode->pending_modeset = saved_pending_modeset;
+                        drmmode_resume_desired_shared_pixmap_flipping(
+                            config, drmmode, flipping_was_active);
+                        free(flipping_was_active);
+                        return FALSE;
+                    }
+                }
             }
             continue;
         }
