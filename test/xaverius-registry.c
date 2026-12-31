@@ -236,11 +236,25 @@ create_test_lease(void)
 static void
 make_valid_desc(XaveriusModuleRoleDescriptor *desc, const char *owner_key)
 {
+    bool lease_found = false;
+
+    if (test_lease != NULL && xaverius_module_lease_count != 0) {
+        XaveriusModuleLease *lease;
+        xorg_list_for_each_entry(lease, &xaverius_module_leases, list) {
+            if (lease == test_lease) {
+                lease_found = true;
+                break;
+            }
+        }
+    }
+    if (!lease_found)
+        test_lease = NULL;
+
     memset(desc, 0, sizeof(*desc));
     desc->struct_size = sizeof(*desc);
     desc->abi_version = XAVERIUS_MODULE_ROLE_DESCRIPTOR_ABI_VERSION;
     desc->owner_key = owner_key;
-    desc->module_lease = test_lease;  /* set by test setup */
+    desc->module_lease = test_lease;
     desc->retain_module_role = counting_retain;
     desc->release_module_role = counting_release;
     desc->quiesce_module_role = counting_quiesce;

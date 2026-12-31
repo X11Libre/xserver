@@ -70,6 +70,7 @@ uint32_t xaverius_module_role_count = 0;
 /* Lease allocations outlive their owner pin and are freed at registry shutdown. */
 struct xorg_list xaverius_module_leases = { 0 };
 uint32_t xaverius_module_lease_count = 0;
+static bool xaverius_module_leases_initialized;
 
 /* Registered discovery sources */
 struct xorg_list xaverius_discovery_sources = { 0 };
@@ -224,8 +225,7 @@ bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info)
     xaverius_tombstone_count = 0;
     xorg_list_init(&xaverius_module_roles);
     xaverius_module_role_count = 0;
-    xorg_list_init(&xaverius_module_leases);
-    xaverius_module_lease_count = 0;
+    xaverius_module_leases_init();
     xorg_list_init(&xaverius_discovery_sources);
     xaverius_discovery_source_count = 0;
     xorg_list_init(&xaverius_observations);
@@ -282,6 +282,7 @@ static Bool xaverius_registry_module_owner_lease_cleanup(ModuleOwnerPtr owner, v
 static XaveriusRegistryResult
 xaverius_module_owner_release_if_final(ModuleOwnerPtr owner, XaveriusModuleLease *lease);
 static bool xaverius_registry_free_module_leases(void);
+static void xaverius_module_leases_init(void);
 
 bool XaveriusRegistryBeginModuleRoleShutdown(void)
 {
@@ -391,6 +392,16 @@ xaverius_registry_module_owner_lease_cleanup(ModuleOwnerPtr owner, void *data)
 }
 
 /* Lease storage remains registry-owned after refcount reaches zero. */
+static void
+xaverius_module_leases_init(void)
+{
+    if (!xaverius_module_leases_initialized) {
+        xorg_list_init(&xaverius_module_leases);
+        xaverius_module_lease_count = 0;
+        xaverius_module_leases_initialized = true;
+    }
+}
+
 static bool
 xaverius_registry_free_module_leases(void)
 {
@@ -561,7 +572,7 @@ void XaveriusRegistryFini(void)
      * released (e.g., module loaded but no role created, or
      * role creation failed before lease retain). */
     if (!LoaderIterateModuleOwners(xaverius_registry_module_owner_lease_cleanup, NULL))
-        return false;
+        return;
 
     bool all_empty =
         xorg_list_is_empty(&xaverius_physical_devices) &&
@@ -724,6 +735,8 @@ XaveriusModuleLease *XaveriusModuleLeaseCreate(
         *out_result = XAVERIUS_REGISTRY_INTERNAL_ERROR;
         return NULL;
     }
+
+    xaverius_module_leases_init();
 
     /* Owner's original reference. */
     lease->refcount = 1;
