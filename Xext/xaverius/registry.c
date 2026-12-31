@@ -306,7 +306,7 @@ bool XaveriusRegistryBeginShutdown(void)
 static Bool xaverius_registry_module_owner_lease_cleanup(ModuleOwnerPtr owner, void *data);
 static XaveriusRegistryResult
 xaverius_module_owner_release_if_final(ModuleOwnerPtr owner, XaveriusModuleLease *lease);
-static bool xaverius_module_lease_is_tracked(const XaveriusModuleLease *lease);
+static bool xaverius_module_lease_is_tracked_locked(const XaveriusModuleLease *lease);
 static bool xaverius_module_owner_is_tracked(ModuleOwnerPtr owner);
 static XaveriusModuleLease *xaverius_module_lease_find_owner(ModuleOwnerPtr owner);
 static bool xaverius_registry_free_module_leases(void);
@@ -842,20 +842,16 @@ XaveriusModuleLease *XaveriusModuleLeaseCreate(
         *out_result = XAVERIUS_REGISTRY_INVALID_ARGUMENT;
         return NULL;
     }
-    if (xaverius_registry_shutdown) {
-        *out_result = XAVERIUS_REGISTRY_UNAVAILABLE;
-        return NULL;
-    }
-    if (!xaverius_module_owner_is_tracked(owner)) {
-        *out_result = XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-        return NULL;
-    }
-
-    /* The registry owns the owner-to-lease mapping; serialize lookup, pin and
-     * insertion so concurrent creates cannot install duplicate leases. */
+    /* The registry owns the owner-to-lease mapping; serialize shutdown check,
+     * lookup, pin and insertion so concurrent creates cannot install duplicates. */
     xaverius_module_leases_init();
     if (!xaverius_module_role_state_lock()) {
         *out_result = XAVERIUS_REGISTRY_INTERNAL_ERROR;
+        return NULL;
+    }
+    if (xaverius_registry_shutdown) {
+        xaverius_module_role_state_unlock();
+        *out_result = XAVERIUS_REGISTRY_UNAVAILABLE;
         return NULL;
     }
     if (!xaverius_module_owner_is_tracked(owner)) {
