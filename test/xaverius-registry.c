@@ -3832,6 +3832,7 @@ xaverius_registry_quarantine_preserved_on_dependent_ref(void)
 {
     XaveriusModuleRoleDescriptor desc;
     XaveriusModuleRole *role = NULL;
+    XaveriusModuleLease *lease;
     XaveriusDeviceIdentity id = { 0 };
     struct XaveriusDeviceBackendOps ops;
     XaveriusDeviceBackendRegistration reg;
@@ -3853,7 +3854,9 @@ xaverius_registry_quarantine_preserved_on_dependent_ref(void)
     /* Create a role WITH lease (not permanent) so it can quiesce normally */
     make_valid_desc(&desc, "quarantine-preserved-role");
     assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
-    assert(XaveriusModuleRoleLease(role) != NULL);
+    lease = (XaveriusModuleLease *)XaveriusModuleRoleLease(role);
+    assert(lease != NULL);
+    assert(lease->refcount == 2);  /* owner + role */
 
     /* Register a device */
     id.bus = 100;
@@ -3884,8 +3887,12 @@ xaverius_registry_quarantine_preserved_on_dependent_ref(void)
     /* Direct finalizer must return UNAVAILABLE while binding remains live */
     res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
     assert(res == XAVERIUS_REGISTRY_UNAVAILABLE);
-    /* Role must remain quarantined */
+    /* Quarantine retains the role's lease and the owner's original pin. */
     assert(role->quarantined == 1);
+    assert(lease->refcount == 2);
+    assert(lease->module_owner == test_fixture_owner);
+    assert(test_fixture_owner->module_lease == lease);
+    assert(test_fixture_owner->pin_count == 1);
     assert(role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS);
 
     /* BeginModuleRoleShutdown should FAIL because binding still references role
@@ -3914,6 +3921,8 @@ xaverius_registry_quarantine_preserved_on_dependent_ref(void)
 
     /* Now BeginModuleRoleShutdown should succeed */
     assert(XaveriusRegistryBeginModuleRoleShutdown() == true);
+    assert(lease->released);
+    assert(lease->module_owner == NULL);
 
     /* Role should be finalized and removed from list.
      * role is freed here — use saved generation only. */
