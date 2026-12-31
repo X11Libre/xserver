@@ -553,8 +553,12 @@ struct _ScrnInfoRec {
     int driverVersion;
     const char *driverName;     /* canonical name used in */
     /* the config file */
-    ScreenPtr pScreen;          /* Pointer to the ScreenRec */
-    int scrnIndex;              /* Number of this screen */
+    ScreenPtr pScreen;          /**< Pointer to the ScreenRec.
+                                   * @note Read by NVIDIA DDX 470.256.02.
+                                   */
+    int scrnIndex;              /**< Number of this screen.
+                                   * @note Read by NVIDIA DDX 390.157/470.256.02.
+                                   */
     Bool configured;            /* Is this screen valid */
     int origIndex;              /* initial number assigned to
                                  * this screen before
@@ -606,11 +610,17 @@ struct _ScrnInfoRec {
     int heightmm;
     int xDpi;                   /* width DPI */
     int yDpi;                   /* height DPI */
-    const char *name;           /* Name to prefix messages */
-    void *driverPrivate;        /* Driver private area */
+    const char *name;           /**< Name to prefix messages.
+                                   * @note NVIDIA DDX 550/570 checks for "NVIDIA".
+                                   */
+    void *driverPrivate;        /**< Driver private area.
+                                   * @note Obtained by NVIDIA DDX 550/570.
+                                   */
     DevUnion *privates;         /* Other privates can hook in
                                  * here */
-    DriverPtr drv;              /* xf86DriverList[] entry */
+    DriverPtr drv;              /**< xf86DriverList[] entry.
+                                   * @note Followed by NVIDIA DDX 550/570.
+                                   */
     void *module;               /* Pointer to module head */
     int colorKey;
     int overlayFlags;
@@ -629,7 +639,7 @@ struct _ScrnInfoRec {
     void *options;
 
     /* Allow screens to be enabled/disabled individually */
-    Bool vtSema;
+    Bool vtSema;                /**< @note Read by NVIDIA DDX 390.157. */
 
     /* hw cursor moves from input thread */
     Bool silkenMouse;
@@ -664,8 +674,8 @@ struct _ScrnInfoRec {
     xf86EnableDisableFBAccessProc *EnableDisableFBAccess;
     xf86SetDGAModeProc *SetDGAMode;
     xf86ChangeGammaProc *ChangeGamma;
-    xf86PointerMovedProc *PointerMoved;
-    xf86PMEventProc *PMEvent;
+    xf86PointerMovedProc *PointerMoved; /**< @note Wrapped by NVIDIA DDX 390/470. */
+    xf86PMEventProc *PMEvent;   /**< @note Used by NVIDIA DDX 550/570; 470 mapping is strongly supported. */
     xf86DPMSSetProc *DPMSSet;
     xf86LoadPaletteProc *LoadPalette;
     xf86SetOverscanProc *SetOverscan;

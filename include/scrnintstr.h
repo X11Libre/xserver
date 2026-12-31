@@ -504,13 +504,15 @@ typedef void (*DPMSProcPtr)(ScreenPtr pScreen, int level);
  */
 
 typedef struct _Screen {
-    int myNum;                  /* index of this instance in Screens[] */
+    int myNum;                  /**< index of this instance in Screens[].
+                                   * @note Read as a screen index by NVIDIA DDX 390.157 (provisional mapping).
+                                   */
     ATOM id;
     short x, y, width, height;
     short mmWidth, mmHeight;
-    short numDepths;
+    short numDepths;             /**< @note Read by NVIDIA DDX 550/570 on a ScreenRec-compatible prefix. */
     unsigned char rootDepth;
-    DepthPtr allowedDepths;
+    DepthPtr allowedDepths;      /**< @note Read by NVIDIA DDX 550/570 on a ScreenRec-compatible prefix; full layout unproven. */
     unsigned long rootVisual;
     unsigned long defColormap;
     short minInstalledCmaps, maxInstalledCmaps;
@@ -619,7 +621,12 @@ typedef struct _Screen {
     NameWindowPixmapProcPtr NameWindowPixmap;
 
 #ifdef CONFIG_LEGACY_NVIDIA_PADDING
-    /* This field is used by the 470 and 390 proprietary nvidia DDX driver, and should always be NULL */
+    /**
+     * This field is used by the 470 and 390 proprietary nvidia DDX driver,
+     * and should always be NULL.
+     *
+     * @note ABI compatibility slot for proprietary NVIDIA DDX 390/470.
+     */
     void* reserved_for_nvidia_470_and_390;
 #endif
 
