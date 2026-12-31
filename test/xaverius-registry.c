@@ -213,7 +213,9 @@ create_test_lease(void)
                 }
             }
             assert(test_lease->refcount <= 1);
-            if (test_lease->refcount == 1) {
+            if (test_lease->owner_ref_released)
+                assert(test_lease->refcount == 0);
+            else if (test_lease->refcount == 1) {
                 XaveriusRegistryResult res = XaveriusModuleLeaseRelease(test_lease);
                 assert(res == XAVERIUS_REGISTRY_SUCCESS);
             }
@@ -3122,7 +3124,9 @@ ensure_test_fixture(void)
                     }
                 }
                 assert(test_lease->refcount <= 1);
-                if (test_lease->refcount == 1)
+                if (test_lease->owner_ref_released)
+                    assert(test_lease->refcount == 0);
+                else if (test_lease->refcount == 1)
                     assert(XaveriusModuleLeaseRelease(test_lease) == XAVERIUS_REGISTRY_SUCCESS);
             }
             test_lease = NULL;
