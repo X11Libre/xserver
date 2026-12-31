@@ -431,6 +431,17 @@ class AutoMergeGateTests(unittest.TestCase):
         finally:
             MODULE.EVENT_NAME = previous
 
+    def test_automerge_workflow_ignores_non_actionable_pr_events(self):
+        workflow = SCRIPT.parent.parent / "workflows" / "ci-gated-automerge.yml"
+        content = workflow.read_text(encoding="utf-8")
+        self.assertNotIn("synchronize", content)
+        self.assertIn("types: [opened, reopened, ready_for_review, edited]", content)
+        self.assertIn("github.event.action != 'edited'", content)
+        self.assertIn("github.event.changes.base", content)
+        self.assertIn("types: [success]", content)
+        self.assertIn("workflow_run:", content)
+        self.assertIn("types: [completed]", content)
+
 
 if __name__ == "__main__":
     unittest.main()
