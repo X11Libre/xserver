@@ -3712,6 +3712,57 @@ xaverius_registry_module_lease_concurrent_retain_release(void)
     test_lease = NULL;
 }
 
+
+typedef struct {
+    uint64_t *values;
+    unsigned int count;
+} XaveriusGenerationRaceArgs;
+
+static void *
+xaverius_generation_race_worker(void *data)
+{
+    XaveriusGenerationRaceArgs *args = data;
+
+    for (unsigned int i = 0; i < args->count; i++)
+        args->values[i] = xaverius_next_generation_id();
+    return NULL;
+}
+
+static int
+xaverius_compare_generation_ids(const void *a, const void *b)
+{
+    uint64_t left = *(const uint64_t *)a;
+    uint64_t right = *(const uint64_t *)b;
+
+    return (left > right) - (left < right);
+}
+
+static void
+xaverius_registry_generation_ids_are_unique_concurrently(void)
+{
+    enum { THREAD_COUNT = 8, IDS_PER_THREAD = 2048 };
+    pthread_t threads[THREAD_COUNT];
+    uint64_t ids[THREAD_COUNT * IDS_PER_THREAD];
+    XaveriusGenerationRaceArgs args[THREAD_COUNT];
+
+    xaverius_next_generation = 1;
+    for (unsigned int i = 0; i < THREAD_COUNT; i++) {
+        args[i].values = &ids[i * IDS_PER_THREAD];
+        args[i].count = IDS_PER_THREAD;
+        assert(pthread_create(&threads[i], NULL,
+                              xaverius_generation_race_worker, &args[i]) == 0);
+    }
+    for (unsigned int i = 0; i < THREAD_COUNT; i++)
+        assert(pthread_join(threads[i], NULL) == 0);
+    qsort(ids, THREAD_COUNT * IDS_PER_THREAD, sizeof(ids[0]),
+          xaverius_compare_generation_ids);
+    for (unsigned int i = 0; i < THREAD_COUNT * IDS_PER_THREAD; i++) {
+        assert(ids[i] != 0);
+        if (i != 0)
+            assert(ids[i] != ids[i - 1]);
+    }
+}
+
 /* Regression: Retain overflow classification (caller_refcount = UINT32_MAX). */
 static void
 xaverius_registry_retain_overflow(void)
@@ -4093,6 +4144,7 @@ xaverius_registry_test(void)
         xaverius_registry_lease_refcount_overflow,
         xaverius_registry_lease_duplicate_release,
         xaverius_registry_module_lease_concurrent_retain_release,
+        xaverius_registry_generation_ids_are_unique_concurrently,
         xaverius_registry_begin_module_role_shutdown_guard,
         xaverius_registry_quarantine_preserved_on_dependent_ref,
         xaverius_registry_init_idempotent_after_shutdown,
