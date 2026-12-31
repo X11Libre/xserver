@@ -820,9 +820,8 @@ XkbProcessArguments(int argc, char *argv[], int i)
 void
 XkbUseMsg(void)
 {
-    ErrorF
-        ("[+-]accessx [ timeout [ timeout_mask [ feedback [ options_mask] ] ] ]\n");
-    ErrorF("                       enable/disable accessx key sequences\n");
-    ErrorF("-ardelay               set XKB autorepeat delay\n");
-    ErrorF("-arinterval            set XKB autorepeat interval\n");
+    ErrorF("[+-]accessx [ timeout [ timeout_mask [ feedback [ options_mask] ] ] ]\n"
+           "                       enable/disable accessx key sequences\n"
+           "-ardelay               set XKB autorepeat delay\n"
+           "-arinterval            set XKB autorepeat interval\n");
 }
