@@ -312,8 +312,9 @@ UnloadModule(ModuleDescPtr mod)
 {
     ModuleOwnerPtr owner;
 
-    if (mod == NULL || mod == (ModuleDescPtr)1)
+    if (mod == NULL || mod == (ModuleDescPtr)1) {
         return;
+    }
 
     owner = mod->owner;
     if (owner == NULL)
@@ -339,18 +340,21 @@ UnloadModule(ModuleDescPtr mod)
     }
 
     if (owner->init_state != OWNER_INITIALIZED) {
-        if (!xorg_list_is_empty(&owner->loaded_list))
+        if (!xorg_list_is_empty(&owner->loaded_list)) {
             xorg_list_del(&owner->loaded_list);
+        }
         owner_destroy(owner);
         free(mod);
         return;
     }
 
-    if (owner->unload_pending && owner->pin_count > 0)
+    if (owner->unload_pending && owner->pin_count > 0) {
         return;
+    }
 
-    if (owner_finish_unload(owner) == MODULE_UNPIN_OK && mod != NULL)
+    if (owner_finish_unload(owner) == MODULE_UNPIN_OK && mod != NULL) {
         mod->owner = NULL;
+    }
 }
 
 void
@@ -409,12 +413,13 @@ LoaderErrorMsg(const char *name, const char *modname, int errmaj, int errmin)
         break;
     }
 
-    if (name)
+    if (name) {
         LogMessage(X_ERROR, "%s: Failed to load module \"%s\" (%s, %d)\n",
                    name, modname ? modname : "(null)", message, errmin);
-    else
+    } else {
         LogMessage(X_ERROR, "Failed to load module \"%s\" (%s, %d)\n",
                    modname ? modname : "(null)", message, errmin);
+    }
 }
 
 void
@@ -435,8 +440,9 @@ LoaderListDir(const char *subdir, const char **patternlist)
 unsigned long
 LoaderGetModuleVersion(ModuleDescPtr mod)
 {
-    if (mod == NULL || mod == (ModuleDescPtr)1 || mod->VersionInfo == NULL)
+    if (mod == NULL || mod == (ModuleDescPtr)1 || mod->VersionInfo == NULL) {
         return 0;
+    }
 
     return MODULE_VERSION_NUMERIC(mod->VersionInfo->majorversion,
                                   mod->VersionInfo->minorversion,
@@ -448,8 +454,9 @@ ModuleFindByName(const char *name)
 {
     ModuleOwnerPtr owner;
 
-    if (name == NULL || !module_list_initialized)
+    if (name == NULL || !module_list_initialized) {
         return NULL;
+    }
 
     xorg_list_for_each_entry(owner, &moduleLoadedList, loaded_list) {
         if (owner->primary_desc && owner->primary_desc->VersionInfo &&
@@ -473,14 +480,17 @@ LoaderIterateModuleOwners(ModuleOwnerIterator iter, void *data)
 {
     ModuleOwnerPtr owner, next_owner;
 
-    if (iter == NULL)
+    if (iter == NULL) {
         return FALSE;
-    if (!module_list_initialized)
+    }
+    if (!module_list_initialized) {
         return TRUE;
+    }
 
     xorg_list_for_each_entry_safe(owner, next_owner, &moduleLoadedList, loaded_list) {
-        if (!iter(owner, data))
+        if (!iter(owner, data)) {
             return FALSE;
+        }
     }
     return TRUE;
 }
@@ -502,10 +512,12 @@ ModuleUnpin(ModuleDescPtr mod)
 ModuleUnpinResult
 ModuleOwnerPin(ModuleOwnerPtr owner)
 {
-    if (owner == NULL)
+    if (owner == NULL) {
         return MODULE_UNPIN_OK;
-    if (owner->unload_pending || owner->pin_count == UINT32_MAX)
+    }
+    if (owner->unload_pending || owner->pin_count == UINT32_MAX) {
         return MODULE_UNPIN_FINAL_UNLOAD_FAILED;
+    }
 
     owner->pin_count++;
     return MODULE_UNPIN_OK;
@@ -517,8 +529,9 @@ ModuleOwnerUnpin(ModuleOwnerPtr owner)
     if (owner == NULL)
         return MODULE_UNPIN_OK;
 
-    if (owner->pin_count > 0)
+    if (owner->pin_count > 0) {
         owner->pin_count--;
+    }
 
     if (owner->pin_count == 0 && owner->unload_pending &&
         !owner->unload_completed && owner->init_state == OWNER_INITIALIZED &&
@@ -568,8 +581,9 @@ LoaderGetABIVersion(const char *abiclass)
     int i;
 
     for (i = 0; classes[i].name; i++) {
-        if (!strcmp(classes[i].name, abiclass))
+        if (!strcmp(classes[i].name, abiclass)) {
             return classes[i].version;
+        }
     }
 
     return 0;
