@@ -67,8 +67,8 @@ typedef enum {
 } DevPrivateType;
 
 typedef struct _DevPrivateKeyRec {
-    int offset;
-    int size;
+    int offset;                 /**< @note Used by NVIDIA DDX 550/570 for PRIVATE_SCREEN lookup. */
+    int size;                   /**< @note NVIDIA DDX 550/570 checks for zero-sized pointer privates. */
     Bool initialized;
     Bool allocated;
     DevPrivateType type;
