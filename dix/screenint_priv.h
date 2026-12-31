@@ -30,6 +30,8 @@ void DetachOffloadGPU(ScreenPtr slave);
 void InitOutput(int argc, char **argv);
 
 static inline ScreenPtr dixGetMasterScreen(void) {
+    if (screenInfo.numScreens < 1)
+        return NULL;
     return screenInfo.screens[0];
 }
 
