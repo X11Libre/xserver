@@ -90,6 +90,7 @@ struct _XaveriusModuleLease {
     void *module_owner;     /* opaque pointer to module owner (DDX driver) */
     uint64_t module_owner_generation; /* protects against owner-address reuse */
     bool owner_ref_released; /* owner's initial reference has been dropped exactly once */
+    bool release_in_progress; /* serializes the final loader unpin outside the state lock */
     bool released;          /* true after final owner+role release; freed at server shutdown */
     struct xorg_list list;  /* registry-owned allocation tracking */
 };
