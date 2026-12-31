@@ -3768,6 +3768,107 @@ xaverius_registry_generation_ids_are_unique_concurrently(void)
     }
 }
 
+
+typedef struct {
+    XaveriusModuleLease *lease;
+    unsigned int thread_id;
+    unsigned int iterations;
+} XaveriusRoleRaceArgs;
+
+static void
+xaverius_role_race_retain(XaveriusModuleRole *role)
+{
+    (void)role;
+}
+
+static void
+xaverius_role_race_release(XaveriusModuleRole *role)
+{
+    (void)role;
+}
+
+static XaveriusModuleQuiescenceResult
+xaverius_role_race_quiesce(XaveriusModuleRole *role)
+{
+    (void)role;
+    return XAVERIUS_MODULE_QUIESCE_SUCCESS;
+}
+
+static void *
+xaverius_role_create_finalize_worker(void *data)
+{
+    XaveriusRoleRaceArgs *args = data;
+
+    for (unsigned int i = 0; i < args->iterations; i++) {
+        char owner_key[64];
+        XaveriusModuleRoleDescriptor desc = {
+            .struct_size = sizeof(XaveriusModuleRoleDescriptor),
+            .abi_version = 1,
+            .owner_key = owner_key,
+            .module_lease = args->lease,
+            .retain_module_role = xaverius_role_race_retain,
+            .release_module_role = xaverius_role_race_release,
+            .quiesce_module_role = xaverius_role_race_quiesce,
+        };
+        XaveriusModuleRole *role = NULL;
+
+        snprintf(owner_key, sizeof(owner_key), "role-race-%u-%u",
+                 args->thread_id, i);
+        assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+        assert(role != NULL);
+        assert(XaveriusModuleRoleAdmissionClose(role));
+        assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+        assert(XaveriusModuleRoleRelease(role, role->role_generation) ==
+               XAVERIUS_REGISTRY_SUCCESS);
+        assert(XaveriusRegistryFinalizeModuleRoleShutdown(role) ==
+               XAVERIUS_REGISTRY_SUCCESS);
+    }
+    return NULL;
+}
+
+static void
+xaverius_registry_concurrent_role_create_finalize(void)
+{
+    enum { THREAD_COUNT = 4, ITERATIONS = 128 };
+    pthread_t threads[THREAD_COUNT];
+    XaveriusRoleRaceArgs args[THREAD_COUNT];
+    XaveriusModuleRoleDescriptor keeper_desc;
+    XaveriusModuleRole *keeper = NULL;
+
+    create_test_lease();
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1
+    }));
+    make_valid_desc(&keeper_desc, "role-race-keeper");
+    assert(XaveriusModuleRoleCreate(&keeper_desc, &keeper) == XAVERIUS_REGISTRY_SUCCESS);
+
+    for (unsigned int i = 0; i < THREAD_COUNT; i++) {
+        args[i].lease = test_lease;
+        args[i].thread_id = i;
+        args[i].iterations = ITERATIONS;
+        assert(pthread_create(&threads[i], NULL,
+                              xaverius_role_create_finalize_worker, &args[i]) == 0);
+    }
+    for (unsigned int i = 0; i < THREAD_COUNT; i++) {
+        assert(pthread_join(threads[i], NULL) == 0);
+    }
+
+    assert(xaverius_module_role_count == 1);
+    assert(test_lease->refcount == 2);
+    assert(test_lease->pending_role_creates == 0);
+
+    assert(XaveriusModuleRoleAdmissionClose(keeper));
+    assert(XaveriusModuleRoleQuiesce(keeper) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(XaveriusModuleRoleRelease(keeper, keeper->role_generation) ==
+           XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusRegistryFinalizeModuleRoleShutdown(keeper) ==
+           XAVERIUS_REGISTRY_SUCCESS);
+    assert(test_lease->released);
+    XaveriusRegistryFini();
+    test_lease = NULL;
+}
+
 /* Regression: Retain overflow classification (caller_refcount = UINT32_MAX). */
 static void
 xaverius_registry_retain_overflow(void)
@@ -4150,6 +4251,7 @@ xaverius_registry_test(void)
         xaverius_registry_lease_duplicate_release,
         xaverius_registry_module_lease_concurrent_retain_release,
         xaverius_registry_generation_ids_are_unique_concurrently,
+        xaverius_registry_concurrent_role_create_finalize,
         xaverius_registry_begin_module_role_shutdown_guard,
         xaverius_registry_quarantine_preserved_on_dependent_ref,
         xaverius_registry_init_idempotent_after_shutdown,
