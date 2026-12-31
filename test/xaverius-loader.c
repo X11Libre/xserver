@@ -65,7 +65,7 @@ reset_globals(void)
 static void
 create_dummy_module(ModuleDescPtr mod)
 {
-    mod->owner = calloc(1, sizeof(struct _XaveriusModuleOwner));
+    mod->owner = calloc(1, sizeof(struct _ModuleOwner));
     assert(mod->owner != NULL);
     mod->owner->handle = (void *)0xcafebabe;
     mod->owner->refcount = 1;
@@ -366,7 +366,7 @@ xaverius_loader_loadmodule_failure_rollback(void)
      * via UnloadModule (owner_destroy is static). */
     reset_globals();
     ModuleDescPtr mod = calloc(1, sizeof(ModuleDesc));
-    mod->owner = calloc(1, sizeof(struct _XaveriusModuleOwner));
+    mod->owner = calloc(1, sizeof(struct _ModuleOwner));
     assert(mod->owner != NULL);
     mod->owner->handle = (void *)0xdeadbeef;
     mod->owner->refcount = 1;

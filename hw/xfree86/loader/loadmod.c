@@ -105,7 +105,7 @@ owner_create(void *handle, ModuleSetupProc setup,
              ModuleTearDownProc teardown, void *teardown_data,
              const XF86ModuleVersionInfo *version_info)
 {
-    ModuleOwnerPtr owner = calloc(1, sizeof(struct _XaveriusModuleOwner));
+    ModuleOwnerPtr owner = calloc(1, sizeof(struct _ModuleOwner));
     if (!owner)
         return NULL;
 

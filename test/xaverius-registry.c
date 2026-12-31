@@ -42,10 +42,27 @@ static XaveriusModuleLease *test_lease = NULL;
 static XaveriusRegistryResult test_lease_create_result;
 
 /* Create a dummy module with owner for testing (similar to xaverius-loader.c) */
+static XaveriusModuleLease *
+test_find_module_lease_for_owner(ModuleOwnerPtr owner)
+{
+    struct _XaveriusModuleLease *lease;
+
+    if (owner == NULL || xaverius_module_lease_count == 0) {
+        return NULL;
+    }
+
+    xorg_list_for_each_entry(lease, &xaverius_module_leases, list) {
+        if (lease->module_owner == owner) {
+            return (XaveriusModuleLease *)lease;
+        }
+    }
+    return NULL;
+}
+
 static void
 create_test_dummy_module(ModuleDescPtr mod)
 {
-    mod->owner = calloc(1, sizeof(struct _XaveriusModuleOwner));
+    mod->owner = calloc(1, sizeof(struct _ModuleOwner));
     assert(mod->owner != NULL);
     mod->owner->handle = (void *)0xcafebabe;
     mod->owner->refcount = 1;
@@ -232,7 +249,7 @@ create_test_lease(void)
         }
     }
     if (test_fixture_module != NULL && test_fixture_module->owner != NULL) {
-        assert(test_fixture_module->owner->module_lease == NULL);
+        assert(test_find_module_lease_for_owner(test_fixture_module->owner) == NULL);
     }
     if (test_fixture_module) {
         destroy_test_dummy_module(test_fixture_module);
@@ -2593,7 +2610,7 @@ xaverius_registry_owner_ref_released_once(void)
     XaveriusRegistryFini();
     assert(lease->refcount == 1);
     assert(lease->owner_ref_released);
-    assert(owner->module_lease == lease);
+    assert(test_find_module_lease_for_owner(owner) == lease);
     assert(owner->pin_count == 1);
 
     /* A repeated cleanup pass must not consume the remaining reference. */
@@ -2605,7 +2622,7 @@ xaverius_registry_owner_ref_released_once(void)
     /* Release the remaining holder's reference; this performs the final unpin. */
     assert(XaveriusModuleLeaseRelease(lease) == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->released);
-    assert(owner->module_lease == NULL);
+    assert(lease->module_owner == NULL);
     assert(owner->pin_count == 0);
 
     XaveriusRegistryFini();
@@ -2650,7 +2667,7 @@ xaverius_registry_owner_lease_retry_after_failed_unpin(void)
     assert(role->lease_released);
     assert(lease->refcount == 1);
     assert(!lease->released);
-    assert(owner->module_lease == lease);
+    assert(test_find_module_lease_for_owner(owner) == lease);
     assert(owner->pin_count == 0);
     assert(owner->unload_failed);
 
@@ -2766,7 +2783,7 @@ xaverius_registry_owner_release_after_all_roles(void)
     assert(res == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->refcount == 0);
     assert(lease->released);
-    assert(test_fixture_owner->module_lease == NULL);
+    assert(test_find_module_lease_for_owner(test_fixture_owner) == NULL);
     assert(test_fixture_owner->pin_count == 0);
 
     /* The final role automatically released the owner's original reference. */
@@ -3298,7 +3315,7 @@ ensure_test_fixture(void)
             }
         }
         if (test_fixture_module->owner != NULL) {
-            assert(test_fixture_module->owner->module_lease == NULL);
+            assert(test_find_module_lease_for_owner(test_fixture_module->owner) == NULL);
         }
         destroy_test_dummy_module(test_fixture_module);
         test_fixture_module = NULL;
@@ -3708,7 +3725,7 @@ xaverius_module_pin_overflow(void)
 {
     ModuleDescPtr mod = calloc(1, sizeof(struct module_desc));
     assert(mod != NULL);
-    mod->owner = calloc(1, sizeof(struct _XaveriusModuleOwner));
+    mod->owner = calloc(1, sizeof(struct _ModuleOwner));
     assert(mod->owner != NULL);
     mod->owner->pin_count = UINT32_MAX;
 
@@ -3891,7 +3908,7 @@ xaverius_registry_quarantine_preserved_on_dependent_ref(void)
     assert(role->quarantined == 1);
     assert(lease->refcount == 2);
     assert(lease->module_owner == test_fixture_owner);
-    assert(test_fixture_owner->module_lease == lease);
+    assert(test_fixture_test_find_module_lease_for_owner(owner) == lease);
     assert(test_fixture_owner->pin_count == 1);
     assert(role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS);
 

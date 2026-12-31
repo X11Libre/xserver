@@ -55,7 +55,7 @@
 /* Opaque loader instance owner — one per successful LoadModule/LoaderOpen.
  * Identity is the allocated object + generation, never module name,
  * handle equality, or ModuleDesc address. */
-typedef struct _XaveriusModuleOwner *ModuleOwnerPtr;
+typedef struct _ModuleOwner *ModuleOwnerPtr;
 
 typedef enum {
     OWNER_INITIALIZING,
@@ -67,7 +67,7 @@ typedef enum {
  * Shared by DuplicateModule() wrappers and preserved across submodule trees.
  * The actual module handle, pin count, and teardown metadata live here.
  * ModuleDesc becomes a thin wrapper pointing to this owner. */
-struct _XaveriusModuleOwner {
+struct _ModuleOwner {
     void *handle;                          // dlopen handle (one per loaded instance)
     uint32_t refcount;                     // 1 (owner) + roles + wrapper descriptors
     uint32_t pin_count;                    // loader-level pin (replaces ModuleDesc pin_count)
@@ -77,9 +77,9 @@ struct _XaveriusModuleOwner {
     void *TearDownData;
     const XF86ModuleVersionInfo *VersionInfo;
     struct module_desc *primary_desc;      // primary ModuleDesc wrapper (returned by ModuleFindByName)
-    struct _XaveriusModuleOwner *child;    // submodule owner tree
-    struct _XaveriusModuleOwner *sib;
-    struct _XaveriusModuleOwner *parent;
+    struct _ModuleOwner *child;    // submodule owner tree
+    struct _ModuleOwner *sib;
+    struct _ModuleOwner *parent;
     Bool unload_pending;                   // unload admission closed
     Bool teardown_called;                  // exactly-once guard
     Bool unload_completed;                 // teardown+unload succeeded
@@ -88,12 +88,7 @@ struct _XaveriusModuleOwner {
     ModuleOwnerInitState init_state;       // initialization/rollback state
     struct xorg_list loaded_list;          // for moduleLoadedList (owner instance only)
     
-    /* XAverius module lease integration: connects loader owner lifecycle
-     * to the registry's normative lease contract. The lease is created
-     * with refcount=1 (owner's initial reference). Each role retains
-     * a reference. When all roles finalize, the owner releases its
-     * initial reference, allowing the final unload to proceed. */
-    struct _XaveriusModuleLease *module_lease;
+    /* The registry maintains any owner-to-lease mapping independently. */
 };
 
 /* Thin wrapper descriptor — points to shared ModuleOwner.
