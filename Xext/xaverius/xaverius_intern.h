@@ -88,6 +88,7 @@ typedef struct _XaveriusModuleRoleDescriptor {
 struct _XaveriusModuleLease {
     uint32_t refcount;      /* reference count: 1 = owner, +1 per role */
     void *module_owner;     /* opaque pointer to module owner (DDX driver) */
+    uint64_t module_owner_generation; /* protects against owner-address reuse */
     bool owner_ref_released; /* owner's initial reference has been dropped exactly once */
     bool released;          /* true after final owner+role release; freed at server shutdown */
     struct xorg_list list;  /* registry-owned allocation tracking */

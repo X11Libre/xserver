@@ -109,10 +109,19 @@ owner_create(void *handle, ModuleSetupProc setup,
     if (!owner)
         return NULL;
 
+    if (module_owner_generation == 0) {
+        free(owner);
+        return NULL;
+    }
+
     owner->handle = handle;
     owner->refcount = 1;  // owner's initial reference
     owner->pin_count = 0;
-    owner->generation = module_owner_generation++;
+    owner->generation = module_owner_generation;
+    if (module_owner_generation == UINT64_MAX)
+        module_owner_generation = 0;
+    else
+        module_owner_generation++;
     owner->SetupProc = setup;
     owner->TearDownProc = teardown;
     owner->TearDownData = teardown_data;

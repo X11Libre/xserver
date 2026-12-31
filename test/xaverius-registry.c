@@ -2499,6 +2499,7 @@ xaverius_registry_shared_owner_lease(void)
     lease1 = (XaveriusModuleLease *)XaveriusModuleRoleLease(role1);
     assert(lease1 != NULL);
     assert(lease1->refcount == 2);  /* owner (1) + role1 (1) */
+    assert(lease1->module_owner_generation == test_fixture_owner->generation);
 
     /* Create second role sharing the same lease */
     make_valid_desc(&desc, "shared-lease-role-2");

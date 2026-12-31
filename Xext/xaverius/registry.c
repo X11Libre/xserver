@@ -394,7 +394,8 @@ xaverius_module_lease_find_owner(ModuleOwnerPtr owner)
     }
 
     xorg_list_for_each_entry(lease, &xaverius_module_leases, list) {
-        if (lease->module_owner == owner) {
+        if (lease->module_owner == owner &&
+            lease->module_owner_generation == owner->generation) {
             return (XaveriusModuleLease *)lease;
         }
     }
@@ -414,7 +415,8 @@ xaverius_module_owner_release_if_final(ModuleOwnerPtr owner, XaveriusModuleLease
         return XAVERIUS_REGISTRY_SUCCESS;
 
     if (!xaverius_module_owner_is_tracked(owner) ||
-        lease->module_owner != owner)
+        lease->module_owner != owner ||
+        lease->module_owner_generation != owner->generation)
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
 
     xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
@@ -841,6 +843,7 @@ XaveriusModuleLease *XaveriusModuleLeaseCreate(
     /* Owner's original reference. */
     lease->refcount = 1;
     lease->module_owner = owner;
+    lease->module_owner_generation = owner->generation;
     lease->owner_ref_released = false;
     lease->released = false;
     xorg_list_init(&lease->list);
@@ -1037,7 +1040,8 @@ XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
     }
 
     owner = l->module_owner;
-    if (owner == NULL || !xaverius_module_owner_is_tracked(owner)) {
+    if (owner == NULL || !xaverius_module_owner_is_tracked(owner) ||
+        l->module_owner_generation != owner->generation) {
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
     }
 
@@ -1049,6 +1053,7 @@ XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
 
     l->refcount = 0;
     l->module_owner = NULL;
+    l->module_owner_generation = 0;
     l->owner_ref_released = true;
     l->released = true;
     return XAVERIUS_REGISTRY_SUCCESS;
