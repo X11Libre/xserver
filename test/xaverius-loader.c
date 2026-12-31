@@ -13,6 +13,7 @@
 #include <assert.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdint.h>
 
 #include "dix/dix_priv.h"
 #include "include/dixstruct.h"
@@ -20,6 +21,7 @@
 #include "os/client_priv.h"
 #include "tests-common.h"
 #include "loaderProcs.h"
+#include "xaverius_intern.h"
 
 /* Declare loader symbols used by the independent lifecycle tests. */
 void UnloadModule(ModuleDescPtr mod);
@@ -384,6 +386,17 @@ xaverius_loader_loadmodule_failure_rollback(void)
     /* mod is already freed by UnloadModule */
 }
 
+/* Invalid opaque owner handles are rejected before dereferencing. */
+static void
+xaverius_loader_invalid_owner_lease_handle(void)
+{
+    XaveriusRegistryResult result = XAVERIUS_REGISTRY_SUCCESS;
+
+    reset_globals();
+    assert(XaveriusModuleLeaseCreate((void *)(uintptr_t)1, &result) == NULL);
+    assert(result == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
+}
+
 /* Unload the owner currently being visited by LoaderIterateModuleOwners. */
 static Bool
 unload_current_owner(ModuleOwnerPtr owner, void *data)
@@ -434,6 +447,7 @@ xaverius_loader_test(void)
         xaverius_loader_exactly_once_teardown,
         xaverius_loader_loadmodule_failure_rollback,
         xaverius_loader_iterate_owner_removal,
+        xaverius_loader_invalid_owner_lease_handle,
         NULL
     };
     return testfuncs;

@@ -334,11 +334,8 @@ xaverius_module_lease_invalid_handle(void)
     XaveriusModuleRoleDescriptor desc;
     XaveriusModuleRole *role = (XaveriusModuleRole *)(uintptr_t)1;
     XaveriusModuleLease *invalid_lease = (XaveriusModuleLease *)(uintptr_t)1;
-    XaveriusRegistryResult lease_result;
     int retain_calls = test_retain_calls;
 
-    assert(XaveriusModuleLeaseCreate((void *)(uintptr_t)1, &lease_result) == NULL);
-    assert(lease_result == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
     assert(XaveriusModuleLeaseRetain(invalid_lease) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
     assert(XaveriusModuleLeaseRelease(invalid_lease) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
 
