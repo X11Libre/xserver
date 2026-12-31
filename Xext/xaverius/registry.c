@@ -318,6 +318,7 @@ static XaveriusRegistryResult
 xaverius_module_owner_release_if_final(ModuleOwnerPtr owner, XaveriusModuleLease *lease);
 static bool xaverius_module_lease_is_tracked_locked(const XaveriusModuleLease *lease);
 static XaveriusRegistryResult xaverius_module_lease_retain_locked(XaveriusModuleLease *lease);
+static XaveriusRegistryResult xaverius_module_role_finalize_internal(struct _XaveriusModuleRole *role, bool reserved);
 static bool xaverius_module_owner_is_tracked(ModuleOwnerPtr owner);
 static XaveriusModuleLease *xaverius_module_lease_find_owner(ModuleOwnerPtr owner);
 static bool xaverius_registry_free_module_leases(void);
@@ -325,31 +326,45 @@ static void xaverius_module_leases_init(void);
 
 bool XaveriusRegistryBeginModuleRoleShutdown(void)
 {
-    XaveriusModuleRole *role, *next_role;
+    XaveriusModuleRole *role, *iter;
     XaveriusObservation *obs, *next_obs;
     bool any_finalized = false;
 
-    /* Must have called XaveriusRegistryBeginShutdown() first.
-     * This enforces the normative ordering: registry shutdown must begin
-     * before module roles can be finalized. */
-    if (!xaverius_registry_shutdown)
+    /* Must have called XaveriusRegistryBeginShutdown() first. */
+    if (!xaverius_module_role_state_lock()) {
         return false;
+    }
+    if (!xaverius_registry_shutdown) {
+        xaverius_module_role_state_unlock();
+        return false;
+    }
+    xaverius_module_role_state_unlock();
 
-    xorg_list_for_each_entry_safe(role, next_role, &xaverius_module_roles, list) {
-        if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
-            /* FinalizeModuleRoleShutdown will check quarantine and dependent
-             * references. It returns QUARANTINED if the role is quarantined,
-             * UNAVAILABLE if dependent refs exist, or SUCCESS if finalized.
-             * On UNAVAILABLE/INTERNAL_ERROR, it preserves/restores quarantine. */
-            XaveriusRegistryResult finalize_result =
-                XaveriusRegistryFinalizeModuleRoleShutdown(role);
-            if (finalize_result != XAVERIUS_REGISTRY_SUCCESS) {
-                return false;
-            }
-            any_finalized = true;
-            continue;
+    for (;;) {
+        role = NULL;
+        if (!xaverius_module_role_state_lock()) {
+            return false;
         }
-        XaveriusModuleRoleQuarantine(role);
+        xorg_list_for_each_entry(iter, &xaverius_module_roles, list) {
+            if (iter->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS) {
+                iter->quarantined = 1;
+                continue;
+            }
+            if (!iter->finalization_in_progress) {
+                iter->finalization_in_progress = true;
+                role = iter;
+                break;
+            }
+        }
+        xaverius_module_role_state_unlock();
+        if (role == NULL) {
+            break;
+        }
+        if (xaverius_module_role_finalize_internal((struct _XaveriusModuleRole *)role, true) !=
+            XAVERIUS_REGISTRY_SUCCESS) {
+            return false;
+        }
+        any_finalized = true;
     }
 
     xorg_list_for_each_entry_safe(obs, next_obs, &xaverius_observations, list) {
@@ -1441,10 +1456,9 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
     free(r);
 }
 
-XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
-    XaveriusModuleRole *role)
+static XaveriusRegistryResult
+xaverius_module_role_finalize_internal(struct _XaveriusModuleRole *r, bool reserved)
 {
-    struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
     XaveriusRegistryResult lease_result;
     ModuleOwnerPtr module_owner;
     XaveriusModuleLease *module_lease;
@@ -1460,9 +1474,17 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     if (!xaverius_module_role_state_lock()) {
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
     }
-    if (r->finalization_in_progress) {
-        xaverius_module_role_state_unlock();
-        return XAVERIUS_REGISTRY_BUSY;
+    if (reserved) {
+        if (!r->finalization_in_progress) {
+            xaverius_module_role_state_unlock();
+            return XAVERIUS_REGISTRY_BUSY;
+        }
+    } else {
+        if (r->finalization_in_progress) {
+            xaverius_module_role_state_unlock();
+            return XAVERIUS_REGISTRY_BUSY;
+        }
+        r->finalization_in_progress = true;
     }
     if (r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
         r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS ||
@@ -1476,7 +1498,6 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
         xaverius_module_role_state_unlock();
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
     }
-    r->finalization_in_progress = true;
     xaverius_module_role_state_unlock();
 
     xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
@@ -1578,6 +1599,13 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     free(r->owner_key);
     free(r);
     return XAVERIUS_REGISTRY_SUCCESS;
+}
+
+XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
+    XaveriusModuleRole *role)
+{
+    return xaverius_module_role_finalize_internal(
+        (struct _XaveriusModuleRole *)role, false);
 }
 
 bool XaveriusModuleRoleAdmissionOpen(XaveriusModuleRole *role)
