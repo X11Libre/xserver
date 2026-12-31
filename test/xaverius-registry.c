@@ -21,6 +21,8 @@
 #include "xaverius_priv.h"
 #include "xaverius_intern.h"
 
+extern struct xorg_list moduleLoadedList;
+
 static int test_retain_calls;
 static int test_release_calls;
 static int test_quiesce_calls;
@@ -69,12 +71,14 @@ create_test_dummy_module(ModuleDescPtr mod)
 static void
 destroy_test_dummy_module(ModuleDescPtr mod)
 {
-    if (mod->owner) {
-        if (mod->owner->VersionInfo)
-            free((void *)mod->owner->VersionInfo);
+    if (mod->owner != NULL) {
+        if (!xorg_list_is_empty(&mod->owner->loaded_list))
+            xorg_list_del(&mod->owner->loaded_list);
         free(mod->owner);
         mod->owner = NULL;
     }
+    free((void *)mod->VersionInfo);
+    free(mod);
 }
 
 /* Ordered event log for tracking release sequence */
@@ -218,6 +222,7 @@ create_test_lease(void)
     assert(test_fixture_module != NULL);
     create_test_dummy_module(test_fixture_module);
     LoaderInitLoadedModules();  /* Ensure module list is initialized */
+    xorg_list_append(&test_fixture_owner->loaded_list, &moduleLoadedList);
 
     test_lease_create_result = XAVERIUS_REGISTRY_SUCCESS;
     test_lease = XaveriusModuleLeaseCreate(test_fixture_owner, &test_lease_create_result);
@@ -2382,6 +2387,56 @@ xaverius_registry_shared_owner_lease(void)
 
 
 static void
+xaverius_registry_owner_lease_retry_after_failed_unpin(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    XaveriusModuleLease *lease;
+    ModuleOwnerPtr owner;
+    uint64_t role_generation;
+    XaveriusRegistryResult res;
+    static const char *prefs[] = { NULL };
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=1}) == true);
+
+    create_test_lease();
+    owner = test_fixture_owner;
+    owner->handle = NULL;
+    owner->is_test_dummy = FALSE;
+    owner->unload_pending = TRUE;
+
+    make_valid_desc(&desc, "owner-lease-retry");
+    assert(XaveriusModuleRoleCreate(&desc, &role, NULL) == XAVERIUS_REGISTRY_SUCCESS);
+    lease = (XaveriusModuleLease *)XaveriusModuleRoleLease(role);
+    assert(lease != NULL);
+    role_generation = role->role_generation;
+
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(XaveriusModuleRoleRelease(role, role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+
+    LoaderTestFailNextUnload();
+    res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
+    assert(res == XAVERIUS_REGISTRY_INTERNAL_ERROR);
+    assert(xaverius_find_module_role_by_generation(role_generation) == NULL);
+    assert(lease->refcount == 1);
+    assert(!lease->released);
+    assert(owner->module_lease == lease);
+    assert(owner->pin_count == 0);
+    assert(owner->unload_failed);
+
+    /* RegistryFini retries the same owner reference after the injected failure. */
+    XaveriusRegistryFini();
+    assert(test_fixture_module->owner == NULL);
+    test_lease = NULL;
+    free((void *)test_fixture_module->VersionInfo);
+    free(test_fixture_module);
+    test_fixture_module = NULL;
+    test_fixture_owner = NULL;
+}
+
+static void
 xaverius_registry_owner_release_after_all_roles(void)
 {
     XaveriusModuleRoleDescriptor desc;
@@ -3643,6 +3698,7 @@ xaverius_registry_test(void)
         /* W0-153 Stage 1-4 focused regression: module-lease ownership */
         xaverius_registry_shared_owner_lease,
         xaverius_registry_owner_release_after_all_roles,
+        xaverius_registry_owner_lease_retry_after_failed_unpin,
         xaverius_registry_failed_role_creation_no_lease,
         xaverius_registry_permanent_role_no_loader_lease,
         /* Permanent role void-finalizer negative regression tests */

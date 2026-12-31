@@ -37,8 +37,8 @@ const ModuleVersions LoaderVersionInfo = {
 };
 
 struct xorg_list moduleLoadedList;
-static Bool module_list_initialized;
 static int loader_unload_call_count;
+static int loader_test_fail_unload_count;
 
 static const char *compiled_in_modules[] = {
     "ddc",
@@ -63,7 +63,6 @@ void
 LoaderInitLoadedModules(void)
 {
     xorg_list_init(&moduleLoadedList);
-    module_list_initialized = TRUE;
 }
 
 void
@@ -122,6 +121,10 @@ LoaderUnload(const char *name, void *handle, const XF86ModuleVersionInfo *versio
     (void)handle;
     (void)version_info;
     loader_unload_call_count++;
+    if (loader_test_fail_unload_count > 0) {
+        loader_test_fail_unload_count--;
+        return LOADER_UNLOAD_DLCLOSE_FAILED;
+    }
     return LOADER_UNLOAD_SUCCESS;
 }
 
@@ -135,12 +138,19 @@ void
 LoaderTestResetUnloadCount(void)
 {
     loader_unload_call_count = 0;
+    loader_test_fail_unload_count = 0;
 }
 
 void
 LoaderTestIncrementUnloadCount(void)
 {
     loader_unload_call_count++;
+}
+
+void
+LoaderTestFailNextUnload(void)
+{
+    loader_test_fail_unload_count++;
 }
 
 ModuleDescPtr

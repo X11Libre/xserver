@@ -176,6 +176,7 @@ const char **LoaderListDir(const char *, const char **);
 int LoaderTestGetUnloadCount(void);
 void LoaderTestResetUnloadCount(void);
 void LoaderTestIncrementUnloadCount(void);
+void LoaderTestFailNextUnload(void);
 
 /* Iterate all loaded ModuleOwner records for registry lease cleanup.
  * Callback receives each ModuleOwner; return true to continue, false to stop. */

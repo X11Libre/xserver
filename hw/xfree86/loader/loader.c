@@ -52,6 +52,7 @@
 #include "loaderProcs.h"
 
 static int loader_unload_call_count = 0;
+static int loader_test_fail_unload_count = 0;
 
 int
 LoaderTestGetUnloadCount(void)
@@ -63,12 +64,19 @@ void
 LoaderTestResetUnloadCount(void)
 {
     loader_unload_call_count = 0;
+    loader_test_fail_unload_count = 0;
 }
 
 void
 LoaderTestIncrementUnloadCount(void)
 {
     loader_unload_call_count++;
+}
+
+void
+LoaderTestFailNextUnload(void)
+{
+    loader_test_fail_unload_count++;
 }
 
 #ifdef HAVE_DLFCN_H
@@ -197,6 +205,10 @@ LoaderUnload(const char *name, void *handle, const XF86ModuleVersionInfo *versio
     LogMessageVerb(X_INFO, 1, "Unloading %s\n", name);
 
     loader_unload_call_count++;
+    if (loader_test_fail_unload_count > 0) {
+        loader_test_fail_unload_count--;
+        return LOADER_UNLOAD_DLCLOSE_FAILED;
+    }
 
 #ifdef HAVE_DLFCN_H
     if (handle) {
