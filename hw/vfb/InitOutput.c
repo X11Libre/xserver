@@ -321,29 +321,24 @@ ddxInputThreadInit(void)
 void
 ddxUseMsg(void)
 {
-    ErrorF("-screen scrn WxHxD     set screen's width, height, depth\n");
-    ErrorF("-pixdepths list-of-int support given pixmap depths\n");
-    ErrorF("+/-render		   turn on/off RENDER extension support"
-           "(default on)\n");
-    ErrorF("-linebias n            adjust thin line pixelization\n");
-    ErrorF("-blackpixel n          pixel value for black\n");
-    ErrorF("-whitepixel n          pixel value for white\n");
-
+    ErrorF("-screen scrn WxHxD     set screen's width, height, depth\n"
+           "-pixdepths list-of-int support given pixmap depths\n"
+           "+/-render		   turn on/off RENDER extension support"
+           "(default on)\n"
+           "-linebias n            adjust thin line pixelization\n"
+           "-blackpixel n          pixel value for black\n"
+           "-whitepixel n          pixel value for white\n"
 #ifdef HAVE_MMAP
-    ErrorF
-        ("-fbdir directory       put framebuffers in mmap'ed files in directory\n");
+           "-fbdir directory       put framebuffers in mmap'ed files in directory\n"
 #endif
-
 #ifdef CONFIG_MITSHM
-    ErrorF("-shmem                 put framebuffers in shared memory\n");
+           "-shmem                 put framebuffers in shared memory\n"
 #endif /* CONFIG_MITSHM */
-
 #ifdef GLAMOR
-    ErrorF("-glamor                enable glamor render acceleration\n");
-    ErrorF("-dri </dev/dri/renderDxxx>  render device to use\n");
+           "-glamor                enable glamor render acceleration\n"
+           "-dri </dev/dri/renderDxxx>  render device to use\n"
 #endif
-
-    ErrorF("-crtcs n[@WxH]         CRTC count with optional size "
+           "-crtcs n[@WxH]         CRTC count with optional size "
            "(default: %d @ screen's WxH)\n",
            VFB_DEFAULT_NUM_CRTCS);
 }
