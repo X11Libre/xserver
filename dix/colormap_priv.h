@@ -93,6 +93,20 @@ int DoCopyColormapAndFreeReq(ClientPtr client, XID mid, XID srcCmap);
  */
 int DoFreeColormapReq(ClientPtr client, XID id);
 
+/**
+ * @brief Install a colormap by its decoded resource ID.
+ *
+ * Shared by ProcInstallColormap() and PanoramiXInstallColormap().
+ */
+int DoInstallColormapReq(ClientPtr client, XID id);
+
+/**
+ * @brief Uninstall a colormap by its decoded resource ID.
+ *
+ * Shared by ProcUninstallColormap() and PanoramiXUninstallColormap().
+ */
+int DoUninstallColormapReq(ClientPtr client, XID id);
+
 int dixCreateColormap(Colormap mid, ScreenPtr pScreen, VisualPtr pVisual,
                       ColormapPtr *ppcmap, int alloc, ClientPtr client);
 
