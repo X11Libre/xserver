@@ -4,7 +4,9 @@
 
 set -e
 
-./.github/scripts/openbsd/install-pkg.sh
+if [ ! -f /etc/xserver-ci-deps-ready ]; then
+    ./.github/scripts/openbsd/install-pkg.sh
+fi
 
 echo "--> running xserver build ...."
 export MESON_BUILDDIR=_build
@@ -21,5 +23,7 @@ rm -rf "$MESON_BUILDDIR"
 meson setup "$MESON_BUILDDIR" $MESON_ARGS
 meson configure "$MESON_BUILDDIR"
 meson compile -v -C "$MESON_BUILDDIR" $jobcount $ninja_args
+
+printf 'success\n' > .ci-vm-build-success
 # tests not wired up for this platform yet
 # meson test -C "$MESON_BUILDDIR" --print-errorlogs $MESON_TEST_ARGS
