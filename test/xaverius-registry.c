@@ -473,6 +473,92 @@ xaverius_module_role_exec_ref_close_race(void)
     pthread_mutex_destroy(&state.mutex);
 }
 
+struct module_role_fini_race_state {
+    pthread_mutex_t mutex;
+    pthread_cond_t cond;
+    XaveriusModuleRole *role;
+    bool hook_entered;
+    bool caller_released;
+    XaveriusRegistryResult release_result;
+};
+
+static struct module_role_fini_race_state *module_role_fini_race_state;
+
+static XaveriusModuleQuiescenceResult
+module_role_fini_race_quiesce(XaveriusModuleRole *role)
+{
+    struct module_role_fini_race_state *state = module_role_fini_race_state;
+
+    assert(state != NULL);
+    assert(role == state->role);
+    pthread_mutex_lock(&state->mutex);
+    state->hook_entered = true;
+    pthread_cond_signal(&state->cond);
+    while (!state->caller_released) {
+        pthread_cond_wait(&state->cond, &state->mutex);
+    }
+    pthread_mutex_unlock(&state->mutex);
+    return XAVERIUS_MODULE_QUIESCE_SUCCESS;
+}
+
+static void *
+module_role_fini_race_worker(void *arg)
+{
+    struct module_role_fini_race_state *state = arg;
+
+    pthread_mutex_lock(&state->mutex);
+    while (!state->hook_entered) {
+        pthread_cond_wait(&state->cond, &state->mutex);
+    }
+    pthread_mutex_unlock(&state->mutex);
+
+    state->release_result =
+        XaveriusModuleRoleRelease(state->role, state->role->role_generation);
+
+    pthread_mutex_lock(&state->mutex);
+    state->caller_released = true;
+    pthread_cond_signal(&state->cond);
+    pthread_mutex_unlock(&state->mutex);
+    return NULL;
+}
+
+static void
+xaverius_registry_fini_retains_role_during_quiesce(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    struct module_role_fini_race_state state = { 0 };
+    pthread_t worker;
+    int release_calls = test_release_calls;
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1
+    }));
+    make_valid_desc(&desc, "fini-race-role");
+    desc.module_lease = NULL;
+    desc.quiesce_module_role = module_role_fini_race_quiesce;
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+
+    assert(pthread_mutex_init(&state.mutex, NULL) == 0);
+    assert(pthread_cond_init(&state.cond, NULL) == 0);
+    state.role = role;
+    module_role_fini_race_state = &state;
+    assert(pthread_create(&worker, NULL, module_role_fini_race_worker, &state) == 0);
+
+    XaveriusRegistryFini();
+
+    assert(pthread_join(worker, NULL) == 0);
+    assert(state.release_result == XAVERIUS_REGISTRY_SUCCESS);
+    assert(test_release_calls == release_calls + 1);
+    assert(xaverius_module_role_count == 0);
+    assert(xorg_list_is_empty(&xaverius_module_roles));
+    module_role_fini_race_state = NULL;
+
+    pthread_cond_destroy(&state.cond);
+    pthread_mutex_destroy(&state.mutex);
+}
+
 static void
 xaverius_identity_comparison(void)
 {
@@ -4196,6 +4282,7 @@ xaverius_registry_test(void)
         xaverius_module_role_descriptor_validation,
         xaverius_module_lease_invalid_handle,
         xaverius_module_role_exec_ref_close_race,
+        xaverius_registry_fini_retains_role_during_quiesce,
         xaverius_identity_comparison,
         xaverius_ordering_key,
         xaverius_module_role_ownership,
