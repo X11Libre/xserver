@@ -1,5 +1,6 @@
 srcs_xorg_os_support = [
     'bus/nobus.c',
+    'misc/SlowBcopy.c',
     'shared/posix_tty.c',
     'shared/sigio.c',
     'shared/vidmem.c',
@@ -27,7 +28,6 @@ if host_machine.system() == 'linux'
         'linux/lnx_init.c',
         'linux/lnx_kmod.c',
         'linux/lnx_video.c',
-        'misc/SlowBcopy.c',
         'shared/VTsw_usl.c',
     ]
     if libdrm_dep.found()
@@ -154,7 +154,6 @@ else
         'stub/stub_bell.c',
         'stub/stub_init.c',
         'stub/stub_video.c',
-        'misc/SlowBcopy.c',
     ]
 endif
 
