@@ -664,7 +664,8 @@ void XaveriusRegistryFini(void)
             if (candidate->binding == NULL ||
                 candidate->binding->module_role == NULL ||
                 candidate->binding->module_role->quiesce_state ==
-                    XAVERIUS_MODULE_QUIESCE_SUCCESS) {
+                    XAVERIUS_MODULE_QUIESCE_SUCCESS &&
+                candidate->binding->module_role->exec_ref == 0) {
                 dev = candidate;
                 xorg_list_del(&dev->list);
                 if (xaverius_physical_device_count > 0) {
@@ -699,7 +700,8 @@ void XaveriusRegistryFini(void)
             if (candidate->binding == NULL ||
                 candidate->binding->module_role == NULL ||
                 candidate->binding->module_role->quiesce_state ==
-                    XAVERIUS_MODULE_QUIESCE_SUCCESS) {
+                    XAVERIUS_MODULE_QUIESCE_SUCCESS &&
+                candidate->binding->module_role->exec_ref == 0) {
                 dev = candidate;
                 xorg_list_del(&dev->list);
                 if (xaverius_tombstone_count > 0) {
