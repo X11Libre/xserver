@@ -3897,12 +3897,17 @@ xaverius_registry_generation_ids_are_unique_concurrently(void)
     pthread_t threads[THREAD_COUNT];
     uint64_t ids[THREAD_COUNT * IDS_PER_THREAD];
     XaveriusGenerationRaceArgs args[THREAD_COUNT];
+    XaveriusModuleRoleDescriptor keeper_desc;
+    XaveriusModuleRole *keeper = NULL;
 
     create_test_lease();
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){
         .struct_size = sizeof(XaveriusRegistryCreateInfo),
         .abi_version = 1
     }));
+    make_valid_desc(&keeper_desc, "generation-race-keeper");
+    assert(XaveriusModuleRoleCreate(&keeper_desc, &keeper) == XAVERIUS_REGISTRY_SUCCESS);
+
     for (unsigned int i = 0; i < THREAD_COUNT; i++) {
         args[i].lease = test_lease;
         args[i].values = &ids[i * IDS_PER_THREAD];
@@ -3922,8 +3927,17 @@ xaverius_registry_generation_ids_are_unique_concurrently(void)
             assert(ids[i] != ids[i - 1]);
         }
     }
-    assert(test_lease->refcount == 1);
+    assert(xaverius_module_role_count == 1);
+    assert(test_lease->refcount == 2);
     assert(test_lease->pending_role_creates == 0);
+
+    XaveriusModuleRoleAdmissionClose(keeper);
+    assert(XaveriusModuleRoleQuiesce(keeper) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(XaveriusModuleRoleRelease(keeper, keeper->role_generation) ==
+           XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusRegistryFinalizeModuleRoleShutdown(keeper) ==
+           XAVERIUS_REGISTRY_SUCCESS);
+    assert(test_lease->released);
     XaveriusRegistryFini();
     test_lease = NULL;
 }
