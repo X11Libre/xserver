@@ -294,10 +294,16 @@ static void xaverius_binding_free(struct _XaveriusDeviceBackendBinding *binding)
  * in progress. */
 bool XaveriusRegistryBeginShutdown(void)
 {
-    if (xaverius_registry_shutdown)
+    if (!xaverius_module_role_state_lock()) {
         return false;
+    }
+    if (xaverius_registry_shutdown) {
+        xaverius_module_role_state_unlock();
+        return false;
+    }
 
     xaverius_registry_shutdown = true;
+    xaverius_module_role_state_unlock();
     return true;
 }
 
@@ -311,6 +317,7 @@ static Bool xaverius_registry_module_owner_lease_cleanup(ModuleOwnerPtr owner, v
 static XaveriusRegistryResult
 xaverius_module_owner_release_if_final(ModuleOwnerPtr owner, XaveriusModuleLease *lease);
 static bool xaverius_module_lease_is_tracked_locked(const XaveriusModuleLease *lease);
+static XaveriusRegistryResult xaverius_module_lease_retain_locked(XaveriusModuleLease *lease);
 static bool xaverius_module_owner_is_tracked(ModuleOwnerPtr owner);
 static XaveriusModuleLease *xaverius_module_lease_find_owner(ModuleOwnerPtr owner);
 static bool xaverius_registry_free_module_leases(void);
@@ -437,6 +444,10 @@ xaverius_module_owner_release_if_final(ModuleOwnerPtr owner, XaveriusModuleLease
         xaverius_module_role_state_unlock();
         return XAVERIUS_REGISTRY_SUCCESS;
     }
+    if (lease->pending_role_creates != 0) {
+        xaverius_module_role_state_unlock();
+        return XAVERIUS_REGISTRY_SUCCESS;
+    }
     if (!xaverius_module_owner_is_tracked(owner) ||
         lease->module_owner != owner ||
         lease->module_owner_generation != owner->generation) {
@@ -514,7 +525,8 @@ xaverius_registry_free_module_leases(void)
     }
     xorg_list_for_each_entry(lease, &xaverius_module_leases, list) {
         if (lease->refcount != 0 || lease->release_in_progress ||
-            !lease->owner_ref_released || !lease->released) {
+            lease->pending_role_creates != 0 || !lease->owner_ref_released ||
+            !lease->released) {
             xaverius_module_role_state_unlock();
             return false;
         }
@@ -914,6 +926,8 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(
     XaveriusModuleRole **out_role)
 {
     struct _XaveriusModuleRole *role;
+    XaveriusModuleLease *lease;
+    ModuleOwnerPtr module_owner = NULL;
     XaveriusRegistryResult result;
 
     if (out_role == NULL) {
@@ -925,9 +939,14 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(
     if (result != XAVERIUS_REGISTRY_SUCCESS) {
         return result;
     }
+    if (!xaverius_module_role_state_lock()) {
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
     if (!xaverius_registry_initialized || xaverius_registry_shutdown) {
+        xaverius_module_role_state_unlock();
         return XAVERIUS_REGISTRY_UNAVAILABLE;
     }
+    xaverius_module_role_state_unlock();
 
     role = calloc(1, sizeof(*role));
     if (role == NULL) {
@@ -946,18 +965,8 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
     }
 
-    if (desc->module_lease != NULL) {
-        result = XaveriusModuleLeaseRetain(desc->module_lease);
-        if (result != XAVERIUS_REGISTRY_SUCCESS) {
-            free(role->owner_key);
-            free(role);
-            return result;
-        }
-        role->module_owner =
-            ((struct _XaveriusModuleLease *)desc->module_lease)->module_owner;
-    }
-
-    role->module_lease = desc->module_lease;
+    lease = desc->module_lease;
+    role->module_lease = lease;
     role->retain_module_role = desc->retain_module_role;
     role->release_module_role = desc->release_module_role;
     role->quiesce_module_role = desc->quiesce_module_role;
@@ -969,14 +978,77 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(
     role->quiesce_in_progress = false;
     role->quarantined = 0;
     role->finalized = 0;
+    role->finalization_in_progress = false;
     role->lease_released = 0;
     xorg_list_init(&role->list);
 
+    if (!xaverius_module_role_state_lock()) {
+        free(role->owner_key);
+        free(role);
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
+    if (!xaverius_registry_initialized || xaverius_registry_shutdown) {
+        xaverius_module_role_state_unlock();
+        free(role->owner_key);
+        free(role);
+        return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
+    if (lease != NULL) {
+        result = xaverius_module_lease_retain_locked(lease);
+        if (result != XAVERIUS_REGISTRY_SUCCESS) {
+            xaverius_module_role_state_unlock();
+            free(role->owner_key);
+            free(role);
+            return result;
+        }
+        if (((struct _XaveriusModuleLease *)lease)->pending_role_creates == UINT32_MAX) {
+            ((struct _XaveriusModuleLease *)lease)->refcount--;
+            xaverius_module_role_state_unlock();
+            free(role->owner_key);
+            free(role);
+            return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+        }
+        ((struct _XaveriusModuleLease *)lease)->pending_role_creates++;
+        module_owner = ((struct _XaveriusModuleLease *)lease)->module_owner;
+        role->module_owner = module_owner;
+    }
+    xaverius_module_role_state_unlock();
+
+    /* DDX hooks must run outside the state lock. The pending lease count keeps
+     * the owner reference alive until the role becomes visible in the list. */
+    role->retain_module_role(role);
+
+    if (!xaverius_module_role_state_lock()) {
+        role->release_module_role(role);
+        if (lease != NULL) {
+            XaveriusModuleLeaseRelease(lease);
+            xaverius_module_owner_release_if_final(module_owner, lease);
+        }
+        free(role->owner_key);
+        free(role);
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
+    if (!xaverius_registry_initialized || xaverius_registry_shutdown) {
+        if (lease != NULL) {
+            ((struct _XaveriusModuleLease *)lease)->pending_role_creates--;
+        }
+        xaverius_module_role_state_unlock();
+        role->release_module_role(role);
+        if (lease != NULL) {
+            XaveriusModuleLeaseRelease(lease);
+            xaverius_module_owner_release_if_final(module_owner, lease);
+        }
+        free(role->owner_key);
+        free(role);
+        return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
+    if (lease != NULL) {
+        ((struct _XaveriusModuleLease *)lease)->pending_role_creates--;
+    }
     xorg_list_append(&role->list, &xaverius_module_roles);
     xaverius_module_role_count++;
+    xaverius_module_role_state_unlock();
 
-    /* The hook is an infallible, nonblocking role-reference retain. */
-    role->retain_module_role(role);
     *out_role = role;
     return XAVERIUS_REGISTRY_SUCCESS;
 }
@@ -1371,6 +1443,7 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     struct _XaveriusPhysicalDevice *dev;
     bool has_dependent = false;
     bool call_release = false;
+    bool lease_released;
 
     if (r == NULL) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
@@ -1378,6 +1451,10 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
 
     if (!xaverius_module_role_state_lock()) {
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
+    if (r->finalization_in_progress) {
+        xaverius_module_role_state_unlock();
+        return XAVERIUS_REGISTRY_BUSY;
     }
     if (r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
         r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS ||
@@ -1391,6 +1468,7 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
         xaverius_module_role_state_unlock();
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
     }
+    r->finalization_in_progress = true;
     xaverius_module_role_state_unlock();
 
     xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
@@ -1408,7 +1486,11 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
         }
     }
     if (has_dependent) {
-        XaveriusModuleRoleQuarantine(role);
+        if (xaverius_module_role_state_lock()) {
+            r->finalization_in_progress = false;
+            r->quarantined = 1;
+            xaverius_module_role_state_unlock();
+        }
         return XAVERIUS_REGISTRY_UNAVAILABLE;
     }
 
@@ -1419,6 +1501,7 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
         r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS ||
         r->exec_ref != 0 || r->caller_refcount != 0 ||
         (r->module_lease == NULL && r->module_owner != NULL)) {
+        r->finalization_in_progress = false;
         r->quarantined = 1;
         xaverius_module_role_state_unlock();
         return XAVERIUS_REGISTRY_UNAVAILABLE;
@@ -1430,6 +1513,7 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     }
     module_owner = r->module_owner;
     module_lease = r->module_lease;
+    lease_released = r->lease_released != 0;
     xaverius_module_role_state_unlock();
 
     /* This hook is infallible and nonblocking; never invoke it under the
@@ -1438,21 +1522,31 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
         r->release_module_role(r);
     }
 
-    if (module_lease != NULL && !r->lease_released) {
+    if (module_lease != NULL && !lease_released) {
         lease_result = XaveriusModuleLeaseRelease(module_lease);
         if (lease_result != XAVERIUS_REGISTRY_SUCCESS) {
-            XaveriusModuleRoleQuarantine(role);
+            if (xaverius_module_role_state_lock()) {
+                r->finalization_in_progress = false;
+                r->quarantined = 1;
+                xaverius_module_role_state_unlock();
+            }
             return lease_result;
         }
-        r->lease_released = 1;
     }
 
+    if (!xaverius_module_role_state_lock()) {
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    }
+    if (module_lease != NULL) {
+        r->lease_released = 1;
+    }
     if (!xorg_list_is_empty(&r->list)) {
         xorg_list_del(&r->list);
         if (xaverius_module_role_count > 0) {
             xaverius_module_role_count--;
         }
     }
+    xaverius_module_role_state_unlock();
 
     /* The final owner release may destroy ModuleOwner. If it fails, restore
      * the role record so the owner reference can be retried without repeating
@@ -1460,9 +1554,15 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     if (module_lease != NULL && module_owner != NULL) {
         lease_result = xaverius_module_owner_release_if_final(module_owner, module_lease);
         if (lease_result != XAVERIUS_REGISTRY_SUCCESS) {
-            xorg_list_append(&r->list, &xaverius_module_roles);
-            xaverius_module_role_count++;
-            XaveriusModuleRoleQuarantine(role);
+            if (xaverius_module_role_state_lock()) {
+                if (xorg_list_is_empty(&r->list)) {
+                    xorg_list_append(&r->list, &xaverius_module_roles);
+                    xaverius_module_role_count++;
+                }
+                r->finalization_in_progress = false;
+                r->quarantined = 1;
+                xaverius_module_role_state_unlock();
+            }
             return lease_result;
         }
     }
