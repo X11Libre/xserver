@@ -104,29 +104,28 @@ const Mask DevicePropertyNotifyMask = (1L << 19);
 
 int ExtEventIndex;
 
-static struct dev_type {
-    Atom type;
-    const char *name;
-} dev_type[] = {
-    {0, XI_KEYBOARD},
-    {0, XI_MOUSE},
-    {0, XI_TABLET},
-    {0, XI_TOUCHSCREEN},
-    {0, XI_TOUCHPAD},
-    {0, XI_BARCODE},
-    {0, XI_BUTTONBOX},
-    {0, XI_KNOB_BOX},
-    {0, XI_ONE_KNOB},
-    {0, XI_NINE_KNOB},
-    {0, XI_TRACKBALL},
-    {0, XI_QUADRATURE},
-    {0, XI_ID_MODULE},
-    {0, XI_SPACEBALL},
-    {0, XI_DATAGLOVE},
-    {0, XI_EYETRACKER},
-    {0, XI_CURSORKEYS},
-    {0, XI_FOOTMOUSE}
+static const char * const dev_type_names[] = {
+    XI_KEYBOARD,
+    XI_MOUSE,
+    XI_TABLET,
+    XI_TOUCHSCREEN,
+    XI_TOUCHPAD,
+    XI_BARCODE,
+    XI_BUTTONBOX,
+    XI_KNOB_BOX,
+    XI_ONE_KNOB,
+    XI_NINE_KNOB,
+    XI_TRACKBALL,
+    XI_QUADRATURE,
+    XI_ID_MODULE,
+    XI_SPACEBALL,
+    XI_DATAGLOVE,
+    XI_EYETRACKER,
+    XI_CURSORKEYS,
+    XI_FOOTMOUSE
 };
+
+static Atom dev_types[ARRAY_SIZE(dev_type_names)];
 
 CARD8 event_base[numInputClasses];
 XExtEventInfo EventInfo[32];
@@ -1065,8 +1064,8 @@ MakeDeviceTypeAtoms(void)
 {
     int i;
 
-    for (i = 0; i < NUMTYPES; i++)
-        dev_type[i].type = dixAddAtom(dev_type[i].name);
+    for (i = 0; i < ARRAY_SIZE(dev_type_names); i++)
+        dev_types[i] = dixAddAtom(dev_type_names[i]);
 }
 
 /*****************************************************************************
