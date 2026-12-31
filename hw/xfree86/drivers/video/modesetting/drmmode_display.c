@@ -3948,6 +3948,7 @@ drmmode_output_update_properties(xf86OutputPtr output)
                                      XA_INTEGER, 32, PropModeReplace, 18,
                                      &drmmode_output->ctm,
                                      FALSE, TRUE);
+        drmmode_output->ctm_property_dirty = err != Success;
         if (err != 0) {
             xf86DrvMsg(output->scrn->scrnIndex, X_ERROR,
                        "RRChangeOutputProperty error, %d\n", err);
@@ -4381,6 +4382,7 @@ drmmode_output_create_resources(xf86OutputPtr output)
             err = RRChangeOutputProperty(output->randr_output, name,
                                          XA_INTEGER, 32, PropModeReplace, 18,
                                          &ctm_identity, FALSE, FALSE);
+            drmmode_output->ctm_property_dirty = err != Success;
             if (err != 0) {
                 xf86DrvMsg(output->scrn->scrnIndex, X_ERROR,
                            "RRChangeOutputProperty error, %d\n", err);
@@ -4564,12 +4566,14 @@ drmmode_output_get_property(xf86OutputPtr output, Atom property)
 
     if (property == drmmode_output->ctm_atom && drmmode_output->ctm_atom &&
         output->randr_output) {
-        return RRChangeOutputProperty(output->randr_output, property,
-                                       XA_INTEGER, 32, PropModeReplace,
-                                       sizeof(drmmode_output->ctm) /
-                                       sizeof(uint32_t),
-                                       &drmmode_output->ctm, FALSE, FALSE) ==
-               Success;
+        drmmode_output->ctm_property_dirty =
+            RRChangeOutputProperty(output->randr_output, property,
+                                   XA_INTEGER, 32, PropModeReplace,
+                                   sizeof(drmmode_output->ctm) /
+                                   sizeof(uint32_t),
+                                   &drmmode_output->ctm, FALSE, FALSE) !=
+            Success;
+        return !drmmode_output->ctm_property_dirty;
     }
 
     return TRUE;
