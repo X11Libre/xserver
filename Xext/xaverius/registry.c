@@ -36,6 +36,19 @@ xaverius_module_role_state_unlock(void)
     (void)pthread_mutex_unlock(&xaverius_module_role_state_mutex);
 }
 
+static bool
+xaverius_module_role_quiesced(XaveriusModuleRole *role)
+{
+    bool quiesced;
+
+    if (role == NULL || !xaverius_module_role_state_lock()) {
+        return false;
+    }
+    quiesced = role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS;
+    xaverius_module_role_state_unlock();
+    return quiesced;
+}
+
 /* Forward declarations for internal functions */
 static XaveriusObservation *
 xaverius_find_observation_by_removal_evidence(const XaveriusDeviceRemovalEvidence *evidence);
@@ -180,6 +193,7 @@ bool XaveriusPhysicalDeviceTypeInit(void)
  * empty state; subsequent calls are no-ops (return true without mutating).
  */
 static bool xaverius_registry_initialized = false;
+static bool xaverius_registry_fini_in_progress = false;
 
 /* Server-owned immutable copied preference list of owner_key values (NULL-term).
  * Set during XaveriusRegistryInit from XaveriusRegistryCreateInfo.
@@ -571,23 +585,31 @@ xaverius_registry_free_module_leases(void)
 void XaveriusRegistryFini(void)
 {
     XaveriusPhysicalDevice *dev, *next_dev;
-    struct _XaveriusModuleRole *role, *next_role;
+    struct _XaveriusModuleRole *role, *iter;
     struct _XaveriusDiscoverySource *src, *next_src;
-    XaveriusObservation *obs, *next_obs;
+    uint64_t last_role_generation = 0;
+    bool fini_started = false;
 
-    /* Begin shutdown sequence so permanent roles can quiesce */
-    XaveriusRegistryBeginShutdown();
-
-    /* Step 1: Close admission on all roles — stop new callbacks.
-     * Use the canonical XaveriusModuleRoleAdmissionClose() to ensure
-     * callback_admission_open is also cleared (checked by AcquireExecRef). */
-    xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
-        XaveriusModuleRoleAdmissionClose(role);
+    if (!xaverius_module_role_state_lock()) {
+        return;
     }
+    if (xaverius_registry_fini_in_progress) {
+        xaverius_module_role_state_unlock();
+        return;
+    }
+    xaverius_registry_fini_in_progress = true;
+    fini_started = true;
+    xaverius_registry_shutdown = true;
 
-    /* Step 2: Stop discovery sources — release discovery source records
-     * before role finalization so no new observations can be registered
-     * during quiescence. */
+    /* Close admission atomically before taking any shutdown snapshots. */
+    xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
+        role->admission = XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED;
+        role->callback_admission_open = 0;
+    }
+    xaverius_module_role_state_unlock();
+
+    /* Stop discovery sources before quiescing module code. Registry shutdown
+     * prevents new roles from being published. */
     xorg_list_for_each_entry_safe(src, next_src, &xaverius_discovery_sources, list) {
         xorg_list_del(&src->list);
         free((void *)src->source_key);
@@ -595,164 +617,138 @@ void XaveriusRegistryFini(void)
     }
     xaverius_discovery_source_count = 0;
 
-    /* Step 3: Quiesce all roles — drain accepted callbacks/operations.
-     * Record result in quiesce_state for later use. PENDING/FAILURE roles
-     * are retained/quarantined — their code and references stay.
-     * Explicitly quarantine PENDING/FAILURE roles so that
-     * XaveriusModuleRoleFinalize() will refuse to free them while
-     * retained bindings/devices still reference them. */
-    xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
+    /* Select roles by monotonically increasing generation under the state
+     * lock. A temporary caller reference keeps each record alive while its
+     * DDX quiesce hook runs outside the lock. */
+    for (;;) {
+        uint64_t selected_generation = 0;
+        bool ref_overflow = false;
+
+        role = NULL;
+        if (!xaverius_module_role_state_lock()) {
+            goto out;
+        }
+        xorg_list_for_each_entry(iter, &xaverius_module_roles, list) {
+            if (iter->role_generation <= last_role_generation ||
+                iter->finalization_in_progress) {
+                continue;
+            }
+            if (role == NULL || iter->role_generation < selected_generation) {
+                role = iter;
+                selected_generation = iter->role_generation;
+            }
+        }
+        if (role != NULL) {
+            if (role->caller_refcount == UINT32_MAX) {
+                ref_overflow = true;
+            } else {
+                role->caller_refcount++;
+            }
+        }
+        xaverius_module_role_state_unlock();
+        if (ref_overflow) {
+            goto out;
+        }
+        if (role == NULL) {
+            break;
+        }
+
         XaveriusModuleQuiescenceResult qr = XaveriusModuleRoleQuiesce(role);
         if (qr != XAVERIUS_MODULE_QUIESCE_SUCCESS) {
             XaveriusModuleRoleQuarantine(role);
         }
-    }
-
-    /* Step 4: Release devices/bindings only for successfully quiesced roles.
-     * PENDING/FAILURE roles retain code and references. */
-    {
-        unsigned int freed_devices = 0;
-        xorg_list_for_each_entry_safe(dev, next_dev, &xaverius_physical_devices, list) {
-            if (dev->binding != NULL && dev->binding->module_role != NULL &&
-                dev->binding->module_role->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS) {
-                continue; /* Role not quiesced — retain/quarantine device. */
-            }
-            xorg_list_del(&dev->list);
-            if (dev->xid != 0) {
-                FreeResource(dev->xid, RT_NONE);
-                dev->xid = 0;
-            }
-            /* Clear DIX wrapper reference if present — the DIX resource
-             * was freed by FreeResource above, which calls DIXDestroy. */
-            dev->dix_wrapper = NULL;
-            free(dev->identity_evidence);
-            free(dev->snapshot.data);
-            xaverius_binding_free(dev->binding);
-            dev->binding = NULL;
-            free(dev);
-            freed_devices++;
+        if (XaveriusModuleRoleRelease((XaveriusModuleRole *)role,
+                                      selected_generation) !=
+            XAVERIUS_REGISTRY_SUCCESS) {
+            goto out;
         }
-        if (freed_devices >= xaverius_physical_device_count)
-            xaverius_physical_device_count = 0;
-        else
-            xaverius_physical_device_count -= freed_devices;
+        last_role_generation = selected_generation;
     }
 
-    {
-        unsigned int freed_tombstones = 0;
-        xorg_list_for_each_entry_safe(dev, next_dev, &xaverius_tombstones, list) {
-            if (dev->binding != NULL && dev->binding->module_role != NULL &&
-                dev->binding->module_role->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS) {
-                continue; /* Role not quiesced — retain/quarantine tombstone. */
-            }
-            xorg_list_del(&dev->list);
-            if (dev->xid != 0) {
-                FreeResource(dev->xid, RT_NONE);
-                dev->xid = 0;
-            }
-            dev->dix_wrapper = NULL;
-            free(dev->identity_evidence);
-            free(dev->snapshot.data);
-            xaverius_binding_free(dev->binding);
-            dev->binding = NULL;
-            free(dev);
-            freed_tombstones++;
-        }
-        if (freed_tombstones >= xaverius_tombstone_count)
-            xaverius_tombstone_count = 0;
-        else
-            xaverius_tombstone_count -= freed_tombstones;
-    }
-
-    /* Step 5: Finalize only successfully quiesced roles. PENDING/FAILURE/
-     * ACTIVE roles are retained/quarantined — their code and references stay.
-     *
-     * By this point all bindings/devices for SUCCESS-quiesced roles have had
-     * their references released (Step 4 freed their bindings/devices), so it
-     * is safe to clear quarantine and finalize the role here — only now,
-     * after all dependent references are gone.
-     *
-     * Use XaveriusRegistryFinalizeModuleRoleShutdown() which:
-     * - Calls release_module_role exactly once while lease is held
-     * - Releases the role's lease reference
-     * - On lease unpin failure, preserves role/lease record for retry
-     *   (does not re-call release_module_role on retry). */
-    xorg_list_for_each_entry_safe(role, next_role, &xaverius_module_roles, list) {
-        if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
-            /* Role reached proven-safe quiescence. Finalizer will clear
-             * quarantine only after its exec_ref and binding dependency
-             * checks have succeeded; on failure it re-quarantines itself. */
-            XaveriusRegistryResult finalize_result =
-                XaveriusRegistryFinalizeModuleRoleShutdown(role);
-            if (finalize_result != XAVERIUS_REGISTRY_SUCCESS) {
-                /* Lease release failed (e.g., final unpin failure) or
-                 * dependent references remain. Finalizer has already
-                 * re-quarantined the role. Stop finalization to allow
-                 * retry at next RegistryFini(). */
-                return;
-            }
-            continue;
-        }
-        /* PENDING/FAILURE/ACTIVE — retain role; already quarantined in Step 3.
-         * Keep quarantine so XaveriusModuleRoleFinalize() will refuse to
-         * free it while retained bindings/devices still reference it. */
-    }
-
-    xorg_list_for_each_entry_safe(obs, next_obs, &xaverius_observations, list) {
-        xorg_list_del(&obs->list);
-        free((void *)obs->source_key);
-        free(obs);
-    }
-    xaverius_observation_count = 0;
-
-    /* Only reset the initialization guard if all registry state has been
-     * fully released. If PENDING/FAILURE roles, devices, tombstones,
-     * discovery sources, or observations remain, a subsequent Init must
-     * not clobber list heads or reset counts — the retained objects must
-     * stay reachable. */
-    /* Clean up any remaining module owner leases that weren't
-     * released (e.g., module loaded but no role created, or
-     * role creation failed before lease retain). */
-    if (!LoaderIterateModuleOwners(xaverius_registry_module_owner_lease_cleanup, NULL))
-        return;
-
-    bool all_empty;
-    char **preference_keys = NULL;
-    uint32_t preference_count = 0;
-
-    if (!xaverius_module_role_state_lock()) {
-        return;
-    }
-    all_empty =
-        xorg_list_is_empty(&xaverius_physical_devices) &&
-        xorg_list_is_empty(&xaverius_tombstones) &&
-        xorg_list_is_empty(&xaverius_module_roles) &&
-        xorg_list_is_empty(&xaverius_discovery_sources) &&
-        xorg_list_is_empty(&xaverius_observations) &&
-        xaverius_physical_device_count == 0 &&
-        xaverius_tombstone_count == 0 &&
-        xaverius_module_role_count == 0 &&
-        xaverius_discovery_source_count == 0 &&
-        xaverius_observation_count == 0;
-    xaverius_module_role_state_unlock();
-
-    if (all_empty && xaverius_registry_free_module_leases()) {
+    /* Release active PhysicalDevices only after their owning role reached
+     * proven quiescence. Detach one record at a time; binding_free drops the
+     * binding's role reference outside the state lock. */
+    for (;;) {
+        dev = NULL;
         if (!xaverius_module_role_state_lock()) {
-            return;
+            goto out;
         }
-        preference_keys = xaverius_binding_preference_owner_keys;
-        preference_count = xaverius_binding_preference_count;
-        xaverius_binding_preference_owner_keys = NULL;
-        xaverius_binding_preference_count = 0;
-        xaverius_registry_initialized = false;
+        xorg_list_for_each_entry_safe(iter, role, &xaverius_physical_devices, list) {
+            XaveriusPhysicalDevice *candidate = (XaveriusPhysicalDevice *)iter;
+            if (candidate->binding == NULL ||
+                candidate->binding->module_role == NULL ||
+                candidate->binding->module_role->quiesce_state ==
+                    XAVERIUS_MODULE_QUIESCE_SUCCESS) {
+                dev = candidate;
+                xorg_list_del(&dev->list);
+                if (xaverius_physical_device_count > 0) {
+                    xaverius_physical_device_count--;
+                }
+                break;
+            }
+        }
         xaverius_module_role_state_unlock();
-        for (uint32_t i = 0; i < preference_count; i++) {
-            free(preference_keys[i]);
+        if (dev == NULL) {
+            break;
         }
-        free(preference_keys);
+        if (dev->xid != 0) {
+            FreeResource(dev->xid, RT_NONE);
+            dev->xid = 0;
+        }
+        dev->dix_wrapper = NULL;
+        free(dev->identity_evidence);
+        free(dev->snapshot.data);
+        xaverius_binding_free(dev->binding);
+        dev->binding = NULL;
+        free(dev);
+    }
+
+    /* Tombstones retain the same binding/role lifetime rule as active devices. */
+    for (;;) {
+        dev = NULL;
+        if (!xaverius_module_role_state_lock()) {
+            goto out;
+        }
+        xorg_list_for_each_entry_safe(iter, role, &xaverius_tombstones, list) {
+            XaveriusPhysicalDevice *candidate = (XaveriusPhysicalDevice *)iter;
+            if (candidate->binding == NULL ||
+                candidate->binding->module_role == NULL ||
+                candidate->binding->module_role->quiesce_state ==
+                    XAVERIUS_MODULE_QUIESCE_SUCCESS) {
+                dev = candidate;
+                xorg_list_del(&dev->list);
+                if (xaverius_tombstone_count > 0) {
+                    xaverius_tombstone_count--;
+                }
+                break;
+            }
+        }
+        xaverius_module_role_state_unlock();
+        if (dev == NULL) {
+            break;
+        }
+        if (dev->xid != 0) {
+            FreeResource(dev->xid, RT_NONE);
+            dev->xid = 0;
+        }
+        dev->dix_wrapper = NULL;
+        free(dev->identity_evidence);
+        free(dev->snapshot.data);
+        xaverius_binding_free(dev->binding);
+        dev->binding = NULL;
+        free(dev);
+    }
+
+    /* The shutdown helper reserves each finalization under the same lock,
+     * releases the role's own lease reference, and retains failed retries. */
+    (void)XaveriusRegistryBeginModuleRoleShutdown();
+
+out:
+    if (fini_started && xaverius_module_role_state_lock()) {
+        xaverius_registry_fini_in_progress = false;
+        xaverius_module_role_state_unlock();
     }
 }
-
 /* ---- Canonical identity comparison ---- */
 
 /* PCI vs non-PCI classification. */
@@ -1416,8 +1412,6 @@ xaverius_module_role_finalize_internal(struct _XaveriusModuleRole *r, bool reser
     XaveriusRegistryResult lease_result;
     ModuleOwnerPtr module_owner;
     XaveriusModuleLease *module_lease;
-    struct _XaveriusPhysicalDevice *dev;
-    bool has_dependent = false;
     bool call_release = false;
     bool lease_released;
 
@@ -1456,28 +1450,9 @@ xaverius_module_role_finalize_internal(struct _XaveriusModuleRole *r, bool reser
     }
     xaverius_module_role_state_unlock();
 
-    xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
-        if (dev->binding != NULL && dev->binding->module_role == r) {
-            has_dependent = true;
-            break;
-        }
-    }
-    if (!has_dependent) {
-        xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
-            if (dev->binding != NULL && dev->binding->module_role == r) {
-                has_dependent = true;
-                break;
-            }
-        }
-    }
-    if (has_dependent) {
-        if (xaverius_module_role_state_lock()) {
-            r->finalization_in_progress = false;
-            r->quarantined = 1;
-            xaverius_module_role_state_unlock();
-        }
-        return XAVERIUS_REGISTRY_UNAVAILABLE;
-    }
+    /* Every live binding holds a ModuleRole caller reference. The
+     * caller_refcount check above is therefore the authoritative dependency
+     * barrier; walking device/tombstone lists here would race their teardown. */
 
     if (!xaverius_module_role_state_lock()) {
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
