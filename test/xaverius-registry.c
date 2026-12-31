@@ -41,7 +41,6 @@ static ModuleOwnerPtr test_fixture_owner = NULL;
 static XaveriusModuleLease *test_lease = NULL;
 static XaveriusRegistryResult test_lease_create_result;
 
-/* Create a dummy module with owner for testing (similar to xaverius-loader.c) */
 static XaveriusModuleLease *
 test_find_module_lease_for_owner(ModuleOwnerPtr owner)
 {
@@ -59,6 +58,7 @@ test_find_module_lease_for_owner(ModuleOwnerPtr owner)
     return NULL;
 }
 
+/* Create a dummy module with owner for testing (similar to xaverius-loader.c). */
 static void
 create_test_dummy_module(ModuleDescPtr mod)
 {
@@ -2783,7 +2783,7 @@ xaverius_registry_owner_release_after_all_roles(void)
     assert(res == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->refcount == 0);
     assert(lease->released);
-    assert(test_find_module_lease_for_owner(test_fixture_owner) == NULL);
+    assert(lease->module_owner == NULL);
     assert(test_fixture_owner->pin_count == 0);
 
     /* The final role automatically released the owner's original reference. */

@@ -88,7 +88,6 @@ struct _ModuleOwner {
     ModuleOwnerInitState init_state;       // initialization/rollback state
     struct xorg_list loaded_list;          // for moduleLoadedList (owner instance only)
     
-    /* The registry maintains any owner-to-lease mapping independently. */
 };
 
 /* Thin wrapper descriptor — points to shared ModuleOwner.

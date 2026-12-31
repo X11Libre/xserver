@@ -438,9 +438,9 @@ xaverius_module_owner_release_if_final(ModuleOwnerPtr owner, XaveriusModuleLease
 static Bool
 xaverius_registry_module_owner_lease_cleanup(ModuleOwnerPtr owner, void *data)
 {
-    (void)data;
-
     XaveriusModuleLease *lease;
+
+    (void)data;
 
     if (owner == NULL) {
         return FALSE;
@@ -837,8 +837,6 @@ XaveriusModuleLease *XaveriusModuleLeaseCreate(
         *out_result = XAVERIUS_REGISTRY_INTERNAL_ERROR;
         return NULL;
     }
-
-    xaverius_module_leases_init();
 
     /* Owner's original reference. */
     lease->refcount = 1;
