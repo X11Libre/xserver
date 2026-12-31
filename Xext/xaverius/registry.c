@@ -1045,8 +1045,9 @@ xaverius_module_lease_is_tracked_locked(const XaveriusModuleLease *lease)
 {
     struct _XaveriusModuleLease *iter;
 
-    if (lease == NULL || !xaverius_module_leases_initialized)
+    if (lease == NULL || !xaverius_module_leases_initialized) {
         return false;
+    }
     xorg_list_for_each_entry(iter, &xaverius_module_leases, list) {
         if (iter == (const struct _XaveriusModuleLease *)lease)
             return true;
