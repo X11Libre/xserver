@@ -216,13 +216,18 @@ create_test_lease(void)
             assert(test_lease->refcount <= 1);
             if (test_lease->owner_ref_released) {
                 assert(test_lease->refcount == 0);
-            }
-            else if (test_lease->refcount == 1) {
+            } else if (test_lease->refcount == 1) {
                 XaveriusRegistryResult res = XaveriusModuleLeaseRelease(test_lease);
                 assert(res == XAVERIUS_REGISTRY_SUCCESS);
             }
         }
         test_lease = NULL;
+    }
+    if (test_fixture_module != NULL && xaverius_module_role_count != 0) {
+        XaveriusModuleRole *role;
+        xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
+            assert(role->module_owner != test_fixture_owner);
+        }
     }
     if (test_fixture_module) {
         destroy_test_dummy_module(test_fixture_module);
@@ -3129,11 +3134,17 @@ ensure_test_fixture(void)
                 assert(test_lease->refcount <= 1);
                 if (test_lease->owner_ref_released) {
                     assert(test_lease->refcount == 0);
-                }
-                else if (test_lease->refcount == 1)
+                } else if (test_lease->refcount == 1) {
                     assert(XaveriusModuleLeaseRelease(test_lease) == XAVERIUS_REGISTRY_SUCCESS);
+                }
             }
             test_lease = NULL;
+        }
+        if (xaverius_module_role_count != 0) {
+            XaveriusModuleRole *role;
+            xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
+                assert(role->module_owner != test_fixture_owner);
+            }
         }
         destroy_test_dummy_module(test_fixture_module);
         test_fixture_module = NULL;
