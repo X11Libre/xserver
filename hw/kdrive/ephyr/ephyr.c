@@ -222,8 +222,11 @@ ephyrMapFramebuffer(KdScreenInfo * screen)
     KdPointerMatrix m;
     int buffer_height;
 
-    EPHYR_LOG("screen->width: %d, screen->height: %d index=%d",
-              screen->width, screen->height, screen->mynum);
+    EPHYR_LOG("screen->width: %d, screen->height: %d "
+              "KDrive card=%d screen=%d DIX screen=%d",
+              screen->width, screen->height,
+              screen->card->mynum, screen->mynum,
+              screen->pScreen ? screen->pScreen->myNum : -1);
 
     /*
      * Use the rotation last applied to ourselves (in the Xephyr case the fb
@@ -786,7 +789,6 @@ ephyrInitScreen(ScreenPtr pScreen)
     KdScreenInfo *screen = pScreenPriv->screen;
 
     EPHYR_LOG("pScreen->myNum:%d\n", pScreen->myNum);
-    hostx_set_screen_number(screen, pScreen->myNum);
     if (!EphyrHostGrabSet) {
         ephyrSetGrabShortcut("ctrl+shift");
     }
@@ -1174,51 +1176,51 @@ ephyrProcessKeyRelease(xcb_generic_event_t *xev)
             )
         ) {
             KdScreenInfo *screen = screen_from_window(key->event);
-            assert(screen);
-            EphyrScrPriv *scrpriv = screen->driver;
+            if (screen && screen->pScreen) {
+                EphyrScrPriv *scrpriv = screen->driver;
 
-            if (grabbed_screen != -1) {
-                xcb_ungrab_keyboard(conn, XCB_TIME_CURRENT_TIME);
-                xcb_ungrab_pointer(conn, XCB_TIME_CURRENT_TIME);
-                grabbed_screen = -1;
-            }
-            else {
-                /* Attempt grab */
-                xcb_grab_keyboard_cookie_t kbgrabc =
-                    xcb_grab_keyboard(conn,
-                                      TRUE,
-                                      scrpriv->win,
-                                      XCB_TIME_CURRENT_TIME,
-                                      XCB_GRAB_MODE_ASYNC,
-                                      XCB_GRAB_MODE_ASYNC);
-                xcb_grab_keyboard_reply_t *kbgrabr;
-                xcb_grab_pointer_cookie_t pgrabc =
-                    xcb_grab_pointer(conn,
-                                     TRUE,
-                                     scrpriv->win,
-                                     0,
-                                     XCB_GRAB_MODE_ASYNC,
-                                     XCB_GRAB_MODE_ASYNC,
-                                     scrpriv->win,
-                                     XCB_NONE,
-                                     XCB_TIME_CURRENT_TIME);
-                xcb_grab_pointer_reply_t *pgrabr;
-                kbgrabr = xcb_grab_keyboard_reply(conn, kbgrabc, NULL);
-                if (!kbgrabr || kbgrabr->status != XCB_GRAB_STATUS_SUCCESS) {
-                    xcb_discard_reply(conn, pgrabc.sequence);
+                if (grabbed_screen != -1) {
+                    xcb_ungrab_keyboard(conn, XCB_TIME_CURRENT_TIME);
                     xcb_ungrab_pointer(conn, XCB_TIME_CURRENT_TIME);
-                } else {
-                    pgrabr = xcb_grab_pointer_reply(conn, pgrabc, NULL);
-                    if (!pgrabr || pgrabr->status != XCB_GRAB_STATUS_SUCCESS)
-                        {
+                    grabbed_screen = -1;
+                }
+                else {
+                    /* Attempt grab */
+                    xcb_grab_keyboard_cookie_t kbgrabc =
+                        xcb_grab_keyboard(conn,
+                                          TRUE,
+                                          scrpriv->win,
+                                          XCB_TIME_CURRENT_TIME,
+                                          XCB_GRAB_MODE_ASYNC,
+                                          XCB_GRAB_MODE_ASYNC);
+                    xcb_grab_keyboard_reply_t *kbgrabr;
+                    xcb_grab_pointer_cookie_t pgrabc =
+                        xcb_grab_pointer(conn,
+                                         TRUE,
+                                         scrpriv->win,
+                                         0,
+                                         XCB_GRAB_MODE_ASYNC,
+                                         XCB_GRAB_MODE_ASYNC,
+                                         scrpriv->win,
+                                         XCB_NONE,
+                                         XCB_TIME_CURRENT_TIME);
+                    xcb_grab_pointer_reply_t *pgrabr;
+                    kbgrabr = xcb_grab_keyboard_reply(conn, kbgrabc, NULL);
+                    if (!kbgrabr || kbgrabr->status != XCB_GRAB_STATUS_SUCCESS) {
+                        xcb_discard_reply(conn, pgrabc.sequence);
+                        xcb_ungrab_pointer(conn, XCB_TIME_CURRENT_TIME);
+                    } else {
+                        pgrabr = xcb_grab_pointer_reply(conn, pgrabc, NULL);
+                        if (!pgrabr || pgrabr->status != XCB_GRAB_STATUS_SUCCESS) {
                             xcb_ungrab_keyboard(conn,
                                                 XCB_TIME_CURRENT_TIME);
                         } else {
-                        grabbed_screen = scrpriv->mynum;
+                            grabbed_screen = screen->pScreen->myNum;
+                        }
                     }
                 }
+                ephyrUpdateWindowTitle(screen, grabbed_screen != -1);
             }
-            ephyrUpdateWindowTitle(screen, grabbed_screen != -1);
         }
     }
 

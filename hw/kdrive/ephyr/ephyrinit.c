@@ -150,7 +150,8 @@ processScreenOrOutputArg(const char *screen_size, const char *output, char *pare
         }
 
         use_geometry = (strchr(screen_size, '+') != NULL);
-        EPHYR_DBG("screen number:%d\n", screen->mynum);
+        EPHYR_DBG("KDrive card=%d screen=%d (DIX screen not assigned yet)\n",
+                  screen->card->mynum, screen->mynum);
         hostx_add_screen(screen, p_id, use_geometry, output);
     }
     else {
