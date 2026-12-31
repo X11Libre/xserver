@@ -2485,8 +2485,13 @@ xaverius_registry_shared_owner_lease(void)
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=prefs,.ddx_binding_preference_count=1}) == true);
 
-    /* Create test lease using real API */
+    /* Create test lease using real API. The owner-to-lease mapping is
+     * registry-owned and prevents a second lease for the same live owner. */
     create_test_lease();
+    assert(test_find_module_lease_for_owner(test_fixture_owner) == test_lease);
+    assert(XaveriusModuleLeaseCreate(test_fixture_owner, &res) == NULL);
+    assert(res == XAVERIUS_REGISTRY_INTERNAL_ERROR);
+    assert(test_lease->refcount == 1);
 
     /* Create first role with lease */
     make_valid_desc(&desc, "shared-lease-role-1");
