@@ -789,6 +789,7 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(const XaveriusModuleRoleDescript
     role->exec_ref = 0;
     role->callback_admission_open = 1;
     role->quarantined = 0;
+    role->lease_released = 0;
     role->retain_module_role = desc->retain_module_role;
     role->release_module_role = desc->release_module_role;
     role->quiesce_module_role = desc->quiesce_module_role;
@@ -1203,8 +1204,9 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
 
 /* Finalizes a ModuleRole during server shutdown: calls release_module_role
  * once while the lease is held, then releases the role's lease reference.
- * On lease-release failure, retains the closed role/lease record for retry;
- * retry does not re-call release_module_role.
+ * On role-reference release failure, retains the closed role/lease record.
+ * If the final owner unpin fails, retains the role with lease_released set so
+ * retry does not drop the same role reference twice or re-call the role hook.
  * Returns INVALID_ARGUMENT if role is NULL; INTERNAL_ERROR if lease release
  * fails (role/lease record preserved for retry); UNAVAILABLE if dependent
  * references (devices/bindings) still exist. */
@@ -1282,12 +1284,15 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     module_lease = r->module_lease;
 
     if (module_lease != NULL) {
-        /* Drop only this role's reference. The owner's original reference
-         * remains until every role sharing the lease has been finalized. */
-        lease_result = XaveriusModuleLeaseRelease(module_lease);
-        if (lease_result != XAVERIUS_REGISTRY_SUCCESS) {
-            r->quarantined = 1;
-            return lease_result;
+        /* Drop this role's lease reference once. If the final owner unpin
+         * fails later, retain the role record and retry only the owner ref. */
+        if (!r->lease_released) {
+            lease_result = XaveriusModuleLeaseRelease(module_lease);
+            if (lease_result != XAVERIUS_REGISTRY_SUCCESS) {
+                r->quarantined = 1;
+                return lease_result;
+            }
+            r->lease_released = 1;
         }
     } else if (module_owner != NULL) {
         /* Permanent/legacy role without a shared lease. */
@@ -1305,13 +1310,21 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
             xaverius_module_role_count--;
     }
 
+    /* The final owner release may destroy ModuleOwner. If it fails, restore
+     * the role to the registry so this call can be retried without dropping
+     * the same role lease reference twice. */
+    if (module_lease != NULL && module_owner != NULL) {
+        lease_result = xaverius_module_owner_release_if_final(module_owner, module_lease);
+        if (lease_result != XAVERIUS_REGISTRY_SUCCESS) {
+            xorg_list_append(&r->list, &xaverius_module_roles);
+            xaverius_module_role_count++;
+            r->quarantined = 1;
+            return lease_result;
+        }
+    }
+
     free(r->owner_key);
     free(r);
-
-    /* The final owner release may destroy ModuleOwner. */
-    if (module_lease != NULL && module_owner != NULL)
-        return xaverius_module_owner_release_if_final(module_owner, module_lease);
-
     return XAVERIUS_REGISTRY_SUCCESS;
 }
 

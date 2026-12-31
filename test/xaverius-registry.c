@@ -2433,7 +2433,8 @@ xaverius_registry_owner_lease_retry_after_failed_unpin(void)
     LoaderTestFailNextUnload();
     res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
     assert(res == XAVERIUS_REGISTRY_INTERNAL_ERROR);
-    assert(xaverius_find_module_role_by_generation(role_generation) == NULL);
+    assert(xaverius_find_module_role_by_generation(role_generation) == role);
+    assert(role->lease_released);
     assert(lease->refcount == 1);
     assert(!lease->released);
     assert(owner->module_lease == lease);

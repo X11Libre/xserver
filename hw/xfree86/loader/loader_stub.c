@@ -37,6 +37,7 @@ const ModuleVersions LoaderVersionInfo = {
 };
 
 struct xorg_list moduleLoadedList;
+static Bool module_list_initialized;
 static int loader_unload_call_count;
 static int loader_test_fail_unload_count;
 
@@ -119,6 +120,7 @@ void
 LoaderInitLoadedModules(void)
 {
     xorg_list_init(&moduleLoadedList);
+    module_list_initialized = TRUE;
 }
 
 void
@@ -440,7 +442,7 @@ ModuleFindByName(const char *name)
 {
     ModuleOwnerPtr owner;
 
-    if (name == NULL)
+    if (name == NULL || !module_list_initialized)
         return NULL;
 
     xorg_list_for_each_entry(owner, &moduleLoadedList, loaded_list) {
@@ -467,6 +469,8 @@ LoaderIterateModuleOwners(ModuleOwnerIterator iter, void *data)
 
     if (iter == NULL)
         return FALSE;
+    if (!module_list_initialized)
+        return TRUE;
 
     xorg_list_for_each_entry_safe(owner, next_owner, &moduleLoadedList, loaded_list) {
         if (!iter(owner, data))

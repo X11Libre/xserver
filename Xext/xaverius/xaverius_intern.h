@@ -387,6 +387,7 @@ struct _XaveriusModuleRole {
     uint32_t callback_admission_open;  /* callback admission gate */
     uint32_t quarantined;              /* role is quarantined */
     uint32_t finalized;                /* role hook has been called (for exact-once retry) */
+    uint32_t lease_released;            /* role lease reference was dropped before owner-unpin retry */
     uint32_t caller_refcount;          /* server-owned caller references */
     void (*retain_module_role)(XaveriusModuleRole *role);
     void (*release_module_role)(XaveriusModuleRole *role);
