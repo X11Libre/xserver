@@ -28,6 +28,7 @@
 #include "os.h"
 #include "loader.h"
 #include "loaderProcs.h"
+#include "xf86Module_priv.h"
 
 const ModuleVersions LoaderVersionInfo = {
     XORG_VERSION_CURRENT,
