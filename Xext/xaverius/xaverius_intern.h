@@ -391,7 +391,7 @@ struct _XaveriusModuleRole {
     uint32_t finalized;                /* role hook has been called (for exact-once retry) */
     bool finalization_in_progress;     /* serializes concurrent finalizers */
     uint32_t lease_released;            /* role lease reference was dropped before owner-unpin retry */
-    uint32_t caller_refcount;          /* server-owned caller references */
+    uint32_t caller_refcount;          /* DDX callers, bindings, and temporary registry holds */
     void (*retain_module_role)(XaveriusModuleRole *role);
     void (*release_module_role)(XaveriusModuleRole *role);
     XaveriusModuleQuiescenceResult (*quiesce_module_role)(XaveriusModuleRole *role);
