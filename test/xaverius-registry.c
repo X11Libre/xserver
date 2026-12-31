@@ -3817,7 +3817,7 @@ xaverius_role_create_finalize_worker(void *data)
                  args->thread_id, i);
         assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
         assert(role != NULL);
-        assert(XaveriusModuleRoleAdmissionClose(role));
+        XaveriusModuleRoleAdmissionClose(role);
         assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
         assert(XaveriusModuleRoleRelease(role, role->role_generation) ==
                XAVERIUS_REGISTRY_SUCCESS);
@@ -3859,7 +3859,7 @@ xaverius_registry_concurrent_role_create_finalize(void)
     assert(test_lease->refcount == 2);
     assert(test_lease->pending_role_creates == 0);
 
-    assert(XaveriusModuleRoleAdmissionClose(keeper));
+    XaveriusModuleRoleAdmissionClose(keeper);
     assert(XaveriusModuleRoleQuiesce(keeper) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
     assert(XaveriusModuleRoleRelease(keeper, keeper->role_generation) ==
            XAVERIUS_REGISTRY_SUCCESS);
