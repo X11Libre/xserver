@@ -20,6 +20,7 @@ static void test_waits_for_submission_and_all_crtcs(void)
     struct ms_pageflip_state state = {
         .pending_flips = 2,
         .any_submitted = true,
+        .reference_event_required = true,
     };
 
     /* Events may arrive before the submission loop has returned. */
@@ -42,6 +43,7 @@ static void test_reference_event_can_arrive_last(void)
         .pending_flips = 2,
         .submission_done = true,
         .any_submitted = true,
+        .reference_event_required = true,
     };
 
     /* A secondary CRTC can complete before the timing/reference CRTC. */
@@ -58,6 +60,7 @@ static void test_partial_success_then_queue_allocation_failure_aborts(void)
     struct ms_pageflip_state state = {
         .submission_done = true,
         .any_submitted = true,
+        .reference_event_required = true,
         .aborted = true,
         .reference_event_received = true,
     };
@@ -73,6 +76,7 @@ static void test_partial_success_waits_for_remaining_crtc(void)
         .pending_flips = 1,
         .submission_done = true,
         .any_submitted = true,
+        .reference_event_required = true,
         .aborted = true,
     };
 
@@ -86,9 +90,21 @@ static void test_missing_reference_event_aborts(void)
     struct ms_pageflip_state state = {
         .submission_done = true,
         .any_submitted = true,
+        .reference_event_required = true,
     };
 
     assert(ms_pageflip_state_finish(&state) == MS_PAGEFLIP_STATE_ABORT);
+    assert(state.callback_done);
+}
+
+static void test_no_reference_crtc_completes(void)
+{
+    struct ms_pageflip_state state = {
+        .submission_done = true,
+        .any_submitted = true,
+    };
+
+    assert(ms_pageflip_state_finish(&state) == MS_PAGEFLIP_STATE_COMPLETE);
     assert(state.callback_done);
 }
 
@@ -287,6 +303,7 @@ const testfunc_t *modesetting_pageflip_state_test(void)
         test_partial_success_then_queue_allocation_failure_aborts,
         test_partial_success_waits_for_remaining_crtc,
         test_missing_reference_event_aborts,
+        test_no_reference_crtc_completes,
         test_no_accepted_submission_leaves_event_to_rollback_path,
         test_late_physical_event_completes_after_logical_abort,
         test_old_stream_event_cannot_complete_new_submission,
