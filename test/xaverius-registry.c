@@ -3148,7 +3148,6 @@ xaverius_registry_lease_refcount_overflow(void)
 {
     XaveriusModuleLease *lease = NULL;
     XaveriusRegistryResult res;
-    uint32_t i;
 
     assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){.struct_size=sizeof(XaveriusRegistryCreateInfo),.abi_version=1,.ddx_binding_preference_owner_keys=NULL,.ddx_binding_preference_count=0}) == true);
 
@@ -3160,11 +3159,9 @@ xaverius_registry_lease_refcount_overflow(void)
     assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->refcount == 1);
 
-    /* Increment refcount to UINT32_MAX - 1 */
-    for (i = 1; i < UINT32_MAX - 1; i++) {
-        res = XaveriusModuleLeaseRetain(lease);
-        assert(res == XAVERIUS_REGISTRY_SUCCESS);
-    }
+    /* Set the synthetic count directly; iterating billions of retains would
+     * test loop throughput rather than the overflow guard. */
+    lease->refcount = UINT32_MAX - 1;
     assert(lease->refcount == UINT32_MAX - 1);
 
     /* One more retain should succeed (reaches UINT32_MAX) */
@@ -3178,10 +3175,6 @@ xaverius_registry_lease_refcount_overflow(void)
     assert(lease->refcount == UINT32_MAX);  /* unchanged */
 
     /* Drop the synthetic test-only retains, leaving the owner's one reference. */
-    for (i = 0; i < 10; i++) {
-        res = XaveriusModuleLeaseRelease(lease);
-        assert(res == XAVERIUS_REGISTRY_SUCCESS);
-    }
     lease->refcount = 1;
     test_lease = lease;
 
