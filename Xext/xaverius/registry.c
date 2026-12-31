@@ -939,10 +939,10 @@ XaveriusRegistryResult XaveriusModuleLeaseRetain(XaveriusModuleLease *lease)
     if (l == NULL)
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
 
-    /* Reject new role references after the owner reference has been dropped
-     * or the lease reached its final released state. */
+    /* The owner reference is dropped only after every role has finalized;
+     * reject any later attempt to register another role on this module. */
     if (l->owner_ref_released || l->refcount == 0 || l->released)
-        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
 
     /* Check for refcount overflow (UINT32_MAX). */
     if (l->refcount == UINT32_MAX)
@@ -952,10 +952,10 @@ XaveriusRegistryResult XaveriusModuleLeaseRetain(XaveriusModuleLease *lease)
     return XAVERIUS_REGISTRY_SUCCESS;
 }
 
-/* Release one module-lease reference. A zero-refcount repeat is idempotent.
- * INTERNAL_ERROR on final unpin failure preserves the owner/lease state for
- * retry. The final release may invoke loader teardown; lease storage remains
- * registry-owned until RegistryFini. */
+/* Release one module-lease reference. An invalid or duplicate release returns
+ * INVALID_ARGUMENT without mutation. INTERNAL_ERROR on final unpin failure
+ * preserves the owner/lease state for retry. The final release may invoke
+ * loader teardown; lease storage remains registry-owned until RegistryFini. */
 XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
 {
     struct _XaveriusModuleLease *l = (struct _XaveriusModuleLease *)lease;
@@ -968,7 +968,7 @@ XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
      * instead of error. This allows retry after unpin failure without
      * double-release errors. */
     if (l->refcount == 0)
-        return XAVERIUS_REGISTRY_SUCCESS;
+        return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
 
     l->refcount--;
 

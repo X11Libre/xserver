@@ -2452,7 +2452,7 @@ xaverius_registry_owner_ref_released_once(void)
     XaveriusRegistryFini();
     assert(lease->refcount == 1);
     assert(owner->pin_count == 1);
-    assert(XaveriusModuleLeaseRetain(lease) == XAVERIUS_REGISTRY_INTERNAL_ERROR);
+    assert(XaveriusModuleLeaseRetain(lease) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
 
     /* Release the remaining holder's reference; this performs the final unpin. */
     assert(XaveriusModuleLeaseRelease(lease) == XAVERIUS_REGISTRY_SUCCESS);
@@ -3230,9 +3230,9 @@ xaverius_registry_lease_duplicate_release(void)
     assert(res == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->released);
 
-    /* Duplicate release is idempotent while the registry still owns storage. */
+    /* Duplicate release is invalid and must not mutate the lease. */
     res = XaveriusModuleLeaseRelease(lease);
-    assert(res == XAVERIUS_REGISTRY_SUCCESS);
+    assert(res == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
 
 XaveriusRegistryFini();
 }

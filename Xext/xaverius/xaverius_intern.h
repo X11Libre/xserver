@@ -479,10 +479,11 @@ void XaveriusModuleRoleFinalize(XaveriusModuleRole *role);
 XaveriusModuleLease *XaveriusModuleLeaseCreate(
     void *module_owner,
     XaveriusRegistryResult *out_result);
-/* Retain a role reference. Fails after the owner reference has been dropped. */
+/* Retain a role reference. Returns INVALID_ARGUMENT after owner shutdown or
+ * for an invalid lease; returns INTERNAL_ERROR on reference-count overflow. */
 XaveriusRegistryResult XaveriusModuleLeaseRetain(XaveriusModuleLease *lease);
-/* Release one reference; zero-refcount repeats are idempotent. Final unpin
- * failure preserves retryable owner/lease state. */
+/* Release one reference. Invalid/duplicate release returns INVALID_ARGUMENT;
+ * final unpin failure preserves retryable owner/lease state. */
 XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease);
 
 /* Finalize a ModuleRole during server shutdown: calls release_module_role
