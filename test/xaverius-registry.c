@@ -229,6 +229,9 @@ create_test_lease(void)
             assert(role->module_owner != test_fixture_owner);
         }
     }
+    if (test_fixture_module != NULL && test_fixture_module->owner != NULL) {
+        assert(test_fixture_module->owner->module_lease == NULL);
+    }
     if (test_fixture_module) {
         destroy_test_dummy_module(test_fixture_module);
         test_fixture_module = NULL;
@@ -3145,6 +3148,9 @@ ensure_test_fixture(void)
             xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
                 assert(role->module_owner != test_fixture_owner);
             }
+        }
+        if (test_fixture_module->owner != NULL) {
+            assert(test_fixture_module->owner->module_lease == NULL);
         }
         destroy_test_dummy_module(test_fixture_module);
         test_fixture_module = NULL;
