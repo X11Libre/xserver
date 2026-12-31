@@ -3406,6 +3406,26 @@ drmmode_connector_check_vrr_capable(uint32_t drm_fd, int connector_id)
     return FALSE;
 }
 
+static void
+drmmode_update_vrr_capable(ScrnInfoPtr pScrn)
+{
+    modesettingPtr ms = modesettingPTR(pScrn);
+    xf86CrtcConfigPtr config = XF86_CRTC_CONFIG_PTR(pScrn);
+    int i;
+
+    ms->is_connector_vrr_capable = FALSE;
+    for (i = 0; i < config->num_output; i++) {
+        drmmode_output_private_ptr drmmode_output = config->output[i]->driver_private;
+
+        if (drmmode_output->output_id == -1 || !drmmode_output->mode_output)
+            continue;
+
+        ms->is_connector_vrr_capable |=
+            drmmode_connector_check_vrr_capable(drmmode_output->drmmode->fd,
+                                                 drmmode_output->output_id);
+    }
+}
+
 static unsigned int
 drmmode_output_init(ScrnInfoPtr pScrn, drmmode_ptr drmmode, drmModeResPtr mode_res, int num, Bool dynamic, int crtcshift)
 {
@@ -4351,6 +4371,7 @@ out_free_res:
 
     drmModeFreeResources(mode_res);
 out:
+    drmmode_update_vrr_capable(scrn);
     RRGetInfo(xf86ScrnToScreen(scrn), TRUE);
 }
 
