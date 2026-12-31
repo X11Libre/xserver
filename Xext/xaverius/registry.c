@@ -687,9 +687,9 @@ void XaveriusRegistryFini(void)
         xorg_list_for_each_entry_safe(candidate, next_dev, &xaverius_physical_devices, list) {
             if (candidate->binding == NULL ||
                 candidate->binding->module_role == NULL ||
-                candidate->binding->module_role->quiesce_state ==
-                    XAVERIUS_MODULE_QUIESCE_SUCCESS &&
-                candidate->binding->module_role->exec_ref == 0) {
+                (candidate->binding->module_role->quiesce_state ==
+                     XAVERIUS_MODULE_QUIESCE_SUCCESS &&
+                 candidate->binding->module_role->exec_ref == 0)) {
                 dev = candidate;
                 xorg_list_del(&dev->list);
                 if (xaverius_physical_device_count > 0) {
