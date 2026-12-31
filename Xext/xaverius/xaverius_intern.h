@@ -91,6 +91,7 @@ struct _XaveriusModuleLease {
     uint64_t module_owner_generation; /* protects against owner-address reuse */
     bool owner_ref_released; /* owner's initial reference has been dropped exactly once */
     bool release_in_progress; /* serializes the final loader unpin outside the state lock */
+    uint32_t pending_role_creates; /* lease refs retained before role publication */
     bool released;          /* true after final owner+role release; freed at server shutdown */
     struct xorg_list list;  /* registry-owned allocation tracking */
 };
@@ -388,6 +389,7 @@ struct _XaveriusModuleRole {
     bool quiesce_in_progress;          /* serializes quiesce-hook polling */
     uint32_t quarantined;              /* role is quarantined */
     uint32_t finalized;                /* role hook has been called (for exact-once retry) */
+    bool finalization_in_progress;     /* serializes concurrent finalizers */
     uint32_t lease_released;            /* role lease reference was dropped before owner-unpin retry */
     uint32_t caller_refcount;          /* server-owned caller references */
     void (*retain_module_role)(XaveriusModuleRole *role);
