@@ -401,6 +401,7 @@ ms_tearfree_dri_flip(modesettingPtr ms, xf86CrtcPtr crtc, void *event,
     flipdata->state.pending_flips = 1;
     flipdata->state.submission_done = TRUE;
     flipdata->state.any_submitted = TRUE;
+    flipdata->state.reference_event_required = TRUE;
     flipdata->event_handler = pageflip_handler;
     flipdata->abort_handler = pageflip_abort;
 
@@ -465,6 +466,7 @@ ms_do_pageflip(ScreenPtr screen,
     flipdata->screen = screen;
     flipdata->event_handler = pageflip_handler;
     flipdata->abort_handler = pageflip_abort;
+    flipdata->state.reference_event_required = ref_crtc != NULL;
 
     /*
      * Take a local reference on flipdata.
