@@ -125,6 +125,8 @@ void LoaderClose(void);
 
 ModuleDescPtr LoadModule(const char *, void *, const XF86ModReqInfo *, int *);
 ModuleDescPtr DuplicateModule(ModuleDescPtr mod, ModuleDescPtr parent);
+void UnloadModule(ModuleDescPtr mod);
+void UnloadSubModule(ModuleDescPtr mod);
 void UnloadDriver(ModuleDescPtr);
 
 /*
