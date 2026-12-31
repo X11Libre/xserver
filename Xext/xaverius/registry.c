@@ -380,7 +380,14 @@ bool XaveriusRegistryBeginModuleRoleShutdown(void)
     if (!LoaderIterateModuleOwners(xaverius_registry_module_owner_lease_cleanup, NULL))
         return false;
 
-    bool all_empty =
+    bool all_empty;
+    char **preference_keys = NULL;
+    uint32_t preference_count = 0;
+
+    if (!xaverius_module_role_state_lock()) {
+        return false;
+    }
+    all_empty =
         xorg_list_is_empty(&xaverius_physical_devices) &&
         xorg_list_is_empty(&xaverius_tombstones) &&
         xorg_list_is_empty(&xaverius_module_roles) &&
@@ -391,19 +398,23 @@ bool XaveriusRegistryBeginModuleRoleShutdown(void)
         xaverius_module_role_count == 0 &&
         xaverius_discovery_source_count == 0 &&
         xaverius_observation_count == 0;
+    xaverius_module_role_state_unlock();
 
     if (all_empty && xaverius_registry_free_module_leases()) {
-        if (xaverius_binding_preference_owner_keys != NULL)
-        {
-            for (uint32_t i = 0; i < xaverius_binding_preference_count; i++)
-                free(xaverius_binding_preference_owner_keys[i]);
-            free(xaverius_binding_preference_owner_keys);
-            xaverius_binding_preference_owner_keys = NULL;
-            xaverius_binding_preference_count = 0;
+        if (!xaverius_module_role_state_lock()) {
+            return false;
         }
-
+        preference_keys = xaverius_binding_preference_owner_keys;
+        preference_count = xaverius_binding_preference_count;
+        xaverius_binding_preference_owner_keys = NULL;
+        xaverius_binding_preference_count = 0;
         xaverius_registry_initialized = false;
         xaverius_registry_shutdown = false;
+        xaverius_module_role_state_unlock();
+        for (uint32_t i = 0; i < preference_count; i++) {
+            free(preference_keys[i]);
+        }
+        free(preference_keys);
     }
 
     return any_finalized;
@@ -705,7 +716,14 @@ void XaveriusRegistryFini(void)
     if (!LoaderIterateModuleOwners(xaverius_registry_module_owner_lease_cleanup, NULL))
         return;
 
-    bool all_empty =
+    bool all_empty;
+    char **preference_keys = NULL;
+    uint32_t preference_count = 0;
+
+    if (!xaverius_module_role_state_lock()) {
+        return;
+    }
+    all_empty =
         xorg_list_is_empty(&xaverius_physical_devices) &&
         xorg_list_is_empty(&xaverius_tombstones) &&
         xorg_list_is_empty(&xaverius_module_roles) &&
@@ -716,19 +734,22 @@ void XaveriusRegistryFini(void)
         xaverius_module_role_count == 0 &&
         xaverius_discovery_source_count == 0 &&
         xaverius_observation_count == 0;
+    xaverius_module_role_state_unlock();
 
     if (all_empty && xaverius_registry_free_module_leases()) {
-        /* Free the copied preference strings and array */
-        if (xaverius_binding_preference_owner_keys != NULL)
-        {
-            for (uint32_t i = 0; i < xaverius_binding_preference_count; i++)
-                free(xaverius_binding_preference_owner_keys[i]);
-            free(xaverius_binding_preference_owner_keys);
-            xaverius_binding_preference_owner_keys = NULL;
-            xaverius_binding_preference_count = 0;
+        if (!xaverius_module_role_state_lock()) {
+            return;
         }
-
+        preference_keys = xaverius_binding_preference_owner_keys;
+        preference_count = xaverius_binding_preference_count;
+        xaverius_binding_preference_owner_keys = NULL;
+        xaverius_binding_preference_count = 0;
         xaverius_registry_initialized = false;
+        xaverius_module_role_state_unlock();
+        for (uint32_t i = 0; i < preference_count; i++) {
+            free(preference_keys[i]);
+        }
+        free(preference_keys);
     }
 }
 
