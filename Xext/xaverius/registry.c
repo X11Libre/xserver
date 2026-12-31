@@ -1489,11 +1489,13 @@ xaverius_module_role_finalize_internal(struct _XaveriusModuleRole *r, bool reser
     if (r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
         r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS ||
         r->exec_ref != 0 || r->caller_refcount != 0) {
+        r->finalization_in_progress = false;
         r->quarantined = 1;
         xaverius_module_role_state_unlock();
         return XAVERIUS_REGISTRY_UNAVAILABLE;
     }
     if (r->module_lease == NULL && r->module_owner != NULL) {
+        r->finalization_in_progress = false;
         r->quarantined = 1;
         xaverius_module_role_state_unlock();
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
