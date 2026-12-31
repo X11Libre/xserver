@@ -5632,50 +5632,6 @@ drmmode_update_kms_state(drmmode_ptr drmmode)
         drmmode_crtc->link_retrain_pending = FALSE;
     }
 
-    /* Try to re-set the mode on all the connectors with a BAD link-state:
-     * This may happen if a link degrades and a new modeset is necessary, using
-     * different link-training parameters. If the kernel found that the current
-     * mode is not achievable anymore, it should have pruned the mode before
-     * sending the hotplug event. Try to re-set the currently-set mode to keep
-     * the display alive, this will fail if the mode has been pruned.
-     * In any case, we will send randr events for the Desktop Environment to
-     * deal with it, if it wants to.
-     */
-    for (i = 0; i < config->num_output; i++) {
-        xf86OutputPtr output = config->output[i];
-        drmmode_output_private_ptr drmmode_output = output->driver_private;
-
-        drmmode_output_detect(output);
-        if (drmmode_output->output_id == -1 || !drmmode_output->mode_output)
-            continue;
-
-        /* Get an updated view of the properties for the current connector and
-         * look for the link-status property
-         */
-        for (j = 0; j < drmmode_output->num_props; j++) {
-            drmmode_prop_ptr p = &drmmode_output->props[j];
-
-            if (!strcmp(p->mode_prop->name, "link-status")) {
-                if (p->value == DRM_MODE_LINK_STATUS_BAD) {
-                    xf86CrtcPtr crtc = output->crtc;
-                    if (!crtc)
-                        continue;
-
-                    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
-                    drmmode_crtc->link_retrain_pending = TRUE;
-                    xf86DrvMsg(scrn->scrnIndex, X_WARNING,
-                               "hotplug event: connector %u's link-state is BAD; "
-                               "scheduling a modeset retry\n",
-                               drmmode_output->mode_output->connector_id);
-                }
-                break;
-            }
-        }
-    }
-
-    for (i = 0; i < config->num_crtc; i++)
-        drmmode_crtc_try_link_retrain(config->crtc[i]);
-
     mode_res = drmModeGetResources(drmmode->fd);
     if (!mode_res)
         goto out;
@@ -5742,6 +5698,50 @@ out_free_res:
 
     drmModeFreeResources(mode_res);
 out:
+    /* Try to re-set the mode on all the connectors with a BAD link-state:
+     * This may happen if a link degrades and a new modeset is necessary, using
+     * different link-training parameters. If the kernel found that the current
+     * mode is not achievable anymore, it should have pruned the mode before
+     * sending the hotplug event. Try to re-set the currently-set mode to keep
+     * the display alive, this will fail if the mode has been pruned.
+     * In any case, we will send randr events for the Desktop Environment to
+     * deal with it, if it wants to.
+     */
+    for (i = 0; i < config->num_output; i++) {
+        xf86OutputPtr output = config->output[i];
+        drmmode_output_private_ptr drmmode_output = output->driver_private;
+
+        drmmode_output_detect(output);
+        if (drmmode_output->output_id == -1 || !drmmode_output->mode_output)
+            continue;
+
+        /* Get an updated view of the properties for the current connector and
+         * look for the link-status property
+         */
+        for (j = 0; j < drmmode_output->num_props; j++) {
+            drmmode_prop_ptr p = &drmmode_output->props[j];
+
+            if (!strcmp(p->mode_prop->name, "link-status")) {
+                if (p->value == DRM_MODE_LINK_STATUS_BAD) {
+                    xf86CrtcPtr crtc = output->crtc;
+                    if (!crtc)
+                        continue;
+
+                    drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+                    drmmode_crtc->link_retrain_pending = TRUE;
+                    xf86DrvMsg(scrn->scrnIndex, X_WARNING,
+                               "hotplug event: connector %u's link-state is BAD; "
+                               "scheduling a modeset retry\n",
+                               drmmode_output->mode_output->connector_id);
+                }
+                break;
+            }
+        }
+    }
+
+    for (i = 0; i < config->num_crtc; i++)
+        drmmode_crtc_try_link_retrain(config->crtc[i]);
+
     RRGetInfo(xf86ScrnToScreen(scrn), TRUE);
 }
 
