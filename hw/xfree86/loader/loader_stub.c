@@ -29,6 +29,9 @@
 #include "loader.h"
 #include "loaderProcs.h"
 
+void UnloadModule(ModuleDescPtr mod);
+void UnloadSubModule(ModuleDescPtr mod);
+
 const ModuleVersions LoaderVersionInfo = {
     XORG_VERSION_CURRENT,
     ABI_ANSIC_VERSION,
