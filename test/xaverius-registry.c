@@ -12,6 +12,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <pthread.h>
 
 #include "dix/dix_priv.h"
 #include "dix/resource_priv.h"
@@ -353,6 +354,105 @@ xaverius_module_lease_invalid_handle(void)
 
     assert(XaveriusModuleRoleCreate(&desc, NULL) == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
     XaveriusRegistryFini();
+}
+
+struct module_role_exec_ref_test_state {
+    pthread_mutex_t mutex;
+    pthread_cond_t cond;
+    XaveriusModuleRole *role;
+    bool acquired;
+    bool failed;
+    bool release;
+};
+
+static void *
+module_role_exec_ref_test_worker(void *arg)
+{
+    struct module_role_exec_ref_test_state *state = arg;
+
+    if (!XaveriusModuleRoleAcquireExecRef(state->role)) {
+        pthread_mutex_lock(&state->mutex);
+        state->failed = true;
+        pthread_cond_signal(&state->cond);
+        pthread_mutex_unlock(&state->mutex);
+        return NULL;
+    }
+
+    pthread_mutex_lock(&state->mutex);
+    state->acquired = true;
+    pthread_cond_signal(&state->cond);
+    while (!state->release) {
+        pthread_cond_wait(&state->cond, &state->mutex);
+    }
+    pthread_mutex_unlock(&state->mutex);
+
+    XaveriusModuleRoleReleaseExecRef(state->role);
+    return NULL;
+}
+
+static void
+xaverius_module_role_exec_ref_close_race(void)
+{
+    XaveriusModuleRoleDescriptor desc;
+    XaveriusModuleRole *role = NULL;
+    struct module_role_exec_ref_test_state state = { 0 };
+    pthread_t worker;
+    XaveriusModuleQuiescenceResult qr;
+    int quiesce_calls = test_quiesce_calls;
+
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1,
+        .ddx_binding_preference_owner_keys = NULL,
+        .ddx_binding_preference_count = 0
+    }) == true);
+
+    make_valid_desc(&desc, "permanent-exec-ref");
+    desc.module_lease = NULL;
+    assert(XaveriusModuleRoleCreate(&desc, &role) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(role != NULL);
+
+    assert(pthread_mutex_init(&state.mutex, NULL) == 0);
+    assert(pthread_cond_init(&state.cond, NULL) == 0);
+    state.role = role;
+    assert(pthread_create(&worker, NULL, module_role_exec_ref_test_worker, &state) == 0);
+
+    pthread_mutex_lock(&state.mutex);
+    while (!state.acquired && !state.failed) {
+        pthread_cond_wait(&state.cond, &state.mutex);
+    }
+    pthread_mutex_unlock(&state.mutex);
+    assert(state.acquired);
+    assert(!state.failed);
+
+    XaveriusRegistryBeginShutdown();
+    XaveriusModuleRoleAdmissionClose(role);
+    assert(!XaveriusModuleRoleAcquireExecRef(role));
+
+    /* The quiesce hook must run even while an accepted callback is active.
+     * Its SUCCESS is held as PENDING until the execution reference drains. */
+    qr = XaveriusModuleRoleQuiesce(role);
+    assert(qr == XAVERIUS_MODULE_QUIESCE_PENDING);
+    assert(test_quiesce_calls == quiesce_calls + 1);
+
+    pthread_mutex_lock(&state.mutex);
+    state.release = true;
+    pthread_cond_signal(&state.cond);
+    pthread_mutex_unlock(&state.mutex);
+    assert(pthread_join(worker, NULL) == 0);
+    assert(role->exec_ref == 0);
+
+    /* A successful quiesce is terminal; do not call the DDX hook a second time. */
+    qr = XaveriusModuleRoleQuiesce(role);
+    assert(qr == XAVERIUS_MODULE_QUIESCE_SUCCESS);
+    assert(test_quiesce_calls == quiesce_calls + 1);
+
+    assert(XaveriusModuleRoleRelease(role, role->role_generation) == XAVERIUS_REGISTRY_SUCCESS);
+    assert(XaveriusRegistryFinalizeModuleRoleShutdown(role) == XAVERIUS_REGISTRY_SUCCESS);
+    XaveriusRegistryFini();
+
+    pthread_cond_destroy(&state.cond);
+    pthread_mutex_destroy(&state.mutex);
 }
 
 static void
@@ -3829,6 +3929,7 @@ xaverius_registry_test(void)
     static const testfunc_t testfuncs[] = {
         xaverius_module_role_descriptor_validation,
     xaverius_module_lease_invalid_handle,
+        xaverius_module_role_exec_ref_close_race,
         xaverius_identity_comparison,
         xaverius_ordering_key,
         xaverius_module_role_ownership,

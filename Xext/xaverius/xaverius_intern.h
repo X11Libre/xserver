@@ -383,6 +383,7 @@ struct _XaveriusModuleRole {
     uint32_t quiesce_state;            /* PENDING / SUCCESS / FAILURE */
     uint32_t exec_ref;                 /* active callback-execution references */
     uint32_t callback_admission_open;  /* callback admission gate */
+    bool quiesce_in_progress;          /* serializes quiesce-hook polling */
     uint32_t quarantined;              /* role is quarantined */
     uint32_t finalized;                /* role hook has been called (for exact-once retry) */
     uint32_t lease_released;            /* role lease reference was dropped before owner-unpin retry */

@@ -7,6 +7,8 @@
 #include <dix-config.h>
 
 #include <string.h>
+#include <stdlib.h>
+#include <pthread.h>
 
 #include "include/dix.h"
 #include "include/dixstruct.h"
@@ -16,6 +18,27 @@
 
 #include "xaverius_intern.h"
 #include "xaverius_priv.h"
+
+/* Callback admission and execution references may be touched by DDX
+ * worker threads while shutdown runs on the server thread. Keep their state
+ * transitions serialized; never hold this lock while calling a DDX hook. */
+static pthread_mutex_t xaverius_module_role_state_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void
+xaverius_module_role_state_lock(void)
+{
+    if (pthread_mutex_lock(&xaverius_module_role_state_mutex) != 0) {
+        abort();
+    }
+}
+
+static void
+xaverius_module_role_state_unlock(void)
+{
+    if (pthread_mutex_unlock(&xaverius_module_role_state_mutex) != 0) {
+        abort();
+    }
+}
 
 /* Forward declarations for internal functions */
 static XaveriusObservation *
@@ -456,7 +479,6 @@ void XaveriusRegistryFini(void)
      * callback_admission_open is also cleared (checked by AcquireExecRef). */
     xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
         XaveriusModuleRoleAdmissionClose(role);
-        role->admission = XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED;
     }
 
     /* Step 2: Stop discovery sources — release discovery source records
@@ -477,14 +499,9 @@ void XaveriusRegistryFini(void)
      * retained bindings/devices still reference them. */
     xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
         XaveriusModuleQuiescenceResult qr = XaveriusModuleRoleQuiesce(role);
-        if (qr == XAVERIUS_MODULE_QUIESCE_SUCCESS)
-            role->quiesce_state = XAVERIUS_MODULE_QUIESCE_SUCCESS;
-        else if (qr == XAVERIUS_MODULE_QUIESCE_FAILURE)
-            role->quiesce_state = XAVERIUS_MODULE_QUIESCE_FAILURE;
-        /* PENDING/ACTIVE: leave state unchanged — role is retained.
-         * Quarantine PENDING/FAILURE roles immediately. */
-        if (role->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS)
+        if (qr != XAVERIUS_MODULE_QUIESCE_SUCCESS) {
             XaveriusModuleRoleQuarantine(role);
+        }
     }
 
     /* Step 4: Release devices/bindings only for successfully quiesced roles.
@@ -837,6 +854,7 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(
     role->quiesce_state = XAVERIUS_MODULE_QUIESCE_ACTIVE;
     role->exec_ref = 0;
     role->callback_admission_open = 1;
+    role->quiesce_in_progress = false;
     role->quarantined = 0;
     role->finalized = 0;
     role->lease_released = 0;
@@ -851,46 +869,52 @@ XaveriusRegistryResult XaveriusModuleRoleCreate(
     return XAVERIUS_REGISTRY_SUCCESS;
 }
 XaveriusRegistryResult XaveriusModuleRoleRetain(XaveriusModuleRole *role,
-                                                 uint64_t role_generation)
+                                                  uint64_t role_generation)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
+    XaveriusRegistryResult result = XAVERIUS_REGISTRY_SUCCESS;
 
-    if (r == NULL)
+    if (r == NULL) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-
-    if (r->role_generation != role_generation)
+    }
+    if (r->role_generation != role_generation) {
         return XAVERIUS_REGISTRY_STALE_GENERATION;
+    }
 
-    /* Admission closed: reject new role references after shutdown/drain. */
-    if (r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED)
-        return XAVERIUS_REGISTRY_UNAVAILABLE;
-
-    /* Refcount overflow protection. */
-    if (r->caller_refcount == UINT32_MAX)
-        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
-
-    /* Server-owned caller reference. DDX hook is NOT called here —
-     * it was called exactly once at role creation. */
-    r->caller_refcount++;
-    return XAVERIUS_REGISTRY_SUCCESS;
+    xaverius_module_role_state_lock();
+    if (r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_OPEN ||
+        r->callback_admission_open == 0 || r->quarantined) {
+        result = XAVERIUS_REGISTRY_UNAVAILABLE;
+    } else if (r->caller_refcount == UINT32_MAX) {
+        result = XAVERIUS_REGISTRY_INTERNAL_ERROR;
+    } else {
+        r->caller_refcount++;
+    }
+    xaverius_module_role_state_unlock();
+    return result;
 }
 
 XaveriusRegistryResult XaveriusModuleRoleRelease(XaveriusModuleRole *role,
                                                   uint64_t role_generation)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
+    XaveriusRegistryResult result = XAVERIUS_REGISTRY_SUCCESS;
 
-    if (r == NULL)
+    if (r == NULL) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-
-    if (r->role_generation != role_generation)
+    }
+    if (r->role_generation != role_generation) {
         return XAVERIUS_REGISTRY_STALE_GENERATION;
+    }
 
-    if (r->caller_refcount == 0)
-        return XAVERIUS_REGISTRY_DOUBLE_RELEASE;
-
-    r->caller_refcount--;
-    return XAVERIUS_REGISTRY_SUCCESS;
+    xaverius_module_role_state_lock();
+    if (r->caller_refcount == 0) {
+        result = XAVERIUS_REGISTRY_DOUBLE_RELEASE;
+    } else {
+        r->caller_refcount--;
+    }
+    xaverius_module_role_state_unlock();
+    return result;
 }
 
 /* ---- Module-lease ownership path (Stage 2) ---- */
@@ -987,12 +1011,21 @@ const XaveriusModuleLease *XaveriusModuleRoleLease(XaveriusModuleRole *role)
 bool XaveriusModuleRoleAcquireExecRef(XaveriusModuleRole *role)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
+    bool acquired = false;
 
-    if (r == NULL || r->quarantined || r->callback_admission_open == 0)
+    if (r == NULL) {
         return false;
+    }
 
-    r->exec_ref++;
-    return true;
+    xaverius_module_role_state_lock();
+    if (r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN &&
+        r->callback_admission_open != 0 && !r->quarantined &&
+        r->exec_ref != UINT32_MAX) {
+        r->exec_ref++;
+        acquired = true;
+    }
+    xaverius_module_role_state_unlock();
+    return acquired;
 }
 
 /* Release a callback-execution reference after XaveriusBackendCompletionDispatch
@@ -1001,24 +1034,31 @@ void XaveriusModuleRoleReleaseExecRef(XaveriusModuleRole *role)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
 
-    if (r == NULL || r->exec_ref == 0)
+    if (r == NULL) {
         return;
+    }
 
-    r->exec_ref--;
+    xaverius_module_role_state_lock();
+    if (r->exec_ref > 0) {
+        r->exec_ref--;
+    }
+    xaverius_module_role_state_unlock();
 }
 
-/* Close admission for callbacks. Atomically marks the role as not accepting
- * new callbacks; does not cancel accepted operations. */
+/* Close admission for callbacks. This is serialized with AcquireExecRef so a
+ * callback either acquires its execution reference before close or is rejected. */
 void XaveriusModuleRoleAdmissionClose(XaveriusModuleRole *role)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
 
-    if (r == NULL)
+    if (r == NULL) {
         return;
+    }
 
-    /* Atomically close both gates: public role references and callback admission. */
+    xaverius_module_role_state_lock();
     r->admission = XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED;
     r->callback_admission_open = 0;
+    xaverius_module_role_state_unlock();
 }
 
 #pragma GCC diagnostic push
@@ -1026,72 +1066,56 @@ void XaveriusModuleRoleAdmissionClose(XaveriusModuleRole *role)
 XaveriusModuleQuiescenceResult XaveriusModuleRoleQuiesce(XaveriusModuleRole *role)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
+    XaveriusModuleQuiescenceResult qr;
+    XaveriusModuleQuiescenceResult result;
 
-    if (r == NULL || r->quiesce_module_role == NULL)
+    if (r == NULL || r->quiesce_module_role == NULL) {
         return XAVERIUS_MODULE_QUIESCE_FAILURE;
-
-    /* Permanent roles (module_lease == NULL) can only quiesce after
-     * registry shutdown has been initiated via XaveriusRegistryBeginShutdown().
-     * This enforces the normative ordering: permanent roles remain active
-     * until registry shutdown sequence begins. */
-    if (r->module_lease == NULL && !xaverius_registry_shutdown)
+    }
+    if (r->module_lease == NULL && !xaverius_registry_shutdown) {
         return XAVERIUS_MODULE_QUIESCE_FAILURE;
+    }
 
-    /* Quiescence requires admission to be closed first (drain preconditions).
-     * If admission is still open, new refs could arrive; quiescence is not stable. */
-    if (r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN)
+    xaverius_module_role_state_lock();
+    if (r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
+        r->callback_admission_open != 0) {
+        xaverius_module_role_state_unlock();
         return XAVERIUS_MODULE_QUIESCE_UNAVAILABLE;
-
-    /* Quiescence SUCCESS requires no active callback executions.
-     * If exec_ref > 0, the role is still in use and cannot quiesce successfully.
-     * Caller references (binding lifetime) do not block quiescence;
-     * they only block finalization. */
-    if (r->exec_ref > 0)
+    }
+    if (r->quiesce_state == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
+        result = r->exec_ref == 0 ? XAVERIUS_MODULE_QUIESCE_SUCCESS :
+                                   XAVERIUS_MODULE_QUIESCE_PENDING;
+        xaverius_module_role_state_unlock();
+        return result;
+    }
+    if (r->quiesce_in_progress) {
+        xaverius_module_role_state_unlock();
         return XAVERIUS_MODULE_QUIESCE_PENDING;
+    }
+    r->quiesce_in_progress = true;
+    xaverius_module_role_state_unlock();
 
-    /* Returns PENDING/SUCCESS/FAILURE. */
-    XaveriusModuleQuiescenceResult qr = r->quiesce_module_role(r);
+    /* The hook must run even while execution references are outstanding: it
+     * closes DDX-side admission and drains workers. Never hold the state lock
+     * across this module callback. */
+    qr = r->quiesce_module_role(r);
 
+    xaverius_module_role_state_lock();
+    r->quiesce_in_progress = false;
     if (qr == XAVERIUS_MODULE_QUIESCE_SUCCESS) {
         r->quiesce_state = XAVERIUS_MODULE_QUIESCE_SUCCESS;
-        /* After a fresh quiesce SUCCESS:
-         * - If there are NO dependent refs (no exec_ref, no caller refs,
-         *   and no devices/bindings referencing this role), the role may
-         *   leave quarantine and become finalizable.
-         * - If there ARE dependent refs, the role must be quarantined to
-         *   prevent premature finalization while bindings still reference it. */
-        if (r->exec_ref == 0 && r->caller_refcount == 0) {
-            bool has_dependent = false;
-            XaveriusPhysicalDevice *dev;
-            xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
-                if (dev->binding != NULL &&
-                    dev->binding->module_role == r) {
-                    has_dependent = true;
-                    break;
-                }
-            }
-            if (!has_dependent) {
-                xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
-                    if (dev->binding != NULL &&
-                        dev->binding->module_role == r) {
-                        has_dependent = true;
-                        break;
-                    }
-                }
-            }
-            if (has_dependent) {
-                /* Dependent refs exist: quarantine to prevent finalization
-                 * until they are released. */
-                r->quarantined = 1;
-            } else {
-                r->quarantined = 0;
-            }
-        }
-    } else if (qr == XAVERIUS_MODULE_QUIESCE_FAILURE) {
+        result = r->exec_ref == 0 ? XAVERIUS_MODULE_QUIESCE_SUCCESS :
+                                   XAVERIUS_MODULE_QUIESCE_PENDING;
+    } else if (qr == XAVERIUS_MODULE_QUIESCE_PENDING) {
+        r->quiesce_state = XAVERIUS_MODULE_QUIESCE_PENDING;
+        result = XAVERIUS_MODULE_QUIESCE_PENDING;
+    } else {
         r->quiesce_state = XAVERIUS_MODULE_QUIESCE_FAILURE;
+        r->quarantined = 1;
+        result = XAVERIUS_MODULE_QUIESCE_FAILURE;
     }
-    /* PENDING/ACTIVE: leave state unchanged — role is retained. */
-    return qr;
+    xaverius_module_role_state_unlock();
+    return result;
 }
 #pragma GCC diagnostic pop
 
@@ -1102,99 +1126,80 @@ void XaveriusModuleRoleQuarantine(XaveriusModuleRole *role)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
 
-    if (r == NULL)
+    if (r == NULL) {
         return;
-
+    }
+    xaverius_module_role_state_lock();
     r->quarantined = 1;
+    xaverius_module_role_state_unlock();
 }
 
 void XaveriusModuleRoleFinalize(XaveriusModuleRole *role)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
+    struct _XaveriusPhysicalDevice *dev;
+    bool has_dependent = false;
+    bool call_release = false;
 
-    if (r == NULL)
+    if (r == NULL) {
         return;
+    }
 
-    /* A quarantined role cannot be finalized; it is retained until server
-     * shutdown or a later proven-safe retirement. */
-    if (r->quarantined)
+    xaverius_module_role_state_lock();
+    if (r->quarantined || r->module_lease != NULL || r->module_owner != NULL ||
+        r->exec_ref != 0 || r->caller_refcount != 0 ||
+        r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
+        r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS) {
+        xaverius_module_role_state_unlock();
         return;
+    }
+    xaverius_module_role_state_unlock();
 
-    /* A role with a module lease cannot be finalized via the legacy void
-     * API; lease release must go through XaveriusRegistryFinalizeModuleRoleShutdown()
-     * which handles lease ownership and retry. This prevents leaking the
-     * role-owned lease reference. */
-    if (r->module_lease != NULL)
-        return;
-
-    /* A role with active callback-execution references cannot be finalized;
-     * DDX backend code may still be executing. */
-    if (r->exec_ref > 0)
-        return;
-
-    /* A role with outstanding caller references cannot be finalized;
-     * caller handles must be released first. */
-    if (r->caller_refcount > 0)
-        return;
-
-    /* Admission must be closed before finalization; new role references
-     * must not be accepted after this point. */
-    if (r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN)
-        return;
-
-    /* Quiescence must have succeeded; finalization is not allowed for
-     * PENDING/FAILURE/ACTIVE roles. */
-    if (r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS)
-        return;
-
-    /* Check for dependent references: any device/tombstone with a binding
-     * pointing to this role means the role cannot be finalized yet. */
-    XaveriusPhysicalDevice *dev;
     xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
-        if (dev->binding != NULL && dev->binding->module_role == r)
-            return;
+        if (dev->binding != NULL && dev->binding->module_role == r) {
+            has_dependent = true;
+            break;
+        }
     }
-    xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
-        if (dev->binding != NULL && dev->binding->module_role == r)
-            return;
+    if (!has_dependent) {
+        xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
+            if (dev->binding != NULL && dev->binding->module_role == r) {
+                has_dependent = true;
+                break;
+            }
+        }
     }
-
-    /* Finalization releases the module owner's original role reference via
-     * the role hook and frees server-owned role storage. The caller (module
-     * owner/registry shutdown path) is responsible for invoking this exactly
-     * once after all binding references have been released.
-     * NOTE: Lease release is now handled by XaveriusRegistryFinalizeModuleRoleShutdown(). */
-    /* Call release_module_role exactly once (retry-safe). */
-    if (!r->finalized && r->release_module_role != NULL) {
-        r->release_module_role(r);
-        r->finalized = 1;
-    }
-
-    /* Permanent roles have no module owner or loader lease. */
-    if (r->module_owner != NULL) {
-        r->quarantined = 1;
+    if (has_dependent) {
+        XaveriusModuleRoleQuarantine(role);
         return;
     }
 
+    xaverius_module_role_state_lock();
+    if (r->quarantined || r->exec_ref != 0 || r->caller_refcount != 0 ||
+        r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
+        r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS ||
+        r->module_lease != NULL || r->module_owner != NULL) {
+        xaverius_module_role_state_unlock();
+        return;
+    }
+    if (!r->finalized) {
+        r->finalized = 1;
+        call_release = true;
+    }
+    xaverius_module_role_state_unlock();
+
+    if (call_release) {
+        r->release_module_role(r);
+    }
     if (!xorg_list_is_empty(&r->list)) {
         xorg_list_del(&r->list);
-        if (xaverius_module_role_count > 0)
+        if (xaverius_module_role_count > 0) {
             xaverius_module_role_count--;
+        }
     }
-
     free(r->owner_key);
     free(r);
 }
-
-/* Finalizes a ModuleRole during server shutdown: calls release_module_role
- * once while the lease is held, then releases the role's lease reference.
- * On role-reference release failure, retains the closed role/lease record.
- * If the final owner unpin fails, retains the role with lease_released set so
- * retry does not drop the same role reference twice or re-call the role hook.
- * Returns INVALID_ARGUMENT if role is NULL; INTERNAL_ERROR if lease release
- * fails (role/lease record preserved for retry); UNAVAILABLE if dependent
- * references (devices/bindings) still exist. */
-
 
 XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     XaveriusModuleRole *role)
@@ -1203,101 +1208,97 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     XaveriusRegistryResult lease_result;
     ModuleOwnerPtr module_owner;
     XaveriusModuleLease *module_lease;
+    struct _XaveriusPhysicalDevice *dev;
+    bool has_dependent = false;
+    bool call_release = false;
 
-    if (r == NULL)
+    if (r == NULL) {
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
-
-    /* Admission must be closed before finalization; new role references
-     * must not be accepted after this point. */
-    if (r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN) {
-        r->quarantined = 1;
-        return XAVERIUS_REGISTRY_UNAVAILABLE;
     }
 
-    /* Quiescence must have succeeded; finalization is not allowed for
-     * PENDING/FAILURE/ACTIVE roles. */
-    if (r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS) {
+    xaverius_module_role_state_lock();
+    if (r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
+        r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS ||
+        r->exec_ref != 0 || r->caller_refcount != 0) {
         r->quarantined = 1;
+        xaverius_module_role_state_unlock();
         return XAVERIUS_REGISTRY_UNAVAILABLE;
     }
-
-    /* A role with active callback-execution references cannot be finalized;
-     * DDX backend code may still be executing. */
-    if (r->exec_ref > 0) {
+    if (r->module_lease == NULL && r->module_owner != NULL) {
         r->quarantined = 1;
-        return XAVERIUS_REGISTRY_UNAVAILABLE;
+        xaverius_module_role_state_unlock();
+        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
     }
+    xaverius_module_role_state_unlock();
 
-    /* A role with outstanding caller references cannot be finalized;
-     * caller handles must be released first. */
-    if (r->caller_refcount > 0) {
-        r->quarantined = 1;
-        return XAVERIUS_REGISTRY_UNAVAILABLE;
-    }
-
-    /* Check for dependent references: any device/tombstone with a binding
-     * pointing to this role means the role cannot be finalized yet. */
-    XaveriusPhysicalDevice *dev;
     xorg_list_for_each_entry(dev, &xaverius_physical_devices, list) {
         if (dev->binding != NULL && dev->binding->module_role == r) {
-            r->quarantined = 1;
-            return XAVERIUS_REGISTRY_UNAVAILABLE;
+            has_dependent = true;
+            break;
         }
     }
-    xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
-        if (dev->binding != NULL && dev->binding->module_role == r) {
-            r->quarantined = 1;
-            return XAVERIUS_REGISTRY_UNAVAILABLE;
+    if (!has_dependent) {
+        xorg_list_for_each_entry(dev, &xaverius_tombstones, list) {
+            if (dev->binding != NULL && dev->binding->module_role == r) {
+                has_dependent = true;
+                break;
+            }
         }
     }
+    if (has_dependent) {
+        XaveriusModuleRoleQuarantine(role);
+        return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
 
-    /* No dependent references — if role was quarantined, it's now safe to clear
-     * quarantine and proceed with finalization. */
-    if (r->quarantined)
-        r->quarantined = 0;
-
-    /* Call release_module_role exactly once while the lease is still held.
-     * On retry (after lease release failure), skip the role hook since
-     * it was already called on the first attempt. */
-    if (!r->finalized && r->release_module_role != NULL) {
-        r->release_module_role(r);
+    xaverius_module_role_state_lock();
+    if (r->admission != XAVERIUS_MODULE_ROLE_ADMISSION_CLOSED ||
+        r->quiesce_state != XAVERIUS_MODULE_QUIESCE_SUCCESS ||
+        r->exec_ref != 0 || r->caller_refcount != 0 ||
+        (r->module_lease == NULL && r->module_owner != NULL)) {
+        r->quarantined = 1;
+        xaverius_module_role_state_unlock();
+        return XAVERIUS_REGISTRY_UNAVAILABLE;
+    }
+    r->quarantined = 0;
+    if (!r->finalized) {
         r->finalized = 1;
+        call_release = true;
     }
-
     module_owner = r->module_owner;
     module_lease = r->module_lease;
+    xaverius_module_role_state_unlock();
 
-    if (module_lease != NULL) {
-        /* Drop this role's lease reference once. If the final owner unpin
-         * fails later, retain the role record and retry only the owner ref. */
-        if (!r->lease_released) {
-            lease_result = XaveriusModuleLeaseRelease(module_lease);
-            if (lease_result != XAVERIUS_REGISTRY_SUCCESS) {
-                r->quarantined = 1;
-                return lease_result;
-            }
-            r->lease_released = 1;
+    /* This hook is infallible and nonblocking; never invoke it under the
+     * callback-state lock. It runs once while the role lease is still held. */
+    if (call_release) {
+        r->release_module_role(r);
+    }
+
+    if (module_lease != NULL && !r->lease_released) {
+        lease_result = XaveriusModuleLeaseRelease(module_lease);
+        if (lease_result != XAVERIUS_REGISTRY_SUCCESS) {
+            XaveriusModuleRoleQuarantine(role);
+            return lease_result;
         }
-    } else if (module_owner != NULL) {
-        r->quarantined = 1;
-        return XAVERIUS_REGISTRY_INTERNAL_ERROR;
+        r->lease_released = 1;
     }
 
     if (!xorg_list_is_empty(&r->list)) {
         xorg_list_del(&r->list);
-        if (xaverius_module_role_count > 0)
+        if (xaverius_module_role_count > 0) {
             xaverius_module_role_count--;
+        }
     }
 
     /* The final owner release may destroy ModuleOwner. If it fails, restore
-     * the role to the registry so this call can be retried without dropping
-     * the same role lease reference twice. */
+     * the role record so the owner reference can be retried without repeating
+     * release_module_role or dropping the role lease reference again. */
     if (module_lease != NULL && module_owner != NULL) {
         lease_result = xaverius_module_owner_release_if_final(module_owner, module_lease);
         if (lease_result != XAVERIUS_REGISTRY_SUCCESS) {
             xorg_list_append(&r->list, &xaverius_module_roles);
             xaverius_module_role_count++;
-            r->quarantined = 1;
+            XaveriusModuleRoleQuarantine(role);
             return lease_result;
         }
     }
@@ -1307,15 +1308,19 @@ XaveriusRegistryResult XaveriusRegistryFinalizeModuleRoleShutdown(
     return XAVERIUS_REGISTRY_SUCCESS;
 }
 
-
 bool XaveriusModuleRoleAdmissionOpen(XaveriusModuleRole *role)
 {
     struct _XaveriusModuleRole *r = (struct _XaveriusModuleRole *)role;
+    bool open;
 
-    if (r == NULL)
+    if (r == NULL) {
         return false;
-
-    return r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN;
+    }
+    xaverius_module_role_state_lock();
+    open = r->admission == XAVERIUS_MODULE_ROLE_ADMISSION_OPEN &&
+           r->callback_admission_open != 0 && !r->quarantined;
+    xaverius_module_role_state_unlock();
+    return open;
 }
 
 /* Find a ModuleRole by its exact generation. */
@@ -1647,12 +1652,8 @@ XaveriusRegistryResult XaveriusRegistryRegisterDdxDevice(
     if (role->quiesce_state == XAVERIUS_MODULE_QUIESCE_PENDING)
         return XAVERIUS_REGISTRY_UNAVAILABLE;
 
-    /* Check callback_admission_open flag (checked by AcquireExecRef).
-     * This must be checked before allocating binding to avoid provisional
-     * binding/role reference leaks when admission is closed. */
-    if (!role->callback_admission_open)
-        return XAVERIUS_REGISTRY_UNAVAILABLE;
-
+    /* Check callback admission under the same lock used by AcquireExecRef;
+     * reject before allocating a provisional binding. */
     if (!XaveriusModuleRoleAdmissionOpen(role))
         return XAVERIUS_REGISTRY_UNAVAILABLE;
 
