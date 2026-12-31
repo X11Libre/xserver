@@ -306,6 +306,8 @@ bool XaveriusRegistryBeginShutdown(void)
 static Bool xaverius_registry_module_owner_lease_cleanup(ModuleOwnerPtr owner, void *data);
 static XaveriusRegistryResult
 xaverius_module_owner_release_if_final(ModuleOwnerPtr owner, XaveriusModuleLease *lease);
+static bool xaverius_module_lease_is_tracked(const XaveriusModuleLease *lease);
+static bool xaverius_module_owner_is_tracked(ModuleOwnerPtr owner);
 static bool xaverius_registry_free_module_leases(void);
 static void xaverius_module_leases_init(void);
 
@@ -386,19 +388,16 @@ xaverius_module_owner_release_if_final(ModuleOwnerPtr owner, XaveriusModuleLease
 {
     XaveriusModuleRole *role;
 
-    if (owner == NULL || lease == NULL)
+    if (owner == NULL || lease == NULL ||
+        !xaverius_module_lease_is_tracked(lease))
         return XAVERIUS_REGISTRY_INVALID_ARGUMENT;
 
     if (lease->owner_ref_released)
         return XAVERIUS_REGISTRY_SUCCESS;
 
-    if (owner->module_lease != lease) {
-        if (owner->module_lease == NULL) {
-            lease->owner_ref_released = true;
-            return XAVERIUS_REGISTRY_SUCCESS;
-        }
+    if (!xaverius_module_owner_is_tracked(owner) ||
+        lease->module_owner != owner || owner->module_lease != lease)
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
-    }
 
     xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
         if (role->module_lease == lease)
@@ -735,6 +734,38 @@ XaveriusRegistryResult xaverius_module_role_descriptor_validate(
  * Returns the newly created lease with refcount=1 on success, NULL on failure.
  * out_result is set to the result code.
  */
+struct xaverius_module_owner_lookup {
+    ModuleOwnerPtr target;
+    bool found;
+};
+
+static Bool
+xaverius_module_owner_lookup_callback(ModuleOwnerPtr owner, void *data)
+{
+    struct xaverius_module_owner_lookup *lookup = data;
+
+    if (owner == lookup->target) {
+        lookup->found = true;
+    }
+    return TRUE;
+}
+
+/* Validate opaque ModuleOwner handles by identity before dereferencing them. */
+static bool
+xaverius_module_owner_is_tracked(ModuleOwnerPtr owner)
+{
+    struct xaverius_module_owner_lookup lookup = {
+        .target = owner,
+        .found = false
+    };
+
+    if (owner == NULL ||
+        !LoaderIterateModuleOwners(xaverius_module_owner_lookup_callback, &lookup)) {
+        return false;
+    }
+    return lookup.found;
+}
+
 XaveriusModuleLease *XaveriusModuleLeaseCreate(
     void *module_owner,
     XaveriusRegistryResult *out_result)
@@ -749,9 +780,16 @@ XaveriusModuleLease *XaveriusModuleLeaseCreate(
         *out_result = XAVERIUS_REGISTRY_INVALID_ARGUMENT;
         return NULL;
     }
+    if (xaverius_registry_shutdown) {
+        *out_result = XAVERIUS_REGISTRY_UNAVAILABLE;
+        return NULL;
+    }
+    if (!xaverius_module_owner_is_tracked(owner)) {
+        *out_result = XAVERIUS_REGISTRY_INVALID_ARGUMENT;
+        return NULL;
+    }
 
-    /* Check if this owner already has a lease (should not happen for
-     * a new module load, but prevent double-lease creation). */
+    /* Prevent double-lease creation for one loaded module instance. */
     if (owner->module_lease != NULL) {
         *out_result = XAVERIUS_REGISTRY_INTERNAL_ERROR;
         return NULL;
@@ -976,7 +1014,8 @@ XaveriusRegistryResult XaveriusModuleLeaseRelease(XaveriusModuleLease *lease)
     }
 
     owner = l->module_owner;
-    if (owner == NULL || owner->module_lease != l) {
+    if (owner == NULL || !xaverius_module_owner_is_tracked(owner) ||
+        owner->module_lease != l) {
         return XAVERIUS_REGISTRY_INTERNAL_ERROR;
     }
 
