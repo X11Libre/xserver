@@ -42,6 +42,19 @@ static ModuleOwnerPtr test_fixture_owner = NULL;
 static XaveriusModuleLease *test_lease = NULL;
 static XaveriusRegistryResult test_lease_create_result;
 
+static XaveriusModuleRole *
+test_find_module_role_by_generation(uint64_t generation)
+{
+    XaveriusModuleRole *role;
+
+    xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
+        if (role->role_generation == generation) {
+            return role;
+        }
+    }
+    return NULL;
+}
+
 static XaveriusModuleLease *
 test_find_module_lease_for_owner(ModuleOwnerPtr owner)
 {
@@ -2276,8 +2289,8 @@ xaverius_registry_fini_quiesce_pending_failure(void)
     assert(xaverius_module_role_count == 2);
     /* Look up by generation to prove exact pointer identity without
      * dereferencing potentially freed roles. */
-    struct _XaveriusModuleRole *found_pend = xaverius_find_module_role_by_generation(role_pend_gen);
-    struct _XaveriusModuleRole *found_fail = xaverius_find_module_role_by_generation(role_fail_gen);
+    struct _XaveriusModuleRole *found_pend = test_find_module_role_by_generation(role_pend_gen);
+    struct _XaveriusModuleRole *found_fail = test_find_module_role_by_generation(role_fail_gen);
     assert(found_pend == role_pend);
     assert(found_fail == role_fail);
     assert(role_pend->quarantined == 1);
@@ -2365,8 +2378,8 @@ xaverius_registry_quiesce_retry_retirement(void)
     assert(role_fail->quarantined == 1);
 
     /* Before retry: both roles still findable by generation. */
-    assert(xaverius_find_module_role_by_generation(role_pend_gen) == role_pend);
-    assert(xaverius_find_module_role_by_generation(role_fail_gen) == role_fail);
+    assert(test_find_module_role_by_generation(role_pend_gen) == role_pend);
+    assert(test_find_module_role_by_generation(role_fail_gen) == role_fail);
 
     /* Simulate retry: change hook to one that returns SUCCESS, then quiesce.
      * Quarantine is NOT cleared by Quiesce() alone — only cleared during
@@ -2385,7 +2398,7 @@ xaverius_registry_quiesce_retry_retirement(void)
     test_event_log("direct_finalize_start");
     XaveriusModuleRoleFinalize(role_pend);
     test_event_log("direct_finalize_complete");
-    assert(xaverius_find_module_role_by_generation(role_pend_gen) == role_pend);
+    assert(test_find_module_role_by_generation(role_pend_gen) == role_pend);
     assert(role_pend->quarantined == 1);
     assert(dev_pend->binding != NULL);
     assert(dev_pend->binding->module_role == role_pend);
@@ -2407,8 +2420,8 @@ xaverius_registry_quiesce_retry_retirement(void)
     assert(xaverius_module_role_count == 1);     /* only FAILURE role retained */
 
     /* Only FAILURE role still findable; PENDING role was finalized. */
-    assert(xaverius_find_module_role_by_generation(role_pend_gen) == NULL);
-    assert(xaverius_find_module_role_by_generation(role_fail_gen) == role_fail);
+    assert(test_find_module_role_by_generation(role_pend_gen) == NULL);
+    assert(test_find_module_role_by_generation(role_fail_gen) == role_fail);
     assert(role_fail->quarantined == 1);
 
     /* Retained role remains valid — verify binding still references it. */
@@ -2756,7 +2769,7 @@ xaverius_registry_owner_lease_retry_after_failed_unpin(void)
     LoaderTestFailNextUnload();
     res = XaveriusRegistryFinalizeModuleRoleShutdown(role);
     assert(res == XAVERIUS_REGISTRY_INTERNAL_ERROR);
-    assert(xaverius_find_module_role_by_generation(role_generation) == role);
+    assert(test_find_module_role_by_generation(role_generation) == role);
     assert(role->lease_released);
     assert(lease->refcount == 1);
     assert(!lease->released);
