@@ -273,7 +273,7 @@ static void test_borrowed_fd_replacement_preserves_pending_event_identity(void)
     const uint64_t stream_id = 9;
     uint64_t detached_stream_id, reattached_stream_id;
 
-    /* A different FD number does not change the borrowed open file description. */
+    /* A different FD number does not change the borrowed open file. */
     detached_stream_id =
         ms_pageflip_stream_id_after_fd_close(stream_id, true);
     reattached_stream_id =

@@ -1303,7 +1303,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
                    " reusing fd for second head\n");
         ms->fd = ms_ent->fd;
         ms_ent->fd_ref++;
-        ms_drm_entity_fd_open(ms_ent)
+        ms_drm_entity_fd_open(ms_ent);
         return TRUE;
     }
 
@@ -1312,7 +1312,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
         ms_ent->fd = ms->fd;
         ms_ent->fd_ref = 1;
         ms_ent->fd_owner = MS_DRM_FD_PASSED;
-        ms_drm_entity_fd_open(ms_ent)
+        ms_drm_entity_fd_open(ms_ent);
         return TRUE;
     }
 
@@ -1365,7 +1365,7 @@ ms_get_drm_master_fd(ScrnInfoPtr pScrn)
     ms_ent->fd = ms->fd;
     ms_ent->fd_ref = 1;
     ms_ent->fd_owner = fd_owner;
-    ms_drm_entity_fd_open(ms_ent)
+    ms_drm_entity_fd_open(ms_ent);
     return TRUE;
 }
 
