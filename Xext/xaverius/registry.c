@@ -254,7 +254,7 @@ bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info)
         free(preference_keys);
         return false;
     }
-    if (xaverius_registry_fini_in_progress || xaverius_registry_shutdown) {
+    if (xaverius_registry_fini_in_progress) {
         xaverius_module_role_state_unlock();
         for (uint32_t i = 0; i < count; i++) {
             free(preference_keys[i]);
@@ -269,6 +269,14 @@ bool XaveriusRegistryInit(const XaveriusRegistryCreateInfo *create_info)
         }
         free(preference_keys);
         return true;
+    }
+    if (xaverius_registry_shutdown) {
+        xaverius_module_role_state_unlock();
+        for (uint32_t i = 0; i < count; i++) {
+            free(preference_keys[i]);
+        }
+        free(preference_keys);
+        return false;
     }
 
     xaverius_binding_preference_owner_keys = preference_keys;
