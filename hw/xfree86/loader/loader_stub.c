@@ -22,6 +22,7 @@
 
 #include <xorg-config.h>
 
+#include <stdbool.h>
 #include <string.h>
 
 #include "os.h"
@@ -37,7 +38,7 @@ const ModuleVersions LoaderVersionInfo = {
 };
 
 struct xorg_list moduleLoadedList;
-static Bool module_list_initialized;
+static bool module_list_initialized;
 static int loader_unload_call_count;
 static int loader_test_fail_unload_count;
 
@@ -60,6 +61,7 @@ static const char *compiled_in_modules[] = {
     NULL
 };
 
+/* Clear wrapper ownership links before destroying the no-dlopen owner record. */
 static void
 clear_wrapper_tree(ModuleDescPtr desc)
 {
@@ -71,6 +73,7 @@ clear_wrapper_tree(ModuleDescPtr desc)
     }
 }
 
+/* Destroy an owner after all role and wrapper references have drained. */
 static void
 owner_destroy(ModuleOwnerPtr owner)
 {
@@ -82,6 +85,7 @@ owner_destroy(ModuleOwnerPtr owner)
     free(owner);
 }
 
+/* Complete a deferred unload, retaining the owner when unloading fails. */
 static ModuleUnpinResult
 owner_finish_unload(ModuleOwnerPtr owner)
 {
@@ -120,7 +124,7 @@ void
 LoaderInitLoadedModules(void)
 {
     xorg_list_init(&moduleLoadedList);
-    module_list_initialized = TRUE;
+    module_list_initialized = true;
 }
 
 void
@@ -280,6 +284,7 @@ DuplicateModule(ModuleDescPtr mod, ModuleDescPtr parent)
     return ret;
 }
 
+/* Detach one wrapper from its parent before releasing the wrapper record. */
 static void
 remove_wrapper_from_parent(ModuleDescPtr mod)
 {
@@ -291,8 +296,9 @@ remove_wrapper_from_parent(ModuleDescPtr mod)
     if (mod->parent->child == mod)
         mod->parent->child = mod->sib;
     else {
-        for (prev = mod->parent->child; prev && prev->sib != mod; prev = prev->sib)
-            ;
+        for (prev = mod->parent->child; prev && prev->sib != mod; prev = prev->sib) {
+            /* Find the preceding wrapper in the parent chain. */
+        }
         if (prev)
             prev->sib = mod->sib;
     }

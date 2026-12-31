@@ -238,7 +238,7 @@ create_test_lease(void)
     assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
     assert(test_lease->refcount == 1);  /* owner only */
     assert(test_lease->module_owner == test_fixture_owner);  /* lease owns the owner pin */
-    /* No test_fixture flag needed — lease is not freed at refcount 0 */
+    /* The lease allocation remains tracked until RegistryFini. */
 }
 
 static void
@@ -2408,6 +2408,7 @@ xaverius_registry_shared_owner_lease(void)
 }
 
 
+/* Verify a failed final owner unpin preserves the role and retries once. */
 static void
 xaverius_registry_owner_lease_retry_after_failed_unpin(void)
 {

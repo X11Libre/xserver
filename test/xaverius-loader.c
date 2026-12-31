@@ -384,6 +384,7 @@ xaverius_loader_loadmodule_failure_rollback(void)
     /* mod is already freed by UnloadModule */
 }
 
+/* Unload the owner currently being visited by LoaderIterateModuleOwners. */
 static Bool
 unload_current_owner(ModuleOwnerPtr owner, void *data)
 {

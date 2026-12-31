@@ -392,6 +392,7 @@ xaverius_registry_module_owner_lease_cleanup(ModuleOwnerPtr owner, void *data)
 }
 
 /* Lease storage remains registry-owned after refcount reaches zero. */
+/* Initialize lease tracking lazily for owners created before RegistryInit. */
 static void
 xaverius_module_leases_init(void)
 {
