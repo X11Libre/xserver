@@ -59,12 +59,14 @@ uint64_t xaverius_next_generation = 1;
 
 uint64_t xaverius_next_generation_id(void)
 {
-    uint64_t generation = xaverius_next_generation;
+    uint64_t generation;
 
-    if (generation == 0) {
+    if (!xaverius_module_role_state_lock())
         return 0;
-    }
-    xaverius_next_generation = generation == UINT64_MAX ? 0 : generation + 1;
+    generation = xaverius_next_generation;
+    if (generation != 0)
+        xaverius_next_generation = generation == UINT64_MAX ? 0 : generation + 1;
+    xaverius_module_role_state_unlock();
     return generation;
 }
 
