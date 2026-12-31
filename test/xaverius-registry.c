@@ -4270,7 +4270,6 @@ xaverius_registry_quarantine_preserved_on_dependent_ref(void)
     XaveriusDeviceBackendRegistration reg;
     XaveriusPhysicalDevice *dev = NULL;
     uint64_t dev_gen = 0, bind_gen = 0;
-    uint64_t role_gen = 0;
     XaveriusRegistryResult res;
     XaveriusRegistryCreateInfo create_info = {
         .struct_size = sizeof(XaveriusRegistryCreateInfo),
@@ -4312,7 +4311,6 @@ xaverius_registry_quarantine_preserved_on_dependent_ref(void)
     XaveriusModuleRoleAdmissionClose(role);
     assert(XaveriusModuleRoleQuiesce(role) == XAVERIUS_MODULE_QUIESCE_SUCCESS);
     assert(test_quiesce_calls == 1);
-    role_gen = role->role_generation;
 
     /* Do NOT remove the device binding - keep it as a dependent reference */
 
