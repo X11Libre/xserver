@@ -2474,24 +2474,22 @@ ProcCopyColormapAndFree(ClientPtr client)
 }
 
 int
-ProcInstallColormap(ClientPtr client)
+DoInstallColormapReq(ClientPtr client, XID id)
 {
     ColormapPtr pcmp;
     int rc;
 
-    X_REQUEST_HEAD_STRUCT(xResourceReq);
-
-    X_REQUEST_FIELD_CARD32(id);
-
-    rc = dixLookupResourceByType((void **) &pcmp, stuff->id, X11_RESTYPE_COLORMAP,
+    rc = dixLookupResourceByType((void **) &pcmp, id, X11_RESTYPE_COLORMAP,
                                  client, DixInstallAccess);
-    if (rc != Success)
+    if (rc != Success) {
         goto out;
+    }
 
     rc = dixCallScreenAccessCallback(client, pcmp->pScreen, DixSetAttrAccess);
     if (rc != Success) {
-        if (rc == BadValue)
+        if (rc == BadValue) {
             rc = BadColor;
+        }
         goto out;
     }
 
@@ -2499,39 +2497,56 @@ ProcInstallColormap(ClientPtr client)
     return Success;
 
  out:
-    client->errorValue = stuff->id;
+    client->errorValue = id;
+    return rc;
+}
+
+int
+ProcInstallColormap(ClientPtr client)
+{
+    X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
+
+    return DoInstallColormapReq(client, stuff->id);
+}
+
+int
+DoUninstallColormapReq(ClientPtr client, XID id)
+{
+    ColormapPtr pcmp;
+    int rc;
+
+    rc = dixLookupResourceByType((void **) &pcmp, id, X11_RESTYPE_COLORMAP,
+                                 client, DixUninstallAccess);
+    if (rc != Success) {
+        goto out;
+    }
+
+    rc = dixCallScreenAccessCallback(client, pcmp->pScreen, DixSetAttrAccess);
+    if (rc != Success) {
+        if (rc == BadValue) {
+            rc = BadColor;
+        }
+        goto out;
+    }
+
+    if (pcmp->mid != pcmp->pScreen->defColormap) {
+        (*(pcmp->pScreen->UninstallColormap)) (pcmp);
+    }
+    return Success;
+
+ out:
+    client->errorValue = id;
     return rc;
 }
 
 int
 ProcUninstallColormap(ClientPtr client)
 {
-    ColormapPtr pcmp;
-    int rc;
-
     X_REQUEST_HEAD_STRUCT(xResourceReq);
-
     X_REQUEST_FIELD_CARD32(id);
 
-    rc = dixLookupResourceByType((void **) &pcmp, stuff->id, X11_RESTYPE_COLORMAP,
-                                 client, DixUninstallAccess);
-    if (rc != Success)
-        goto out;
-
-    rc = dixCallScreenAccessCallback(client, pcmp->pScreen, DixSetAttrAccess);
-    if (rc != Success) {
-        if (rc == BadValue)
-            rc = BadColor;
-        goto out;
-    }
-
-    if (pcmp->mid != pcmp->pScreen->defColormap)
-        (*(pcmp->pScreen->UninstallColormap)) (pcmp);
-    return Success;
-
- out:
-    client->errorValue = stuff->id;
-    return rc;
+    return DoUninstallColormapReq(client, stuff->id);
 }
 
 int

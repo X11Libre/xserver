@@ -2716,6 +2716,7 @@ int
 PanoramiXInstallColormap(ClientPtr client)
 {
     X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
     int result;
     PanoramiXRes *cmap;
 
@@ -2723,14 +2724,15 @@ PanoramiXInstallColormap(ClientPtr client)
 
     result = dixLookupResourceByType((void **) &cmap, stuff->id, XRT_COLORMAP,
                                      client, DixReadAccess);
-    if (result != Success)
+    if (result != Success) {
         return result;
+    }
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->id = cmap->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_InstallColormap]) (client);
-        if (result != Success)
+        result = DoInstallColormapReq(client, cmap->info[walkScreenIdx].id);
+        if (result != Success) {
             break;
+        }
     });
 
     return result;
@@ -2740,6 +2742,7 @@ int
 PanoramiXUninstallColormap(ClientPtr client)
 {
     X_REQUEST_HEAD_STRUCT(xResourceReq);
+    X_REQUEST_FIELD_CARD32(id);
     int result;
     PanoramiXRes *cmap;
 
@@ -2747,14 +2750,15 @@ PanoramiXUninstallColormap(ClientPtr client)
 
     result = dixLookupResourceByType((void **) &cmap, stuff->id, XRT_COLORMAP,
                                      client, DixReadAccess);
-    if (result != Success)
+    if (result != Success) {
         return result;
+    }
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->id = cmap->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_UninstallColormap]) (client);
-        if (result != Success)
+        result = DoUninstallColormapReq(client, cmap->info[walkScreenIdx].id);
+        if (result != Success) {
             break;
+        }
     });
 
     return result;
