@@ -181,11 +181,9 @@ reset_hook_counts(void)
     test_lease_acquire_calls = 0;
     test_lease_release_calls = 0;
 
-    /* NOTE: Do NOT destroy test fixture here. A lease may still reference
-     * test_fixture_owner and its pin. Teardown is explicit and ordered:
-     * finalize all roles, release the owner's initial lease reference,
-     * verify pin state, then destroy/free the dummy owner once. See
-     * xaverius_registry_test_shutdown_cleanup() for the ordered sequence. */
+    /* Do not destroy the fixture here: role and owner references must be
+     * retired in order. Each test's RegistryFini and the next fixture setup
+     * perform that cleanup after verifying no role still references it. */
 }
 
 /* Create a test lease using the real API with a proper test module fixture.
@@ -206,9 +204,19 @@ create_test_lease(void)
                 }
             }
         }
-        if (found && test_lease->refcount != 0) {
-            XaveriusRegistryResult res = XaveriusModuleLeaseRelease(test_lease);
-            assert(res == XAVERIUS_REGISTRY_SUCCESS);
+        if (found) {
+            if (xaverius_module_role_count != 0) {
+                XaveriusModuleRole *role;
+                xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
+                    assert(role->module_lease != test_lease);
+                    assert(role->module_owner != test_fixture_owner);
+                }
+            }
+            assert(test_lease->refcount <= 1);
+            if (test_lease->refcount == 1) {
+                XaveriusRegistryResult res = XaveriusModuleLeaseRelease(test_lease);
+                assert(res == XAVERIUS_REGISTRY_SUCCESS);
+            }
         }
         test_lease = NULL;
     }
@@ -3049,12 +3057,42 @@ xaverius_registry_ordered_exact_once_release(void)
 static void
 ensure_test_fixture(void)
 {
-    if (!test_fixture_module) {
-        test_fixture_module = calloc(1, sizeof(ModuleDesc));
-        assert(test_fixture_module != NULL);
+    if (test_fixture_module != NULL) {
+        if (test_lease != NULL) {
+            bool found = false;
+            if (xaverius_module_lease_count != 0) {
+                XaveriusModuleLease *tracked;
+                xorg_list_for_each_entry(tracked, &xaverius_module_leases, list) {
+                    if (tracked == test_lease) {
+                        found = true;
+                        break;
+                    }
+                }
+            }
+            if (found) {
+                if (xaverius_module_role_count != 0) {
+                    XaveriusModuleRole *role;
+                    xorg_list_for_each_entry(role, &xaverius_module_roles, list) {
+                        assert(role->module_lease != test_lease);
+                        assert(role->module_owner != test_fixture_owner);
+                    }
+                }
+                assert(test_lease->refcount <= 1);
+                if (test_lease->refcount == 1)
+                    assert(XaveriusModuleLeaseRelease(test_lease) == XAVERIUS_REGISTRY_SUCCESS);
+            }
+            test_lease = NULL;
+        }
+        destroy_test_dummy_module(test_fixture_module);
+        test_fixture_module = NULL;
+        test_fixture_owner = NULL;
     }
+
+    test_fixture_module = calloc(1, sizeof(ModuleDesc));
+    assert(test_fixture_module != NULL);
     create_test_dummy_module(test_fixture_module);
     LoaderInitLoadedModules();
+    xorg_list_append(&test_fixture_owner->loaded_list, &moduleLoadedList);
 }
 
 static void
@@ -3091,12 +3129,13 @@ xaverius_registry_lease_refcount_overflow(void)
     assert(res == XAVERIUS_REGISTRY_INTERNAL_ERROR);
     assert(lease->refcount == UINT32_MAX);  /* unchanged */
 
-    /* Clean up: release a few references to bring refcount down */
+    /* Drop the synthetic test-only retains, leaving the owner's one reference. */
     for (i = 0; i < 10; i++) {
         res = XaveriusModuleLeaseRelease(lease);
         assert(res == XAVERIUS_REGISTRY_SUCCESS);
     }
-    /* lease still valid, refcount decreased */
+    lease->refcount = 1;
+    test_lease = lease;
 
     XaveriusRegistryFini();
 }
@@ -3117,19 +3156,21 @@ xaverius_registry_lease_duplicate_release(void)
     assert(lease != NULL);
     assert(test_lease_create_result == XAVERIUS_REGISTRY_SUCCESS);
     assert(lease->refcount == 1);
+    test_lease = lease;
 
     /* Release NULL lease - should fail with INVALID_ARGUMENT */
     res = XaveriusModuleLeaseRelease(NULL);
     assert(res == XAVERIUS_REGISTRY_INVALID_ARGUMENT);
 
-    /* Release once - should succeed (refcount goes to 0, lease freed) */
+    /* Release once - the owner reference reaches zero; storage remains
+     * registry-owned until RegistryFini. */
     res = XaveriusModuleLeaseRelease(lease);
     assert(res == XAVERIUS_REGISTRY_SUCCESS);
-    /* lease is now freed; do not dereference */
+    assert(lease->released);
 
-    /* Note: Cannot test duplicate release on freed lease due to use-after-free.
-     * The API cannot detect use-after-free. Caller must not call Release
-     * after the lease has been freed (refcount reached 0). */
+    /* Duplicate release is idempotent while the registry still owns storage. */
+    res = XaveriusModuleLeaseRelease(lease);
+    assert(res == XAVERIUS_REGISTRY_SUCCESS);
 
 XaveriusRegistryFini();
 }
