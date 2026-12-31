@@ -850,7 +850,6 @@ XaveriusModuleLease *XaveriusModuleLeaseCreate(
     xorg_list_append(&lease->list, &xaverius_module_leases);
     xaverius_module_lease_count++;
 
-
     *out_result = XAVERIUS_REGISTRY_SUCCESS;
     return lease;
 }
