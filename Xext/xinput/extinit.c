@@ -627,6 +627,8 @@ SRawEvent(xXIRawEvent * from, xXIRawEvent * to)
     swaps(&to->deviceid);
     swapl(&to->time);
     swapl(&to->detail);
+    swaps(&to->sourceid);
+    swapl(&to->flags);
 
     mask = (unsigned char *) &to[1];
     values = (FP3232 *) (mask + from->valuators_len * 4);
