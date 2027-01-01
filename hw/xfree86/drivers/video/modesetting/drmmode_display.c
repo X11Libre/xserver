@@ -1187,8 +1187,12 @@ drmmode_crtc_sync_ctm(xf86CrtcConfigPtr xf86_config, xf86CrtcPtr crtc,
         bool changed = memcmp(&drmmode_output->ctm, ctm, sizeof(*ctm)) != 0;
 
         drmmode_output->ctm = *ctm;
-        if (output == skip_output || !drmmode_output->ctm_atom ||
-            !output->randr_output)
+        if (output == skip_output) {
+            /* RandR commits this property's value after the callback succeeds. */
+            drmmode_output->ctm_property_dirty = FALSE;
+            continue;
+        }
+        if (!drmmode_output->ctm_atom || !output->randr_output)
             continue;
         if (!changed && !drmmode_output->ctm_property_dirty)
             continue;
