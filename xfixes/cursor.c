@@ -301,6 +301,7 @@ SXFixesCursorNotifyEvent(xXFixesCursorNotifyEvent * from,
                          xXFixesCursorNotifyEvent * to)
 {
     to->type = from->type;
+    to->subtype = from->subtype;
     cpswaps(from->sequenceNumber, to->sequenceNumber);
     cpswapl(from->window, to->window);
     cpswapl(from->cursorSerial, to->cursorSerial);
