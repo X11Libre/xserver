@@ -851,6 +851,36 @@ bool dixAnyOtherGrabbed(ClientPtr client);
  */
 void dixSendConnAbort(ClientPtr pClient, const char *reason);
 
+/**
+ * @brief Select the ordered screen view exposed to a client.
+ *
+ * The provider receives the available screens and a DIX-owned output array
+ * with matching capacity. It must fill a duplicate-free subset/permutation
+ * and set @p num_visible.
+ */
+typedef bool (*DixClientScreenViewProc)(ClientPtr client,
+                                        ScreenPtr const *available,
+                                        unsigned int num_available,
+                                        ScreenPtr *visible,
+                                        unsigned int *num_visible);
+
+/**
+ * @brief Register the single client screen-view provider.
+ *
+ * Must be called before the first view is resolved. With no provider, DIX
+ * uses the identity view.
+ */
+bool dixSetClientScreenViewProc(DixClientScreenViewProc proc);
+
+/**
+ * @brief Return the retained, read-only ordered screen view for a client.
+ *
+ * The returned array remains owned by DIX and valid until client destruction.
+ */
+bool dixGetClientScreenView(ClientPtr client,
+                            ScreenPtr const **screens,
+                            unsigned int *numScreens);
+
 /*
  * create ConnectionInfo block. aborts the server on failure
  */
