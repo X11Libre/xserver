@@ -5325,6 +5325,22 @@ drmmode_resume_desired_shared_pixmap_flipping(xf86CrtcConfigPtr config,
     }
 }
 
+static void
+drmmode_apply_dirty_color_state(xf86CrtcConfigPtr config)
+{
+    int c;
+
+    for (c = 0; c < config->num_crtc; c++) {
+        xf86CrtcPtr crtc = config->crtc[c];
+        drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
+
+        if (drmmode_crtc->ctm_dirty)
+            drmmode_crtc_apply_ctm(crtc);
+        if (drmmode_crtc->gamma_dirty)
+            drmmode_crtc_apply_gamma(crtc);
+    }
+}
+
 Bool
 drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
                           Bool ign_err)
@@ -5397,6 +5413,9 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
                     flipping_was_active[c] = false;
                     if (!ign_err) {
                         drmmode->pending_modeset = saved_pending_modeset;
+                        if (!saved_pending_modeset) {
+                            drmmode_apply_dirty_color_state(config);
+                        }
                         drmmode_resume_desired_shared_pixmap_flipping(
                             config, drmmode, flipping_was_active);
                         free(flipping_was_active);
@@ -5428,6 +5447,9 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
 
             if (!mode) {
                 drmmode->pending_modeset = saved_pending_modeset;
+                if (set_hw && !saved_pending_modeset) {
+                    drmmode_apply_dirty_color_state(config);
+                }
                 drmmode_resume_desired_shared_pixmap_flipping(
                     config, drmmode, flipping_was_active);
                 free(flipping_was_active);
@@ -5445,6 +5467,9 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
                                crtc->desiredX, crtc->desiredY)) {
                 if (!ign_err) {
                     drmmode->pending_modeset = saved_pending_modeset;
+                    if (!saved_pending_modeset) {
+                        drmmode_apply_dirty_color_state(config);
+                    }
                     drmmode_resume_desired_shared_pixmap_flipping(
                         config, drmmode, flipping_was_active);
                     free(flipping_was_active);
@@ -5473,15 +5498,9 @@ drmmode_set_desired_modes(ScrnInfoPtr pScrn, drmmode_ptr drmmode, Bool set_hw,
 
     drmmode->pending_modeset = saved_pending_modeset;
     if (set_hw && !saved_pending_modeset) {
+        drmmode_apply_dirty_color_state(config);
         for (c = 0; c < config->num_crtc; c++) {
-            xf86CrtcPtr crtc = config->crtc[c];
-            drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
-
-            if (drmmode_crtc->ctm_dirty)
-                drmmode_crtc_apply_ctm(crtc);
-            if (drmmode_crtc->gamma_dirty)
-                drmmode_crtc_apply_gamma(crtc);
-            drmmode_crtc_try_link_retrain(crtc);
+            drmmode_crtc_try_link_retrain(config->crtc[c]);
         }
     }
 
