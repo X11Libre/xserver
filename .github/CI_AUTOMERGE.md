@@ -60,14 +60,23 @@ commit statuses and non-GitHub-Actions check runs must be successful.
 Scheduled workflows and the manually dispatched auto-merge unit-test
 workflow are not considered CI for a PR.
 
-The gate rejects draft PRs, fork PRs, non-`master` targets, stale base SHAs,
-branches that GitHub reports as behind, changed head SHAs,
+The gate rejects draft PRs, fork PRs, non-`master` targets, and PR base snapshots
+that do not match the live target-branch ref. It also requires each CI run's
+associated base SHA to match that PR base, and rejects branches that GitHub
+reports as behind, changed head SHAs,
 failed/cancelled/incomplete jobs, and PRs that GitHub does not currently
 report as mergeable. It uses the REST merge API with the exact
 head SHA and `merge_method: rebase`.
 
 The workflow is triggered by CI completion, external check-suite/status updates,
-PR lifecycle events, and PR comments. External providers are observed through
+PR lifecycle events, and PR comments. A scheduled hourly reconciliation and a
+manual `workflow_dispatch` sweep also reevaluate every open PR carrying exactly
+one `ci-am-*` opt-in label. These sweeps recover opted-in PRs when an event was
+missed or the workflow was temporarily unavailable. Concurrency is scoped by event type and PR; workflow-run events without a PR
+association use the unique upstream run ID. Unrelated event types therefore
+cannot replace one another's pending evaluation, and ordinary PR comments do
+not enter the evaluator's concurrency group. External
+providers are observed through
 `check_suite.completed` rather than every individual `check_run.completed`;
 GitHub Actions check suites are ignored because the required internal CI is
 handled through `workflow_run`. Opting in after CI has finished is
@@ -80,9 +89,12 @@ update the PR branch and let CI run again.
 ## Maintenance
 
 The unit tests for the auto-merge implementation are available through the
-manual **Test CI-gated auto-merge** workflow (`workflow_dispatch`). PR builds
-also run the **Test CI-gated auto-merge** job when the implementation, its
-tests, or the workflow definitions that own the test jobs change. A lightweight
+manual **Test CI-gated auto-merge** workflow (`workflow_dispatch`). The
+**CI-gated auto-merge** workflow itself can be dispatched manually to reconcile
+all currently opted-in PRs immediately; otherwise it performs that sweep
+hourly. PR builds also run the **Test CI-gated auto-merge** job when the
+implementation, its tests, or the workflow definitions that own the test jobs
+change. A lightweight
 scope-check job runs on each PR; the test job is skipped for unrelated changes.
 The evaluator requires the test job to succeed only when one of those paths
 changed, so a skipped test does not block unrelated PRs.
