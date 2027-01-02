@@ -65,6 +65,7 @@ if pytest.found()
         'test_vidmode.py',
         'test_xdmcp.py',
         'test_xinerama.py',
+        'test_dbe.py',
         'test_xi.py',
         'test_xkb.py',
         'test_xres.py',
