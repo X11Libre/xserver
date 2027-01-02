@@ -99,6 +99,7 @@ present_event_swap(xGenericEvent *from, xGenericEvent *to)
         swapl(&c->eid);
         swapl(&c->window);
         swapl(&c->serial);
+        swapl(&c->pixmap);
         swapl(&c->idle_fence);
         break;
     }
