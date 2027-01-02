@@ -3418,6 +3418,7 @@ drmmode_output_init(ScrnInfoPtr pScrn, drmmode_ptr drmmode, drmModeResPtr mode_r
     char name[32];
     int i;
     Bool nonDesktop = FALSE;
+    bool has_path_blob;
     drmModePropertyBlobPtr path_blob = NULL;
     const char *s;
     drmModeObjectPropertiesPtr props;
@@ -3431,6 +3432,7 @@ drmmode_output_init(ScrnInfoPtr pScrn, drmmode_ptr drmmode, drmModeResPtr mode_r
         return 0;
 
     path_blob = koutput_get_prop_blob(drmmode->fd, koutput, "PATH");
+    has_path_blob = path_blob != NULL;
     i = koutput_get_prop_idx(drmmode->fd, koutput, DRM_MODE_PROP_RANGE, RR_PROPERTY_NON_DESKTOP);
     if (i >= 0)
         nonDesktop = koutput->prop_values[i] != 0;
@@ -3440,7 +3442,7 @@ drmmode_output_init(ScrnInfoPtr pScrn, drmmode_ptr drmmode, drmModeResPtr mode_r
     if (path_blob)
         drmModeFreePropertyBlob(path_blob);
 
-    if (path_blob && dynamic) {
+    if (has_path_blob && dynamic) {
         /* see if we have an output with this name already
            and hook stuff up */
         for (i = 0; i < xf86_config->num_output; i++) {
