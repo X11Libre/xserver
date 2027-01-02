@@ -121,6 +121,22 @@ Bool dixLookupBuiltinColor(char *name,
 
 void DeleteWindowFromAnySaveSet(WindowPtr pWin);
 
+/**
+ * @brief Apply a decoded PutImage request to one physical drawable.
+ *
+ * Shared by ProcPutImage() and PanoramiXPutImage().
+ */
+int DoPutImageReq(ClientPtr client, XID drawable, XID gc, CARD8 depth,
+                  int dstX, int dstY, int width, int height,
+                  CARD8 leftPad, CARD8 format, char *image);
+/**
+ * @brief Send an image reply for already-decoded request fields.
+ *
+ * Shared by ProcGetImage() and PanoramiXGetImage().
+ */
+int DoGetImage(ClientPtr client, int format, Drawable drawable,
+               int x, int y, int width, int height, Mask planemask);
+
 int DoPolyFillRectangleReq(ClientPtr client, XID drawable, XID gc,
                             int nrects, xRectangle *rects);
 
