@@ -692,6 +692,11 @@ xaverius_module_role_ownership(void)
     XaveriusModuleLease *lease = NULL;
     XaveriusRegistryResult res;
 
+    assert(XaveriusRegistryInit(&(XaveriusRegistryCreateInfo){
+        .struct_size = sizeof(XaveriusRegistryCreateInfo),
+        .abi_version = 1
+    }));
+
     /* Successful creation acquires exactly one role-owned shared-resource retain
      * AND one role-owned lease retain after all fallible validation/allocation.
      * Create also returns one caller-owned reference (caller_refcount == 1). */
@@ -3571,7 +3576,6 @@ xaverius_registry_lease_retain_refuses_shutdown(void)
 
     XaveriusRegistryFini();
     test_lease = NULL;
-    assert(XaveriusRegistryInit(NULL));
 }
 
 static void
@@ -3947,7 +3951,6 @@ xaverius_registry_generation_ids_are_unique_concurrently(void)
     assert(test_lease->released);
     XaveriusRegistryFini();
     test_lease = NULL;
-    assert(XaveriusRegistryInit(NULL));
 }
 
 typedef struct {
