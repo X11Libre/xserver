@@ -28,6 +28,9 @@ endif
 subdir('common')
 subdir('compat')
 subdir('ddc')
+if int10 != 'false'
+    subdir('int10')
+endif
 if build_dri1
     subdir('dri')
 endif
@@ -68,6 +71,9 @@ xorg_link = [
     libxserver_main,
     libxserver_config,
 ]
+if int10 != 'false'
+    xorg_link += [xorg_int10]
+endif
 if build_dri1
     xorg_link += xorg_dri
 endif
@@ -119,12 +125,6 @@ subdir('exa')
 subdir('fbdevhw')
 if build_glamor and build_gbm
     subdir('glamor_egl')
-endif
-if int10 != 'false'
-    if int10 == 'x86emu'
-        subdir('x86emu')
-    endif
-    subdir('int10')
 endif
 subdir('shadowfb')
 if build_vgahw
