@@ -98,7 +98,7 @@ ProcXFixesQueryVersion(ClientPtr client)
 }
 
 /* Major version controls available requests */
-static const int version_requests[] = {
+static const uint8_t version_requests[] = {
     X_XFixesQueryVersion,       /* before client sends QueryVersion */
     X_XFixesGetCursorImage,     /* Version 1 */
     X_XFixesChangeCursorByName, /* Version 2 */

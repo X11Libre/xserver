@@ -292,9 +292,9 @@ XkbWriteXKBCompatMap(FILE * file,
     WriteXKBVModDecl(file, xkb,
                      (showImplicit ? VMOD_COMMENT_VALUE : VMOD_HIDE_VALUE));
 
-    fprintf(file, "    interpret.useModMapMods= AnyLevel;\n");
-    fprintf(file, "    interpret.repeat= FALSE;\n");
-    fprintf(file, "    interpret.locking= FALSE;\n");
+    fprintf(file, "    interpret.useModMapMods= AnyLevel;\n"
+                  "    interpret.repeat= FALSE;\n"
+                  "    interpret.locking= FALSE;\n");
     interp = xkb->compat->sym_interpret;
     for (i = 0; i < xkb->compat->num_si; i++, interp++) {
         fprintf(file, "    interpret %s+%s(%s) {\n",

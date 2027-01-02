@@ -265,69 +265,69 @@ GetTimeInMicros(void)
 void
 UseMsg(void)
 {
-    ErrorF("use: X [:<display>] [option]\n");
-    ErrorF("-a #                   default pointer acceleration (factor)\n");
-    ErrorF("-ac                    disable access control restrictions\n");
-    ErrorF("-audit int             set audit trail level\n");
-    ErrorF("-auth file             select authorization file\n");
-    ErrorF("-br                    create root window with black background\n");
-    ErrorF("+bs                    enable any backing store support\n");
-    ErrorF("-bs                    disable any backing store support\n");
-    ErrorF("+byteswappedclients    Allow clients with endianness different to that of the server\n");
-    ErrorF("-byteswappedclients    Prohibit clients with endianness different to that of the server\n");
-    ErrorF("-c                     turns off key-click\n");
-    ErrorF("c #                    key-click volume (0-100)\n");
-    ErrorF("-cc int                default color visual class\n");
-    ErrorF("-nocursor              disable the cursor\n");
-    ErrorF("-core                  generate core dump on fatal error\n");
-    ErrorF("-displayfd fd          file descriptor to write display number to when ready to connect\n");
-    ErrorF("-dpi int               screen resolution in dots per inch\n");
-    ErrorF("-dpms                  disables VESA DPMS monitor control\n");
-    ErrorF
-        ("-deferglyphs [none|all|16] defer loading of [no|all|16-bit] glyphs\n");
-    ErrorF("-f #                   bell base (0-100)\n");
-    ErrorF("-fakescreenfps #       fake screen default fps (1-600)\n");
-    ErrorF("-fp string             default font path\n");
-    ErrorF("+fontserverconnections Allow font server connections in the font path\n");
-    ErrorF("-fontserverconnections Prohibit font server connections in the font path (default)\n");
-    ErrorF("-help                  prints message with these options\n");
-    ErrorF("+iglx                  Allow creating indirect GLX contexts\n");
-    ErrorF("-iglx                  Prohibit creating indirect GLX contexts (default)\n");
-    ErrorF("-I                     ignore all remaining arguments\n");
+    ErrorF("use: X [:<display>] [option]\n"
+           "-a #                   default pointer acceleration (factor)\n"
+           "-ac                    disable access control restrictions\n"
+           "-audit int             set audit trail level\n"
+           "-auth file             select authorization file\n"
+           "-br                    create root window with black background\n"
+           "+bs                    enable any backing store support\n"
+           "-bs                    disable any backing store support\n"
+           "+byteswappedclients    Allow clients with endianness different to that of the server\n"
+           "-byteswappedclients    Prohibit clients with endianness different to that of the server\n"
+           "-c                     turns off key-click\n"
+           "c #                    key-click volume (0-100)\n"
+           "-cc int                default color visual class\n"
+           "-nocursor              disable the cursor\n"
+           "-core                  generate core dump on fatal error\n"
+           "-displayfd fd          file descriptor to write display number to when ready to connect\n"
+           "-dpi int               screen resolution in dots per inch\n"
+           "-dpms                  disables VESA DPMS monitor control\n"
+           "-deferglyphs [none|all|16] defer loading of [no|all|16-bit] glyphs\n"
+           "-f #                   bell base (0-100)\n"
+           "-fakescreenfps #       fake screen default fps (1-600)\n"
+           "-fp string             default font path\n"
+           "+fontserverconnections Allow font server connections in the font path\n"
+           "-fontserverconnections Prohibit font server connections in the font path (default)\n"
+           "-help                  prints message with these options\n"
+           "+iglx                  Allow creating indirect GLX contexts\n"
+           "-iglx                  Prohibit creating indirect GLX contexts (default)\n"
+           "-I                     ignore all remaining arguments\n"
 #ifdef CONFIG_NAMESPACE
-    ErrorF("-namespace <conf>      Enable NAMESPACE extension with given config file\n");
+           "-namespace <conf>      Enable NAMESPACE extension with given config file\n"
 #endif /* CONFIG_NAMESPACE */
+    );
     LockServerUseMsg();
-    ErrorF("-maxclients n          set maximum number of clients (power of two)\n");
-    ErrorF("-nolisten string       don't listen on protocol\n");
-    ErrorF("-listen string         listen on protocol\n");
-    ErrorF("-background [none]     create root window with no background\n");
-    ErrorF("-p #                   screen-saver pattern duration (minutes)\n");
-    ErrorF("-pn                    accept failure to listen on all ports\n");
-    ErrorF("-nopn                  reject failure to listen on all ports\n");
-    ErrorF("-r                     turns off auto-repeat\n");
-    ErrorF("r                      turns on auto-repeat \n");
-    ErrorF("-render [default|mono|gray|color] set render color alloc policy\n");
-    ErrorF("-retro                 start with classic stipple and cursor\n");
-    ErrorF("-s #                   screen-saver timeout (minutes)\n");
-    ErrorF("-seat string           seat to run on\n");
-    ErrorF("-t #                   default pointer threshold (pixels/t)\n");
-    ErrorF("-terminate [delay]     terminate at server reset (optional delay in sec)\n");
-    ErrorF("-tst                   disable testing extensions\n");
-    ErrorF("ttyxx                  server started from init on /dev/ttyxx\n");
-    ErrorF("v                      video blanking for screen-saver\n");
-    ErrorF("-v                     screen-saver without video blanking\n");
-    ErrorF("-verbose [n]           verbose startup messages\n");
-    ErrorF("-wr                    create root window with white background\n");
-    ErrorF("-maxbigreqsize         set maximal bigrequest size \n");
+    ErrorF("-maxclients n          set maximum number of clients (power of two)\n"
+           "-nolisten string       don't listen on protocol\n"
+           "-listen string         listen on protocol\n"
+           "-background [none]     create root window with no background\n"
+           "-p #                   screen-saver pattern duration (minutes)\n"
+           "-pn                    accept failure to listen on all ports\n"
+           "-nopn                  reject failure to listen on all ports\n"
+           "-r                     turns off auto-repeat\n"
+           "r                      turns on auto-repeat \n"
+           "-render [default|mono|gray|color] set render color alloc policy\n"
+           "-retro                 start with classic stipple and cursor\n"
+           "-s #                   screen-saver timeout (minutes)\n"
+           "-seat string           seat to run on\n"
+           "-t #                   default pointer threshold (pixels/t)\n"
+           "-terminate [delay]     terminate at server reset (optional delay in sec)\n"
+           "-tst                   disable testing extensions\n"
+           "ttyxx                  server started from init on /dev/ttyxx\n"
+           "v                      video blanking for screen-saver\n"
+           "-v                     screen-saver without video blanking\n"
+           "-verbose [n]           verbose startup messages\n"
+           "-wr                    create root window with white background\n"
+           "-maxbigreqsize         set maximal bigrequest size \n"
 #ifdef XINERAMA
-    ErrorF("+xinerama              Enable XINERAMA extension\n");
-    ErrorF("-xinerama              Disable XINERAMA extension\n");
+           "+xinerama              Enable XINERAMA extension\n"
+           "-xinerama              Disable XINERAMA extension\n"
 #endif /* XINERAMA */
-    ErrorF("-dumbSched             Disable smart scheduling and threaded input, enable old behavior\n");
-    ErrorF("-schedInterval int     Set scheduler interval in msec\n");
-    ErrorF("+extension name        Enable extension\n");
-    ErrorF("-extension name        Disable extension\n");
+           "-dumbSched             Disable smart scheduling and threaded input, enable old behavior\n"
+           "-schedInterval int     Set scheduler interval in msec\n"
+           "+extension name        Enable extension\n"
+           "-extension name        Disable extension\n");
     ListStaticExtensions();
 #ifdef XDMCP
     XdmcpUseMsg();

@@ -427,6 +427,8 @@ test_sha1 = [
 
 if get_option('sha1') != 'auto'
     test_sha1 = [get_option('sha1')]
+else
+    test_sha1 = ['builtin'] + test_sha1
 endif
 
 sha1_found = false
@@ -470,6 +472,9 @@ foreach t : test_sha1
             sha1_found = true
             sha1_dep = gcrypt_dep
         endif
+    elif t == 'builtin'
+        sha1_found = true
+        sha1_dep = dependency('', required: false)
     elif t == 'libcrypto'
         # we don't need all of OpenSSL, just libcrypto
         libcrypto_dep = cc.find_library('crypto', required: false)

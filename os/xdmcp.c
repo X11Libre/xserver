@@ -219,20 +219,19 @@ static const char *xdm_from = NULL;
 void
 XdmcpUseMsg(void)
 {
-    ErrorF("-query host-name       contact named host for XDMCP\n");
-    ErrorF("-broadcast             broadcast for XDMCP\n");
+    ErrorF("-query host-name       contact named host for XDMCP\n"
+           "-broadcast             broadcast for XDMCP\n"
 #if defined(IPv6)
-    ErrorF("-multicast [addr [hops]] IPv6 multicast for XDMCP\n");
+           "-multicast [addr [hops]] IPv6 multicast for XDMCP\n"
 #endif
-    ErrorF("-indirect host-name    contact named host for indirect XDMCP\n");
-    ErrorF("-port port-num         UDP port number to send messages to\n");
-    ErrorF
-        ("-from local-address    specify the local address to connect from\n");
-    ErrorF("-class display-class   specify display class to send in manage\n");
+           "-indirect host-name    contact named host for indirect XDMCP\n"
+           "-port port-num         UDP port number to send messages to\n"
+           "-from local-address    specify the local address to connect from\n"
+           "-class display-class   specify display class to send in manage\n"
 #ifdef HASXDMAUTH
-    ErrorF("-cookie xdm-auth-bits  specify the magic cookie for XDMCP\n");
+           "-cookie xdm-auth-bits  specify the magic cookie for XDMCP\n"
 #endif
-    ErrorF("-displayID display-id  manufacturer display ID for request\n");
+           "-displayID display-id  manufacturer display ID for request\n");
 }
 
 static void

@@ -49,7 +49,7 @@
  * p and p-2 are both prime.  These tables are sized to have an extra 10%
  * free to avoid exponential performance degradation as the hash table fills
  */
-static GlyphHashSetRec glyphHashSets[] = {
+static const GlyphHashSetRec glyphHashSets[] = {
     {32, 43, 41},
     {64, 73, 71},
     {128, 151, 149},
@@ -113,7 +113,7 @@ FindGlyphHashSet(CARD32 filled)
 
     for (i = 0; i < NGLYPHHASHSETS; i++)
         if (glyphHashSets[i].entries >= filled)
-            return &glyphHashSets[i];
+            return (GlyphHashSetPtr) &glyphHashSets[i];
     return 0;
 }
 
@@ -446,7 +446,7 @@ AllocateGlyphSet(int fdepth, PictFormatPtr format)
     GlyphSetPtr glyphSet;
 
     if (!globalGlyphs[fdepth].hashSet) {
-        if (!AllocateGlyphHash(&globalGlyphs[fdepth], &glyphHashSets[0]))
+        if (!AllocateGlyphHash(&globalGlyphs[fdepth], (GlyphHashSetPtr) &glyphHashSets[0]))
             return FALSE;
     }
 
@@ -454,7 +454,7 @@ AllocateGlyphSet(int fdepth, PictFormatPtr format)
     if (!glyphSet)
         return FALSE;
 
-    if (!AllocateGlyphHash(&glyphSet->hash, &glyphHashSets[0])) {
+    if (!AllocateGlyphHash(&glyphSet->hash, (GlyphHashSetPtr) &glyphHashSets[0])) {
         free(glyphSet);
         return FALSE;
     }
