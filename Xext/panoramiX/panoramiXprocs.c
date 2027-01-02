@@ -2178,6 +2178,12 @@ PanoramiXPutImage(ClientPtr client)
     int result, orig_x, orig_y;
 
     X_REQUEST_HEAD_AT_LEAST(xPutImageReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD32(gc);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
+    X_REQUEST_FIELD_CARD16(dstX);
+    X_REQUEST_FIELD_CARD16(dstY);
 
     result = dixLookupResourceByClass((void **) &draw, stuff->drawable,
                                       XRC_DRAWABLE, client, DixWriteAccess);
@@ -2185,7 +2191,10 @@ PanoramiXPutImage(ClientPtr client)
         return (result == BadValue) ? BadDrawable : result;
 
     if (IS_SHARED_PIXMAP(draw))
-        return (*SavedProcVector[X_PutImage]) (client);
+        return DoPutImageReq(client, stuff->drawable, stuff->gc, stuff->depth,
+                             stuff->dstX, stuff->dstY, stuff->width,
+                             stuff->height, stuff->leftPad, stuff->format,
+                             (char *) &stuff[1]);
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixReadAccess);
@@ -2204,7 +2213,10 @@ PanoramiXPutImage(ClientPtr client)
         }
         stuff->drawable = draw->info[walkScreenIdx].id;
         stuff->gc = gc->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_PutImage]) (client);
+        result = DoPutImageReq(client, stuff->drawable, stuff->gc,
+                               stuff->depth, stuff->dstX, stuff->dstY,
+                               stuff->width, stuff->height, stuff->leftPad,
+                               stuff->format, (char *) &stuff[1]);
         if (result != Success)
             break;
     });
@@ -2224,6 +2236,12 @@ PanoramiXGetImage(ClientPtr client)
     int linesDone, nlines, linesPerBuf;
 
     X_REQUEST_HEAD_STRUCT(xGetImageReq);
+    X_REQUEST_FIELD_CARD32(drawable);
+    X_REQUEST_FIELD_CARD16(x);
+    X_REQUEST_FIELD_CARD16(y);
+    X_REQUEST_FIELD_CARD16(width);
+    X_REQUEST_FIELD_CARD16(height);
+    X_REQUEST_FIELD_CARD32(planeMask);
 
     if ((stuff->format != XYPixmap) && (stuff->format != ZPixmap)) {
         client->errorValue = stuff->format;
@@ -2236,7 +2254,9 @@ PanoramiXGetImage(ClientPtr client)
         return (rc == BadValue) ? BadDrawable : rc;
 
     if (draw->type == XRT_PIXMAP)
-        return (*SavedProcVector[X_GetImage]) (client);
+        return DoGetImage(client, stuff->format, stuff->drawable,
+                          stuff->x, stuff->y, stuff->width, stuff->height,
+                          stuff->planeMask);
 
     X_CALL_CHECK_ERR(dixLookupDrawable(&pDraw, stuff->drawable, client, 0, DixReadAccess));
 

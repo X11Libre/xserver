@@ -37,7 +37,9 @@ GetFontPath = 52
 CreateGC = 55
 ChangeGC = 56
 CopyGC = 57
+PutImage = 72
 PolyText8 = 74
+PolyText16 = 75
 ImageText8 = 76
 QueryExtension = 98
 ChangeKeyboardMapping = 100
@@ -891,6 +893,35 @@ class PolyFillRectangleRequest:
         return struct.pack(
             f"{byte_order}BBHII", 70, 0, req_len, self.drawable, self.gc
         ) + payload
+
+
+@dataclass
+class PutImageRequest:
+    """X11 PutImage request (opcode 72)."""
+
+    drawable: int
+    gc: int
+    width: int
+    height: int
+    dst_x: int
+    dst_y: int
+    data: bytes
+    depth: int = 24
+    left_pad: int = 0
+    format: int = 2
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        padded = _pad(self.data)
+        req_len = (24 + len(padded)) // 4
+        return (
+            struct.pack(
+                f"{byte_order}BBHIIHHhhBBxx",
+                72, self.format, req_len, self.drawable, self.gc,
+                self.width, self.height, self.dst_x, self.dst_y,
+                self.left_pad, self.depth,
+            )
+            + padded
+        )
 
 
 @dataclass
