@@ -2750,7 +2750,15 @@ AddExtensionClient(WindowPtr pWin, ClientPtr client, Mask mask, int mskidx)
     others->next = pWin->optional->inputMasks->inputClients;
     pWin->optional->inputMasks->inputClients = others;
     if (!AddResource(others->resource, RT_INPUTCLIENT, (void *) pWin))
-        goto bail;
+        /*
+         * Do NOT 'goto bail' here: 'others' is already linked into
+         * pWin->optional->inputMasks->inputClients above. On failure,
+         * AddResource() invokes the RT_INPUTCLIENT delete callback
+         * (InputClientGone()), which either frees 'others' or retains it
+         * with a replacement resource ID. Falling through to bail would
+         * therefore double-free it or free a still-linked entry.
+         */
+        return BadAlloc;
     return Success;
 
  bail:
