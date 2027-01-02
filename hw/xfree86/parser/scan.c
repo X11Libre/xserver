@@ -861,7 +861,14 @@ xf86initConfigFiles(void)
     pushToken = LOCK_TOKEN;
 
     configBuf = calloc(1, CONFIG_BUF_LEN);
+    if (!configBuf) {
+        FatalError("xf86initConfigFiles: out of memory allocating configBuf\n");
+    }
     configRBuf = calloc(1, CONFIG_BUF_LEN);
+    if (!configRBuf) {
+        free(configBuf);
+        FatalError("xf86initConfigFiles: out of memory allocating configRBuf\n");
+    }
     configBuf[0] = '\0';        /* sanity ... */
 }
 
