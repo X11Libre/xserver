@@ -405,7 +405,7 @@ VBEGetVBEInfo(vbeInfoPtr pVbe)
     block->TotalMemory = *(CARD16 *) (((char *) pVbe->memory) + 18);
 
     if (major < 2)
-        memcpy(&block->OemSoftwareRev, ((char *) pVbe->memory) + 20, 236);
+        memcpy(block->Reserved, ((char *) pVbe->memory) + 20, sizeof(block->Reserved));
     else {
         block->OemSoftwareRev = *(CARD16 *) (((char *) pVbe->memory) + 20);
         pStr = GET_UNALIGNED2((((char *) pVbe->memory) + 22));
