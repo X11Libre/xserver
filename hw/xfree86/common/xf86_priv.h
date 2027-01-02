@@ -5,6 +5,8 @@
 #ifndef _XSERVER_XF86_PRIV_H
 #define _XSERVER_XF86_PRIV_H
 
+#include <stdbool.h>
+
 #include "os/osdep.h"
 #include "xf86.h"
 
@@ -73,6 +75,20 @@ extern int (*xf86PMGetEventFromOs) (int fd, pmEvent * events, int num);
 extern pmWait (*xf86PMConfirmEventToOs) (int fd, pmEvent event);
 
 /* xf86Helper.c */
+/**
+ * @brief Find the configured DPI option for a screen.
+ * @param pScrn Screen whose configuration is queried.
+ * @return The configured DPI string, or NULL if no option is set.
+ */
+const char *xf86FindDpiOption(ScrnInfoPtr pScrn);
+/**
+ * @brief Parse a DPI value as one integer or an X/Y pair.
+ * @param str String containing the DPI value.
+ * @param x Receives the horizontal DPI.
+ * @param y Receives the vertical DPI.
+ * @return true if the complete value is valid, otherwise false.
+ */
+bool xf86ParseDpi(const char *str, int *x, int *y);
 void xf86DeleteDriver(int drvIndex);
 void xf86DeleteScreen(ScrnInfoPtr pScrn);
 void xf86LogInit(void);

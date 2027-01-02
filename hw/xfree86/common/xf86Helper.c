@@ -36,6 +36,10 @@
 #include <xorg-config.h>
 
 #include <stdbool.h>
+#include <ctype.h>
+#include <errno.h>
+#include <limits.h>
+#include <stdlib.h>
 #include <assert.h>
 #include <sys/stat.h>
 #include <X11/X.h>
@@ -842,6 +846,92 @@ xf86SetGamma(ScrnInfoPtr scrp, Gamma gamma)
 #undef MMPERINCH
 #define MMPERINCH 25.4
 
+/**
+ * @brief Find the configured DPI option for a screen.
+ * @param pScrn Screen whose configuration is queried.
+ * @return The configured DPI string, or NULL if no option is set.
+ */
+const char *xf86FindDpiOption(ScrnInfoPtr pScrn)
+{
+    const char *opt_dpi = NULL;
+    xf86OutputPtr compat = xf86CompatOutput(pScrn);
+
+    if (pScrn->options)
+        opt_dpi = xf86FindOptionValue(pScrn->options, "DPI");
+    if (!opt_dpi && compat && compat->conf_monitor)
+        opt_dpi = xf86FindOptionValue(compat->conf_monitor->mon_option_lst, "DPI");
+    if (!opt_dpi && pScrn->monitor && pScrn->monitor->options)
+        opt_dpi = xf86FindOptionValue(pScrn->monitor->options, "DPI");
+    if (!opt_dpi && pScrn->confScreen && pScrn->confScreen->options)
+        opt_dpi = xf86FindOptionValue(pScrn->confScreen->options, "DPI");
+
+    return opt_dpi;
+}
+
+/**
+ * @brief Parse a DPI value as one integer or an X/Y pair.
+ * @param str String containing the DPI value.
+ * @param x Receives the horizontal DPI.
+ * @param y Receives the vertical DPI.
+ * @return true if the complete value is valid, otherwise false.
+ */
+bool xf86ParseDpi(const char *str, int *x, int *y)
+{
+    char *end;
+    long xdpi, ydpi;
+    bool separator = false;
+    bool delimiter = false;
+
+    if (!str || !x || !y)
+        return false;
+
+    errno = 0;
+    xdpi = strtol(str, &end, 10);
+    if (end == str || errno == ERANGE || xdpi <= 0 || xdpi > INT_MAX)
+        return false;
+
+    if (isspace((unsigned char) *end)) {
+        separator = true;
+        while (isspace((unsigned char) *end))
+            end++;
+    }
+    if (*end == ',' || *end == 'x' || *end == 'X' || *end == '/') {
+        separator = true;
+        delimiter = true;
+        end++;
+        while (isspace((unsigned char) *end))
+            end++;
+    }
+    else if (!separator && *end != '\0') {
+        return false;
+    }
+
+    if (*end == '\0') {
+        if (delimiter)
+            return false;
+        ydpi = xdpi;
+    }
+    else {
+        char *ydpi_start = end;
+
+        if (!separator)
+            return false;
+        errno = 0;
+        ydpi = strtol(end, &end, 10);
+        if (end == ydpi_start || errno == ERANGE || ydpi <= 0 ||
+            ydpi > INT_MAX)
+            return false;
+        while (isspace((unsigned char) *end))
+            end++;
+        if (*end != '\0')
+            return false;
+    }
+
+    *x = (int) xdpi;
+    *y = (int) ydpi;
+    return true;
+}
+
 void
 xf86SetDpi(ScrnInfoPtr pScrn, int x, int y)
 {
@@ -849,6 +939,8 @@ xf86SetDpi(ScrnInfoPtr pScrn, int x, int y)
     xf86MonPtr DDC = (xf86MonPtr) (pScrn->monitor->DDC);
     int ddcWidthmm, ddcHeightmm;
     int widthErr, heightErr;
+    const char *opt_dpi = xf86FindDpiOption(pScrn);
+    int opt_xdpi = 0, opt_ydpi = 0;
     xf86OutputPtr compat = xf86CompatOutput(pScrn);
 
     /* XXX Maybe there is no need for widthmm/heightmm in ScrnInfoRec */
@@ -870,10 +962,20 @@ xf86SetDpi(ScrnInfoPtr pScrn, int x, int y)
         ddcWidthmm = ddcHeightmm = 0;
     }
 
+    if (opt_dpi && !xf86ParseDpi(opt_dpi, &opt_xdpi, &opt_ydpi)) {
+        xf86DrvMsg(pScrn->scrnIndex, X_WARNING,
+                   "Invalid DPI option: \"%s\"\n", opt_dpi);
+    }
+
     if (monitorResolution > 0) {
         pScrn->xDpi = monitorResolution;
         pScrn->yDpi = monitorResolution;
         from = X_CMDLINE;
+    }
+    else if (opt_xdpi > 0 && opt_ydpi > 0) {
+        pScrn->xDpi = opt_xdpi;
+        pScrn->yDpi = opt_ydpi;
+        from = X_CONFIG;
     }
     else if (pScrn->widthmm > 0 || pScrn->heightmm > 0) {
         from = X_CONFIG;
