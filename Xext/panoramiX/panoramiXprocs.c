@@ -31,6 +31,7 @@ Equipment Corporation.
 #include <X11/X.h>
 #include <X11/Xproto.h>
 
+#include "dix/colormap_priv.h"
 #include "dix/dix_priv.h"
 #include "dix/request_priv.h"
 #include "dix/rpcbuf_priv.h"
@@ -2331,11 +2332,16 @@ int
 PanoramiXCreateColormap(ClientPtr client)
 {
     PanoramiXRes *win, *newCmap;
-    int result, orig_visual;
+    int result;
 
     REQUEST(xCreateColormapReq);
-
     REQUEST_SIZE_MATCH(xCreateColormapReq);
+
+    if (client->swapped) {
+        swapl(&stuff->mid);
+        swapl(&stuff->window);
+        swapl(&stuff->visual);
+    }
 
     result = dixLookupResourceByType((void **) &win, stuff->window,
                                      XRT_WINDOW, client, DixReadAccess);
@@ -2348,13 +2354,12 @@ PanoramiXCreateColormap(ClientPtr client)
     newCmap->type = XRT_COLORMAP;
     panoramix_setup_ids(newCmap, client, stuff->mid);
 
-    orig_visual = stuff->visual;
-
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->mid = newCmap->info[walkScreenIdx].id;
-        stuff->window = win->info[walkScreenIdx].id;
-        stuff->visual = PanoramiXTranslateVisualID(walkScreenIdx, orig_visual);
-        result = (*SavedProcVector[X_CreateColormap]) (client);
+        result = DoCreateColormapReq(client, newCmap->info[walkScreenIdx].id,
+                                     win->info[walkScreenIdx].id,
+                                     PanoramiXTranslateVisualID(walkScreenIdx,
+                                                                stuff->visual),
+                                     stuff->alloc);
         if (result != Success)
             break;
     });
@@ -2404,8 +2409,12 @@ PanoramiXCopyColormapAndFree(ClientPtr client)
     int result;
 
     REQUEST(xCopyColormapAndFreeReq);
-
     REQUEST_SIZE_MATCH(xCopyColormapAndFreeReq);
+
+    if (client->swapped) {
+        swapl(&stuff->mid);
+        swapl(&stuff->srcCmap);
+    }
 
     client->errorValue = stuff->srcCmap;
 
@@ -2422,9 +2431,9 @@ PanoramiXCopyColormapAndFree(ClientPtr client)
     panoramix_setup_ids(newCmap, client, stuff->mid);
 
     XINERAMA_FOR_EACH_SCREEN_BACKWARD({
-        stuff->srcCmap = cmap->info[walkScreenIdx].id;
-        stuff->mid = newCmap->info[walkScreenIdx].id;
-        result = (*SavedProcVector[X_CopyColormapAndFree]) (client);
+        result = DoCopyColormapAndFreeReq(client,
+                                          newCmap->info[walkScreenIdx].id,
+                                          cmap->info[walkScreenIdx].id);
         if (result != Success)
             break;
     });
