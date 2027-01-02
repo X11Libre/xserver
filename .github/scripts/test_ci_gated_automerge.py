@@ -444,19 +444,31 @@ class AutoMergeGateTests(unittest.TestCase):
         self.assertNotIn("Test CI-gated auto-merge", MODULE.CI_WORKFLOWS)
 
     def test_reconciliation_finds_only_open_opted_in_prs_across_pages(self):
+        first_page = [
+            {"number": 4524, "labels": [{"name": "ci-am-metux"}]},
+            *[
+                {"number": 4525 + index, "labels": [{"name": "bug-fix"}]}
+                for index in range(MODULE.PAGE_SIZE - 1)
+            ],
+        ]
         with patch.object(
             MODULE,
             "api_request",
             side_effect=[
-                [
-                    {"number": 4524, "labels": [{"name": "ci-am-metux"}]},
-                    {"number": 4525, "labels": [{"name": "bug-fix"}]},
-                ],
-                [{"number": 4526, "labels": [{"name": "ci-am-maintainer"}]}],
+                first_page,
+                [{"number": 4624, "labels": [{"name": "ci-am-maintainer"}]}],
             ],
         ) as request:
-            self.assertEqual(MODULE.opted_in_pr_numbers(), [4524, 4526])
+            self.assertEqual(MODULE.opted_in_pr_numbers(), [4524, 4624])
         self.assertEqual(request.call_count, 2)
+        self.assertEqual(
+            request.call_args_list[0].args[1],
+            "/pulls?state=open&per_page=100&page=1",
+        )
+        self.assertEqual(
+            request.call_args_list[1].args[1],
+            "/pulls?state=open&per_page=100&page=2",
+        )
 
     def test_schedule_and_manual_dispatch_reconcile_opted_in_prs(self):
         previous = MODULE.EVENT_NAME
