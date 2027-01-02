@@ -162,6 +162,22 @@ int DoPolyFillRectangleReq(ClientPtr client, XID drawable, XID gc,
                             int nrects, xRectangle *rects);
 
 /**
+ * @brief Draw points using decoded request fields.
+ *
+ * Shared by ProcPolyPoint() and PanoramiXPolyPoint().
+ */
+int DoPolyPointReq(ClientPtr client, XID drawable, XID gc,
+                   CARD8 coordMode, int npoint, xPoint *points);
+
+/**
+ * @brief Draw connected line segments using decoded request fields.
+ *
+ * Shared by ProcPolyLine() and PanoramiXPolyLine().
+ */
+int DoPolyLineReq(ClientPtr client, XID drawable, XID gc,
+                  CARD8 coordMode, int npoint, xPoint *points);
+
+/**
  * @brief Draw line segments using decoded request fields.
  *
  * Shared by ProcPolySegment() and PanoramiXPolySegment().

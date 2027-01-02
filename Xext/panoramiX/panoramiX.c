@@ -155,6 +155,8 @@ static int (*SavedSwappedAllocColorPlanesProc)(ClientPtr client);
 static int (*SavedSwappedFreeColorsProc)(ClientPtr client);
 static int (*SavedSwappedStoreColorsProc)(ClientPtr client);
 static int (*SavedSwappedStoreNamedColorProc)(ClientPtr client);
+static int (*SavedSwappedPolyPointProc)(ClientPtr client);
+static int (*SavedSwappedPolyLineProc)(ClientPtr client);
 static int (*SavedSwappedPolySegmentProc)(ClientPtr client);
 static int (*SavedSwappedPolyRectangleProc)(ClientPtr client);
 static int (*SavedSwappedPolyArcProc)(ClientPtr client);
@@ -640,6 +642,10 @@ PanoramiXExtensionInit(void)
     SwappedProcVector[X_StoreColors] = PanoramiXStoreColors;
     SavedSwappedStoreNamedColorProc = SwappedProcVector[X_StoreNamedColor];
     SwappedProcVector[X_StoreNamedColor] = PanoramiXStoreNamedColor;
+    SavedSwappedPolyPointProc = SwappedProcVector[X_PolyPoint];
+    SwappedProcVector[X_PolyPoint] = PanoramiXPolyPoint;
+    SavedSwappedPolyLineProc = SwappedProcVector[X_PolyLine];
+    SwappedProcVector[X_PolyLine] = PanoramiXPolyLine;
     SavedSwappedPolySegmentProc = SwappedProcVector[X_PolySegment];
     SwappedProcVector[X_PolySegment] = PanoramiXPolySegment;
     SavedSwappedPolyRectangleProc = SwappedProcVector[X_PolyRectangle];
@@ -1043,6 +1049,8 @@ PanoramiXResetProc(ExtensionEntry * extEntry)
     SwappedProcVector[X_FreeColors] = SavedSwappedFreeColorsProc;
     SwappedProcVector[X_StoreColors] = SavedSwappedStoreColorsProc;
     SwappedProcVector[X_StoreNamedColor] = SavedSwappedStoreNamedColorProc;
+    SwappedProcVector[X_PolyPoint] = SavedSwappedPolyPointProc;
+    SwappedProcVector[X_PolyLine] = SavedSwappedPolyLineProc;
     SwappedProcVector[X_PolySegment] = SavedSwappedPolySegmentProc;
     SwappedProcVector[X_PolyRectangle] = SavedSwappedPolyRectangleProc;
     SwappedProcVector[X_PolyArc] = SavedSwappedPolyArcProc;
