@@ -612,7 +612,7 @@ XkbSendNamesNotify(DeviceIntPtr kbd, xkbNamesNotify * pEv)
     while (interest) {
         if ((!interest->client->clientGone) &&
             (interest->client->xkbClientFlags & _XkbClientInitialized) &&
-            (interest->namesNotifyMask & pEv->changed)) {
+            (interest->namesNotifyMask & changed)) {
             if (!initialized) {
                 pEv->type = XkbEventCode + XkbEventBase;
                 pEv->xkbType = XkbNamesNotify;
