@@ -97,6 +97,13 @@ if build_xsixel
          include_directories: include_directories('../hw/xsixel')), suite: 'xsixel')
 endif
 
+if build_xsdl
+    # The tests start Xsdl without a window and speak the X protocol to it.
+    test('Xsdl', find_program('python3'),
+         args: [files('scripts/xsdl.py'), xsdl_server],
+         suite: 'xsdl', timeout: 300)
+endif
+
 if get_option('xvfb')
     xvfb_args = [
         xvfb_server.full_path(),
