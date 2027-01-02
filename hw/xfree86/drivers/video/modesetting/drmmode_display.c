@@ -3436,7 +3436,7 @@ drmmode_output_set_property(xf86OutputPtr output, Atom property,
 {
     drmmode_output_private_ptr drmmode_output = output->driver_private;
     drmmode_ptr drmmode = drmmode_output->drmmode;
-    int i;
+    int i, ret;
 
     for (i = 0; i < drmmode_output->num_props; i++) {
         drmmode_prop_ptr p = &drmmode_output->props[i];
@@ -3452,8 +3452,14 @@ drmmode_output_set_property(xf86OutputPtr output, Atom property,
                 return FALSE;
             val = *(uint32_t *) value->data;
 
-            drmModeConnectorSetProperty(drmmode->fd, drmmode_output->output_id,
-                                        p->mode_prop->prop_id, (uint64_t) val);
+            ret = drmModeConnectorSetProperty(drmmode->fd, drmmode_output->output_id,
+                                              p->mode_prop->prop_id, (uint64_t) val);
+            if (ret != 0) {
+                xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
+                           "Failed to set connector property %s: %s\n",
+                           p->mode_prop->name, strerror(errno));
+                return FALSE;
+            }
             return TRUE;
         }
         else if (p->mode_prop->flags & DRM_MODE_PROP_ENUM) {
@@ -3471,13 +3477,20 @@ drmmode_output_set_property(xf86OutputPtr output, Atom property,
             /* search for matching name string, then set its value down */
             for (j = 0; j < p->mode_prop->count_enums; j++) {
                 if (!strcmp(p->mode_prop->enums[j].name, name)) {
-                    drmModeConnectorSetProperty(drmmode->fd,
-                                                drmmode_output->output_id,
-                                                p->mode_prop->prop_id,
-                                                p->mode_prop->enums[j].value);
+                    ret = drmModeConnectorSetProperty(drmmode->fd,
+                                                      drmmode_output->output_id,
+                                                      p->mode_prop->prop_id,
+                                                      p->mode_prop->enums[j].value);
+                    if (ret != 0) {
+                        xf86DrvMsg(output->scrn->scrnIndex, X_WARNING,
+                                   "Failed to set connector property %s: %s\n",
+                                   p->mode_prop->name, strerror(errno));
+                        return FALSE;
+                    }
                     return TRUE;
                 }
             }
+            return FALSE;
         }
     }
 
