@@ -11,6 +11,7 @@
 #include <X11/Xproto.h>
 
 #include "include/misc.h"
+#include "include/privates.h"
 #include "include/windowstr.h"
 #include "dix/client_priv.h"
 #include "dix/dix_priv.h"
@@ -22,6 +23,128 @@
 #include "Xext/panoramiX/panoramiX_priv.h"
 
 size_t ConnectionInfoSize = 0;
+
+typedef struct {
+    ScreenPtr *screens;
+    unsigned int numScreens;
+} ClientScreenViewRec, *ClientScreenViewPtr;
+
+static DevPrivateKeyRec ClientScreenViewPrivateKey;
+static DixClientScreenViewProc ClientScreenViewProc;
+static bool ClientScreenViewResolved;
+static bool ClientScreenViewDestroyCallbackRegistered;
+
+/** Release a client's retained screen view at client destruction. */
+static void dixDestroyClientScreenView(CallbackListPtr *pcbl, void *unused, void *calldata)
+{
+    ClientPtr client = calldata;
+    ClientScreenViewPtr view =
+        dixLookupPrivate(&client->devPrivates, &ClientScreenViewPrivateKey);
+
+    if (view) {
+        free(view->screens);
+        free(view);
+        dixSetPrivate(&client->devPrivates, &ClientScreenViewPrivateKey, NULL);
+    }
+}
+
+bool dixSetClientScreenViewProc(DixClientScreenViewProc proc)
+{
+    if (!proc || ClientScreenViewResolved) {
+        return false;
+    }
+
+    if (ClientScreenViewProc && ClientScreenViewProc != proc) {
+        return false;
+    }
+
+    ClientScreenViewProc = proc;
+    return true;
+}
+
+bool dixGetClientScreenView(ClientPtr client,
+                            ScreenPtr const **screens,
+                            unsigned int *numScreens)
+{
+    if (!client || !screens || !numScreens ||
+        !dixPrivateKeyRegistered(&ClientScreenViewPrivateKey)) {
+        return false;
+    }
+
+    ClientScreenViewPtr view =
+        dixLookupPrivate(&client->devPrivates, &ClientScreenViewPrivateKey);
+
+    if (!view) {
+        if (screenInfo.numScreens <= 0) {
+            return false;
+        }
+
+        unsigned int num_available = screenInfo.numScreens;
+        unsigned int num_visible = 0;
+
+        view = calloc(1, sizeof(*view));
+        if (!view) {
+            return false;
+        }
+
+        view->screens = calloc(num_available, sizeof(*view->screens));
+        if (!view->screens) {
+            free(view);
+            return false;
+        }
+
+        if (ClientScreenViewProc) {
+            if (!ClientScreenViewProc(client, screenInfo.screens,
+                                      num_available, view->screens,
+                                      &num_visible)) {
+                goto failed;
+            }
+        }
+        else {
+            memcpy(view->screens, screenInfo.screens,
+                   num_available * sizeof(*view->screens));
+            num_visible = num_available;
+        }
+
+        if (!num_visible || num_visible > num_available) {
+            goto failed;
+        }
+
+        for (unsigned int i = 0; i < num_visible; i++) {
+            bool found = false;
+
+            for (unsigned int j = 0; j < num_available; j++) {
+                if (view->screens[i] == screenInfo.screens[j]) {
+                    found = true;
+                    break;
+                }
+            }
+
+            if (!found) {
+                goto failed;
+            }
+
+            for (unsigned int j = 0; j < i; j++) {
+                if (view->screens[i] == view->screens[j]) {
+                    goto failed;
+                }
+            }
+        }
+
+        view->numScreens = num_visible;
+        dixSetPrivate(&client->devPrivates, &ClientScreenViewPrivateKey, view);
+        ClientScreenViewResolved = true;
+    }
+
+    *screens = view->screens;
+    *numScreens = view->numScreens;
+    return TRUE;
+
+failed:
+    free(view->screens);
+    free(view);
+    return FALSE;
+}
 
 void dixSendConnAbort(ClientPtr pClient, const char *reason)
 {
@@ -55,6 +178,16 @@ size_t dixConnBlockScreenStart(const char *connInfo)
 
 void dixInitConnectionBlock(void)
 {
+    if (!dixRegisterPrivateKey(&ClientScreenViewPrivateKey, PRIVATE_CLIENT, 0)) {
+        FatalError("could not register client screen view private key");
+    }
+
+    if (!ClientScreenViewDestroyCallbackRegistered) {
+        if (!AddCallback(&ClientDestroyCallback, dixDestroyClientScreenView, NULL)) {
+            FatalError("could not register client screen view destroy callback");
+        }
+        ClientScreenViewDestroyCallbackRegistered = true;
+    }
     free(ConnectionInfo);
     ConnectionInfo = NULL;
     ConnectionInfoSize = 0;
