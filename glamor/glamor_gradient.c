@@ -881,7 +881,8 @@ glamor_generate_radial_gradient_picture(ScreenPtr screen,
     /* Create a pixmap with VBO. */
     pixmap = glamor_create_pixmap(screen,
                                   width, height,
-                                  PIXMAN_FORMAT_DEPTH(format), 0);
+                                  PIXMAN_FORMAT_DEPTH(format),
+                                  CREATE_PIXMAP_USAGE_SCRATCH);
     if (!pixmap)
         goto GRADIENT_FAIL;
 
@@ -1186,7 +1187,8 @@ glamor_generate_linear_gradient_picture(ScreenPtr screen,
     /* Create a pixmap with VBO. */
     pixmap = glamor_create_pixmap(screen,
                                   width, height,
-                                  PIXMAN_FORMAT_DEPTH(format), 0);
+                                  PIXMAN_FORMAT_DEPTH(format),
+                                  CREATE_PIXMAP_USAGE_SCRATCH);
 
     if (!pixmap)
         goto GRADIENT_FAIL;

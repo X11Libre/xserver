@@ -557,7 +557,8 @@ glamor_copy_fbo_fbo_temp(DrawablePtr src,
     tmp_pixmap = glamor_create_pixmap(screen,
                                       bounds.x2 - bounds.x1,
                                       bounds.y2 - bounds.y1,
-                                      glamor_drawable_effective_depth(src), 0);
+                                      glamor_drawable_effective_depth(src),
+                                      CREATE_PIXMAP_USAGE_SCRATCH);
     if (!tmp_pixmap)
         goto bail;
 
