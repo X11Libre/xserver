@@ -5325,6 +5325,9 @@ drmmode_resume_desired_shared_pixmap_flipping(xf86CrtcConfigPtr config,
     }
 }
 
+/*
+ * Restore color state deferred while a multi-CRTC modeset batch was active.
+ */
 static void
 drmmode_apply_dirty_color_state(xf86CrtcConfigPtr config)
 {
@@ -5334,10 +5337,12 @@ drmmode_apply_dirty_color_state(xf86CrtcConfigPtr config)
         xf86CrtcPtr crtc = config->crtc[c];
         drmmode_crtc_private_ptr drmmode_crtc = crtc->driver_private;
 
-        if (drmmode_crtc->ctm_dirty)
+        if (drmmode_crtc->ctm_dirty) {
             drmmode_crtc_apply_ctm(crtc);
-        if (drmmode_crtc->gamma_dirty)
+        }
+        if (drmmode_crtc->gamma_dirty) {
             drmmode_crtc_apply_gamma(crtc);
+        }
     }
 }
 
