@@ -3009,6 +3009,9 @@ drmmode_output_update_properties(xf86OutputPtr output)
 
                     p->value = koutput->prop_values[j];
 
+                    if (!p->atoms)
+                        break;
+
                     if (p->mode_prop->flags & DRM_MODE_PROP_RANGE) {
                         INT32 value = p->value;
 
