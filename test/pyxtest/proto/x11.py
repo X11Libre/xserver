@@ -504,29 +504,6 @@ class PolyText8Request:
 
 
 @dataclass
-class PolyText16Request:
-    """X11 PolyText16 request (opcode 75)."""
-
-    drawable: int
-    gc: int
-    x: int
-    y: int
-    string: bytes
-
-    def to_bytes(self, byte_order: str = "<") -> bytes:
-        text_item = struct.pack("Bb", len(self.string) // 2, 0) + self.string
-        padded = _pad(text_item)
-        req_len = (16 + len(padded)) // 4
-        return (
-            struct.pack(
-                f"{byte_order}BBHIIhh",
-                PolyText16, 0, req_len, self.drawable, self.gc, self.x, self.y,
-            )
-            + padded
-        )
-
-
-@dataclass
 class DestroyWindowRequest:
     """X11 DestroyWindow request (opcode 4).
 
@@ -940,7 +917,7 @@ class PutImageRequest:
         return (
             struct.pack(
                 f"{byte_order}BBHIIHHhhBBxx",
-                72, self.format, req_len, self.drawable, self.gc,
+                PutImage, self.format, req_len, self.drawable, self.gc,
                 self.width, self.height, self.dst_x, self.dst_y,
                 self.left_pad, self.depth,
             )
@@ -965,6 +942,29 @@ class GetImageRequest:
             f"{byte_order}BBHIhhHHI",
             73, self.format, 5, self.drawable,
             self.x, self.y, self.width, self.height, self.plane_mask,
+        )
+
+
+@dataclass
+class PolyText16Request:
+    """X11 PolyText16 request (opcode 75)."""
+
+    drawable: int
+    gc: int
+    x: int
+    y: int
+    string: bytes
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        text_item = struct.pack("Bb", len(self.string) // 2, 0) + self.string
+        padded = _pad(text_item)
+        req_len = (16 + len(padded)) // 4
+        return (
+            struct.pack(
+                f"{byte_order}BBHIIhh",
+                PolyText16, 0, req_len, self.drawable, self.gc, self.x, self.y,
+            )
+            + padded
         )
 
 

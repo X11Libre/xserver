@@ -1396,7 +1396,9 @@ PanoramiXCopyArea(ClientPtr client)
     dstShared = IS_SHARED_PIXMAP(dst);
 
     if (dstShared && srcShared)
-        return (*SavedProcVector[X_CopyArea]) (client);
+        return DoCopyAreaReq(client, stuff->srcDrawable, stuff->dstDrawable,
+                             stuff->gc, stuff->srcX, stuff->srcY, stuff->width,
+                             stuff->height, stuff->dstX, stuff->dstY);
 
     result = dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                      client, DixReadAccess);
@@ -1609,7 +1611,10 @@ PanoramiXCopyPlane(ClientPtr client)
     dstShared = IS_SHARED_PIXMAP(dst);
 
     if (dstShared && srcShared)
-        return (*SavedProcVector[X_CopyPlane]) (client);
+        return DoCopyPlaneReq(client, stuff->srcDrawable, stuff->dstDrawable,
+                              stuff->gc, stuff->srcX, stuff->srcY, stuff->width,
+                              stuff->height, stuff->dstX, stuff->dstY,
+                              stuff->bitPlane);
 
     X_CALL_CHECK_ERR(dixLookupResourceByType((void **) &gc, stuff->gc, XRT_GC,
                                  client, DixReadAccess));

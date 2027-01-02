@@ -137,6 +137,17 @@ int DoPutImageReq(ClientPtr client, XID drawable, XID gc, CARD8 depth,
 int DoGetImage(ClientPtr client, int format, Drawable drawable,
                int x, int y, int width, int height, Mask planemask);
 /**
+ * @brief Apply decoded CopyArea fields to one physical drawable pair.
+ */
+int DoCopyAreaReq(ClientPtr client, XID srcDrawable, XID dstDrawable, XID gc,
+                  int srcX, int srcY, int width, int height, int dstX, int dstY);
+/**
+ * @brief Apply decoded CopyPlane fields to one physical drawable pair.
+ */
+int DoCopyPlaneReq(ClientPtr client, XID srcDrawable, XID dstDrawable, XID gc,
+                   int srcX, int srcY, int width, int height, int dstX,
+                   int dstY, CARD32 bitPlane);
+/**
  * @brief Apply decoded PolyText fields to one physical drawable.
  */
 int DoPolyTextReq(ClientPtr client, XID drawable, XID gc, int x, int y,

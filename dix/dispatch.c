@@ -1695,13 +1695,54 @@ SendGraphicsExpose(ClientPtr client, RegionPtr pRgn, XID drawable,
     }
 }
 
-int
-ProcCopyArea(ClientPtr client)
+/**
+ * @brief Apply decoded CopyArea fields to one physical drawable pair.
+ */
+int DoCopyAreaReq(ClientPtr client, XID srcDrawable, XID dstDrawable, XID gc,
+                  int srcX, int srcY, int width, int height, int dstX, int dstY)
 {
     DrawablePtr pDst;
     DrawablePtr pSrc;
     GCPtr pGC;
+    RegionPtr pRgn;
+    int rc = dixLookupDrawable(&pDst, dstDrawable, client, M_ANY, DixWriteAccess);
 
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pDst->depth) || (pGC->pScreen != pDst->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pDst->serialNumber)
+        ValidateGC(pDst, pGC);
+
+    if (dstDrawable != srcDrawable) {
+        rc = dixLookupDrawable(&pSrc, srcDrawable, client, 0, DixReadAccess);
+        if (rc != Success)
+            return rc;
+        if ((pDst->pScreen != pSrc->pScreen) || (pDst->depth != pSrc->depth)) {
+            client->errorValue = dstDrawable;
+            return BadMatch;
+        }
+    }
+    else {
+        pSrc = pDst;
+    }
+
+    pRgn = (*pGC->ops->CopyArea)(pSrc, pDst, pGC, srcX, srcY, width, height,
+                                dstX, dstY);
+    if (pGC->graphicsExposures) {
+        SendGraphicsExpose(client, pRgn, dstDrawable, X_CopyArea, 0);
+        if (pRgn)
+            RegionDestroy(pRgn);
+    }
+    return Success;
+}
+
+int
+ProcCopyArea(ClientPtr client)
+{
     X_REQUEST_HEAD_STRUCT(xCopyAreaReq);
     X_REQUEST_FIELD_CARD32(srcDrawable);
     X_REQUEST_FIELD_CARD32(dstDrawable);
@@ -1712,42 +1753,67 @@ ProcCopyArea(ClientPtr client)
     X_REQUEST_FIELD_CARD16(dstY);
     X_REQUEST_FIELD_CARD16(width);
     X_REQUEST_FIELD_CARD16(height);
+
+    return DoCopyAreaReq(client, stuff->srcDrawable, stuff->dstDrawable,
+                         stuff->gc, stuff->srcX, stuff->srcY, stuff->width,
+                         stuff->height, stuff->dstX, stuff->dstY);
+}
+
+/**
+ * @brief Apply decoded CopyPlane fields to one physical drawable pair.
+ */
+int DoCopyPlaneReq(ClientPtr client, XID srcDrawable, XID dstDrawable, XID gc,
+                   int srcX, int srcY, int width, int height, int dstX,
+                   int dstY, CARD32 bitPlane)
+{
+    DrawablePtr psrcDraw, pdstDraw;
+    GCPtr pGC;
     RegionPtr pRgn;
-    int rc;
+    int rc = dixLookupDrawable(&pdstDraw, dstDrawable, client, M_ANY,
+                               DixWriteAccess);
 
+    if (rc != Success)
+        return rc;
+    rc = dixLookupGC(&pGC, gc, client, DixUseAccess);
+    if (rc != Success)
+        return rc;
+    if ((pGC->depth != pdstDraw->depth) || (pGC->pScreen != pdstDraw->pScreen))
+        return BadMatch;
+    if (pGC->serialNumber != pdstDraw->serialNumber)
+        ValidateGC(pdstDraw, pGC);
 
-    VALIDATE_DRAWABLE_AND_GC(stuff->dstDrawable, pDst, DixWriteAccess);
-    if (stuff->dstDrawable != stuff->srcDrawable) {
-        rc = dixLookupDrawable(&pSrc, stuff->srcDrawable, client, 0,
-                               DixReadAccess);
+    if (dstDrawable != srcDrawable) {
+        rc = dixLookupDrawable(&psrcDraw, srcDrawable, client, 0, DixReadAccess);
         if (rc != Success)
             return rc;
-        if ((pDst->pScreen != pSrc->pScreen) || (pDst->depth != pSrc->depth)) {
-            client->errorValue = stuff->dstDrawable;
+        if (pdstDraw->pScreen != psrcDraw->pScreen) {
+            client->errorValue = dstDrawable;
             return BadMatch;
         }
     }
-    else
-        pSrc = pDst;
+    else {
+        psrcDraw = pdstDraw;
+    }
 
-    pRgn = (*pGC->ops->CopyArea) (pSrc, pDst, pGC, stuff->srcX, stuff->srcY,
-                                  stuff->width, stuff->height,
-                                  stuff->dstX, stuff->dstY);
+    if (bitPlane == 0 || (bitPlane & (bitPlane - 1)) ||
+        (bitPlane > (1L << (psrcDraw->depth - 1)))) {
+        client->errorValue = bitPlane;
+        return BadValue;
+    }
+
+    pRgn = (*pGC->ops->CopyPlane)(psrcDraw, pdstDraw, pGC, srcX, srcY, width,
+                                 height, dstX, dstY, bitPlane);
     if (pGC->graphicsExposures) {
-        SendGraphicsExpose(client, pRgn, stuff->dstDrawable, X_CopyArea, 0);
+        SendGraphicsExpose(client, pRgn, dstDrawable, X_CopyPlane, 0);
         if (pRgn)
             RegionDestroy(pRgn);
     }
-
     return Success;
 }
 
 int
 ProcCopyPlane(ClientPtr client)
 {
-    DrawablePtr psrcDraw, pdstDraw;
-    GCPtr pGC;
-
     X_REQUEST_HEAD_STRUCT(xCopyPlaneReq);
     X_REQUEST_FIELD_CARD32(srcDrawable);
     X_REQUEST_FIELD_CARD32(dstDrawable);
@@ -1759,41 +1825,11 @@ ProcCopyPlane(ClientPtr client)
     X_REQUEST_FIELD_CARD16(width);
     X_REQUEST_FIELD_CARD16(height);
     X_REQUEST_FIELD_CARD32(bitPlane);
-    RegionPtr pRgn;
-    int rc;
 
-    VALIDATE_DRAWABLE_AND_GC(stuff->dstDrawable, pdstDraw, DixWriteAccess);
-    if (stuff->dstDrawable != stuff->srcDrawable) {
-        rc = dixLookupDrawable(&psrcDraw, stuff->srcDrawable, client, 0,
-                               DixReadAccess);
-        if (rc != Success)
-            return rc;
-
-        if (pdstDraw->pScreen != psrcDraw->pScreen) {
-            client->errorValue = stuff->dstDrawable;
-            return BadMatch;
-        }
-    }
-    else
-        psrcDraw = pdstDraw;
-
-    /* Check to see if stuff->bitPlane has exactly ONE good bit set */
-    if (stuff->bitPlane == 0 || (stuff->bitPlane & (stuff->bitPlane - 1)) ||
-        (stuff->bitPlane > (1L << (psrcDraw->depth - 1)))) {
-        client->errorValue = stuff->bitPlane;
-        return BadValue;
-    }
-
-    pRgn =
-        (*pGC->ops->CopyPlane) (psrcDraw, pdstDraw, pGC, stuff->srcX,
-                                stuff->srcY, stuff->width, stuff->height,
-                                stuff->dstX, stuff->dstY, stuff->bitPlane);
-    if (pGC->graphicsExposures) {
-        SendGraphicsExpose(client, pRgn, stuff->dstDrawable, X_CopyPlane, 0);
-        if (pRgn)
-            RegionDestroy(pRgn);
-    }
-    return Success;
+    return DoCopyPlaneReq(client, stuff->srcDrawable, stuff->dstDrawable,
+                          stuff->gc, stuff->srcX, stuff->srcY, stuff->width,
+                          stuff->height, stuff->dstX, stuff->dstY,
+                          stuff->bitPlane);
 }
 
 int
