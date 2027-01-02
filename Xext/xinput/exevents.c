@@ -129,6 +129,7 @@ Bool ShouldFreeInputMasks(WindowPtr /* pWin */ ,
     );
 static Bool MakeInputMasks(WindowPtr    /* pWin */
     );
+static void FreeInputClientResource(WindowPtr pWin, InputClientsPtr ic);
 
 /*
  * Only let the given client know of core events which will affect its
@@ -2695,7 +2696,7 @@ SelectForWindow(DeviceIntPtr dev, WindowPtr pWin, ClientPtr client,
                     if (i == EMASKSIZE) {
                         RecalculateDeviceDeliverableEvents(pWin);
                         if (ShouldFreeInputMasks(pWin, FALSE))
-                            FreeResource(others->resource, X11_RESTYPE_NONE);
+                            FreeInputClientResource(pWin, others);
                         return Success;
                     }
                 }
@@ -2840,6 +2841,9 @@ InputClientGone(WindowPtr pWin, XID id)
     for (other = wOtherInputMasks(pWin)->inputClients; other;
          other = other->next) {
         if (other->resource == id) {
+            if (other->resource_unregistered) {
+                return BadAlloc;
+            }
             if (prev) {
                 prev->next = other->next;
                 FreeInputClient(&other);
@@ -2856,9 +2860,12 @@ InputClientGone(WindowPtr pWin, XID id)
                 }
                 else {
                     other->resource = dixAllocServerXID();
+                    other->resource_unregistered = TRUE;
                     if (!AddResource(other->resource, RT_INPUTCLIENT,
-                                     (void *) pWin))
+                                     (void *) pWin)) {
                         return BadAlloc;
+                    }
+                    other->resource_unregistered = FALSE;
                 }
             }
             else {
@@ -2871,6 +2878,18 @@ InputClientGone(WindowPtr pWin, XID id)
         prev = other;
     }
     FatalError("client not on device event list");
+}
+
+static void
+FreeInputClientResource(WindowPtr pWin, InputClientsPtr ic)
+{
+    if (ic->resource_unregistered) {
+        ic->resource_unregistered = FALSE;
+        InputClientGone(pWin, ic->resource);
+    }
+    else {
+        FreeResource(ic->resource, X11_RESTYPE_NONE);
+    }
 }
 
 /**
@@ -3132,7 +3151,7 @@ DeleteWindowFromAnyExtEvents(WindowPtr pWin, Bool freeResources)
             ic = inputMasks->inputClients;
             for (i = 0; i < EMASKSIZE; i++)
                 inputMasks->dontPropagateMask[i] = 0;
-            FreeResource(ic->resource, X11_RESTYPE_NONE);
+            FreeInputClientResource(pWin, ic);
         }
 }
 
@@ -3262,7 +3281,7 @@ DeviceEventSuppressForWindow(WindowPtr pWin, ClientPtr client, Mask mask,
     if (ShouldFreeInputMasks(pWin, FALSE)) {
         BUG_RETURN_VAL(!inputMasks, BadImplementation);
         BUG_RETURN_VAL(!inputMasks->inputClients, BadImplementation);
-        FreeResource(inputMasks->inputClients->resource, X11_RESTYPE_NONE);
+        FreeInputClientResource(pWin, inputMasks->inputClients);
     }
     return Success;
 }
