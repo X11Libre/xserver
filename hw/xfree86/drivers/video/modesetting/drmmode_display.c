@@ -1584,6 +1584,7 @@ drmmode_set_mode_major(xf86CrtcPtr crtc, DisplayModePtr mode,
         crtc->rotation = rotation;
 
         if (!xf86CrtcRotate(crtc)) {
+            ret = FALSE;
             goto done;
         }
 
