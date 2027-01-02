@@ -69,9 +69,8 @@ bool dixSetClientScreenViewProc(DixClientScreenViewProc proc)
 
 bool dixSetClientScreenSetupProc(DixClientScreenSetupProc proc)
 {
-    if (!proc) {
+    if (!proc)
         return false;
-    }
 
     if (ClientScreenSetupProc == proc) {
         return true;
@@ -113,7 +112,7 @@ bool dixGetClientScreenView(ClientPtr client,
         view->screens = calloc(num_available, sizeof(*view->screens));
         if (!view->screens) {
             free(view);
-            return false;
+            return FALSE;
         }
 
         if (ClientScreenViewProc) {
@@ -167,6 +166,54 @@ failed:
     free(view->screens);
     free(view);
     return FALSE;
+}
+
+bool dixGetScreenPtrForRoot(ScreenPtr const *screens, unsigned int numScreens,
+                            XID rootID, ScreenPtr *pScreen)
+{
+    if (!screens || !rootID || !pScreen) {
+        return false;
+    }
+
+    for (unsigned int i = 0; i < numScreens; i++) {
+        ScreenPtr screen = screens[i];
+
+        if (screen && screen->root && screen->root->drawable.id == rootID) {
+            *pScreen = screen;
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool dixGetClientScreenPtrForRoot(ClientPtr client, XID rootID, ScreenPtr *pScreen)
+{
+    ScreenPtr const *screens = NULL;
+    unsigned int numScreens = 0;
+
+    if (!dixGetClientScreenView(client, &screens, &numScreens)) {
+        return false;
+    }
+
+    return dixGetScreenPtrForRoot(screens, numScreens, rootID, pScreen);
+}
+
+bool dixGetClientScreenPtr(ClientPtr client, int clientScreen, ScreenPtr *pScreen)
+{
+    ScreenPtr const *screens = NULL;
+    unsigned int numScreens = 0;
+
+    if (clientScreen < 0 ||
+        !dixGetClientScreenView(client, &screens, &numScreens) ||
+        (unsigned int) clientScreen >= numScreens ||
+        !screens[clientScreen] || !screens[clientScreen]->root) {
+        return false;
+    }
+
+    return dixGetClientScreenPtrForRoot(client,
+                                        screens[clientScreen]->root->drawable.id,
+                                        pScreen);
 }
 
 void dixSendConnAbort(ClientPtr pClient, const char *reason)

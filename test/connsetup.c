@@ -73,11 +73,34 @@ static void screen_view_provider_registration(void)
     assert(!dixSetClientScreenSetupProc(otherScreenSetup));
 }
 
+/** Check root-XID resolution independently of server myNum values. */
+static void screen_root_lookup(void)
+{
+    WindowRec roots[2] = { 0 };
+    ScreenRec screens[2] = { 0 };
+    ScreenPtr view[] = { &screens[0], &screens[1] };
+    ScreenPtr resolved = NULL;
+
+    roots[0].drawable.id = 0x100;
+    roots[1].drawable.id = 0x200;
+    screens[0].root = &roots[0];
+    screens[1].root = &roots[1];
+    screens[0].myNum = 1;
+    screens[1].myNum = 0;
+
+    assert(dixGetScreenPtrForRoot(view, 2, roots[0].drawable.id, &resolved));
+    assert(resolved == &screens[0]);
+    assert(dixGetScreenPtrForRoot(view, 2, roots[1].drawable.id, &resolved));
+    assert(resolved == &screens[1]);
+    assert(!dixGetScreenPtrForRoot(view, 2, 0x300, &resolved));
+}
+
 /** Return the DIX connection-setup unit tests. */
 const testfunc_t *connsetup_test(void)
 {
     static const testfunc_t testfuncs[] = {
         screen_view_provider_registration,
+        screen_root_lookup,
         NULL,
     };
 

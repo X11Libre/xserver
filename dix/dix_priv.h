@@ -899,6 +899,20 @@ bool dixGetClientScreenView(ClientPtr client,
                             ScreenPtr const **screens,
                             unsigned int *numScreens);
 
+/**
+ * @brief Resolve a root-window XID against the client's retained screen view.
+ */
+bool dixGetScreenPtrForRoot(ScreenPtr const *screens, unsigned int numScreens,
+                            XID rootID, ScreenPtr *pScreen);
+bool dixGetClientScreenPtrForRoot(ClientPtr client, XID rootID, ScreenPtr *pScreen);
+
+/**
+ * @brief Resolve a protocol screen ordinal through its advertised root XID.
+ *
+ * This never treats the client ordinal as a server screen index.
+ */
+bool dixGetClientScreenPtr(ClientPtr client, int clientScreen, ScreenPtr *pScreen);
+
 /*
  * create ConnectionInfo block. aborts the server on failure
  */
