@@ -25,6 +25,7 @@ main(int argc, char **argv)
     run_test(xkb_test);
     run_test(xtest_test);
     run_test(ddc_tests);
+    run_test(connsetup_test);
     run_test(pixmap_storage_test);
 #ifdef GLX_TESTS
     run_test(glx_test);

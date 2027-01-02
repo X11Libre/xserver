@@ -54,6 +54,8 @@ const testfunc_t* protocol_xiwarppointer_test(void);
 const testfunc_t* protocol_eventconvert_test(void);
 const testfunc_t* xi2_test(void);
 const testfunc_t* ddc_tests(void);
+/** Return the DIX connection-setup unit tests. */
+const testfunc_t *connsetup_test(void);
 const testfunc_t* writefd_error_test(void);
 const testfunc_t* pixmap_storage_test(void);
 const testfunc_t* glx_test(void);
