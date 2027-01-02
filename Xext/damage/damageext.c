@@ -539,6 +539,7 @@ static void _X_COLD
 SDamageNotifyEvent(xDamageNotifyEvent * from, xDamageNotifyEvent * to)
 {
     to->type = from->type;
+    to->level = from->level;
     cpswaps(from->sequenceNumber, to->sequenceNumber);
     cpswapl(from->drawable, to->drawable);
     cpswapl(from->damage, to->damage);
