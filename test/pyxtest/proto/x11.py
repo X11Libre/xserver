@@ -41,6 +41,7 @@ PutImage = 72
 PolyText8 = 74
 PolyText16 = 75
 ImageText8 = 76
+ImageText16 = 77
 QueryExtension = 98
 ChangeKeyboardMapping = 100
 ForceScreenSaverOpcode = 115
@@ -503,6 +504,29 @@ class PolyText8Request:
 
 
 @dataclass
+class PolyText16Request:
+    """X11 PolyText16 request (opcode 75)."""
+
+    drawable: int
+    gc: int
+    x: int
+    y: int
+    string: bytes
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        text_item = struct.pack("Bb", len(self.string) // 2, 0) + self.string
+        padded = _pad(text_item)
+        req_len = (16 + len(padded)) // 4
+        return (
+            struct.pack(
+                f"{byte_order}BBHIIhh",
+                PolyText16, 0, req_len, self.drawable, self.gc, self.x, self.y,
+            )
+            + padded
+        )
+
+
+@dataclass
 class DestroyWindowRequest:
     """X11 DestroyWindow request (opcode 4).
 
@@ -941,6 +965,29 @@ class GetImageRequest:
             f"{byte_order}BBHIhhHHI",
             73, self.format, 5, self.drawable,
             self.x, self.y, self.width, self.height, self.plane_mask,
+        )
+
+
+@dataclass
+class ImageText16Request:
+    """X11 ImageText16 request (opcode 77)."""
+
+    drawable: int
+    gc: int
+    x: int
+    y: int
+    string: bytes
+
+    def to_bytes(self, byte_order: str = "<") -> bytes:
+        padded = _pad(self.string)
+        req_len = (16 + len(padded)) // 4
+        return (
+            struct.pack(
+                f"{byte_order}BBHIIhh",
+                ImageText16, len(self.string) // 2, req_len,
+                self.drawable, self.gc, self.x, self.y,
+            )
+            + padded
         )
 
 
