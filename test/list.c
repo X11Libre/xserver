@@ -80,18 +80,18 @@ test_xorg_list_add(void)
 
     c = xorg_list_first_entry(&parent.children, struct child, node);
 
-    assert(memcmp(c, &child[0], sizeof(struct child)) == 0);
+    assert(c == &child[0]);
 
     /* note: xorg_list_add prepends */
     xorg_list_add(&child[1].node, &parent.children);
     c = xorg_list_first_entry(&parent.children, struct child, node);
 
-    assert(memcmp(c, &child[1], sizeof(struct child)) == 0);
+    assert(c == &child[1]);
 
     xorg_list_add(&child[2].node, &parent.children);
     c = xorg_list_first_entry(&parent.children, struct child, node);
 
-    assert(memcmp(c, &child[2], sizeof(struct child)) == 0);
+    assert(c == &child[2]);
 }
 
 static void
@@ -109,30 +109,30 @@ test_xorg_list_append(void)
 
     c = xorg_list_first_entry(&parent.children, struct child, node);
 
-    assert(memcmp(c, &child[0], sizeof(struct child)) == 0);
+    assert(c == &child[0]);
     c = xorg_list_last_entry(&parent.children, struct child, node);
 
-    assert(memcmp(c, &child[0], sizeof(struct child)) == 0);
+    assert(c == &child[0]);
 
     xorg_list_append(&child[1].node, &parent.children);
     c = xorg_list_first_entry(&parent.children, struct child, node);
 
-    assert(memcmp(c, &child[0], sizeof(struct child)) == 0);
+    assert(c == &child[0]);
     c = xorg_list_last_entry(&parent.children, struct child, node);
 
-    assert(memcmp(c, &child[1], sizeof(struct child)) == 0);
+    assert(c == &child[1]);
 
     xorg_list_append(&child[2].node, &parent.children);
     c = xorg_list_first_entry(&parent.children, struct child, node);
 
-    assert(memcmp(c, &child[0], sizeof(struct child)) == 0);
+    assert(c == &child[0]);
     c = xorg_list_last_entry(&parent.children, struct child, node);
 
-    assert(memcmp(c, &child[2], sizeof(struct child)) == 0);
+    assert(c == &child[2]);
 
     i = 0;
     xorg_list_for_each_entry(c, &parent.children, node) {
-        assert(memcmp(c, &child[i++], sizeof(struct child)) == 0);
+        assert(c == &child[i++]);
     }
 }
 
@@ -160,7 +160,7 @@ test_xorg_list_del(void)
 
     c = xorg_list_first_entry(&parent.children, struct child, node);
 
-    assert(memcmp(c, &child[1], sizeof(struct child)) == 0);
+    assert(c == &child[1]);
 
     /* delete first node */
     xorg_list_del(&child[1].node);
@@ -168,14 +168,14 @@ test_xorg_list_del(void)
     assert(xorg_list_is_empty(&child[1].node));
     c = xorg_list_first_entry(&parent.children, struct child, node);
 
-    assert(memcmp(c, &child[0], sizeof(struct child)) == 0);
+    assert(c == &child[0]);
 
     /* delete last node */
     xorg_list_add(&child[1].node, &parent.children);
     xorg_list_del(&child[0].node);
     c = xorg_list_first_entry(&parent.children, struct child, node);
 
-    assert(memcmp(c, &child[1], sizeof(struct child)) == 0);
+    assert(c == &child[1]);
 
     /* delete list head */
     xorg_list_add(&child[0].node, &parent.children);
@@ -200,7 +200,7 @@ test_xorg_list_for_each(void)
     xorg_list_add(&child[0].node, &parent.children);
 
     xorg_list_for_each_entry(c, &parent.children, node) {
-        assert(memcmp(c, &child[i], sizeof(struct child)) == 0);
+        assert(c == &child[i]);
         i++;
     }
 
