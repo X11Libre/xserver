@@ -733,8 +733,10 @@ drmmode_set_dpms(ScrnInfoPtr scrn, int dpms, int flags)
             uint32_t fb_id;
             int x, y;
 
-            if (!drmmode_crtc_get_fb_id(crtc, &fb_id, &x, &y))
+            if (!drmmode_crtc_get_fb_id(crtc, &fb_id, &x, &y)) {
+                ret = -1;
                 continue;
+            }
             ret |= plane_add_props(req, crtc, fb_id, x, y);
             drmmode_crtc->need_modeset = FALSE;
         }
