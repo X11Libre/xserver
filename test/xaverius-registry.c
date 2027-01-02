@@ -567,6 +567,11 @@ xaverius_registry_fini_retains_role_during_quiesce(void)
     assert(xaverius_module_role_count == 0);
     assert(xorg_list_is_empty(&xaverius_module_roles));
     module_role_fini_race_state = NULL;
+
+    /* Fini must leave the registry restartable, not merely idempotently
+     * initialized while shutdown remains set. */
+    assert(XaveriusRegistryBeginShutdown());
+    XaveriusRegistryFini();
     assert(XaveriusRegistryInit(NULL));
 
     pthread_cond_destroy(&state.cond);
