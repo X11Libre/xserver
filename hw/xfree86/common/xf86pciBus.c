@@ -496,7 +496,10 @@ xf86PciProbeDev(DriverPtr drvp)
     bool foundScreen = FALSE;
     const struct pci_id_match *const devices = drvp->supported_devices;
     GDevPtr *devList;
-    const unsigned numDevs = xf86MatchDevice(drvp->driverName, &devList);
+    const int numDevs = xf86MatchDevice(drvp->driverName, &devList);
+
+    if (numDevs < 0)
+        return FALSE;
 
     for (i = 0; i < numDevs; i++) {
         struct pci_device_iterator *iter;
@@ -1057,6 +1060,7 @@ xf86ConfigPciEntity(ScrnInfoPtr pScrn, int scrnFlag, int entityIndex,
                     EntityProc enter, EntityProc leave, void *private)
 {
     EntityInfoPtr pEnt = xf86GetEntityInfo(entityIndex);
+    bool allocatedScrn = false;
 
     if (dummy || init || enter || leave)
         FatalError("Legacy entity access functions are unsupported\n");
@@ -1075,13 +1079,38 @@ xf86ConfigPciEntity(ScrnInfoPtr pScrn, int scrnFlag, int entityIndex,
         return pScrn;
     }
 
-    if (!pScrn)
+    if (!pScrn) {
         pScrn = xf86AllocateScreen(pEnt->driver, scrnFlag);
-    if (xf86IsEntitySharable(entityIndex)) {
-        xf86SetEntityShared(entityIndex);
+        if (!pScrn) {
+            free(pEnt);
+            return NULL;
+        }
+        allocatedScrn = TRUE;
     }
-    xf86AddEntityToScreen(pScrn, entityIndex);
-    if (xf86IsEntityShared(entityIndex)) {
+    if (entityIndex != -1) {
+        bool found = false;
+
+        for (int i = 0; i < pScrn->numEntities; i++) {
+            if (pScrn->entityList[i] == entityIndex) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            xf86AddEntityToScreen(pScrn, entityIndex);
+            if (!pScrn->numEntities ||
+                pScrn->entityList[pScrn->numEntities - 1] != entityIndex) {
+                if (allocatedScrn)
+                    xf86DeleteScreen(pScrn);
+                free(pEnt);
+                return NULL;
+            }
+        }
+        if (xf86IsEntitySharable(entityIndex))
+            xf86SetEntityShared(entityIndex);
+    }
+    if (entityIndex != -1 && xf86IsEntityShared(entityIndex)) {
+        free(pEnt);
         return pScrn;
     }
     free(pEnt);

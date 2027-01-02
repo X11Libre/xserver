@@ -648,8 +648,11 @@ xf86platformProbeDev(DriverPtr drvp)
 {
     bool foundScreen = FALSE;
     GDevPtr *devList;
-    const unsigned numDevs = xf86MatchDevice(drvp->driverName, &devList);
+    const int numDevs = xf86MatchDevice(drvp->driverName, &devList);
     int i, j;
+
+    if (numDevs < 0)
+        return FALSE;
 
     /* find the main device or any device specified in xorg.conf */
     for (i = 0; i < numDevs; i++) {
@@ -717,12 +720,14 @@ xf86platformAddGPUDevices(DriverPtr drvp)
 {
     bool foundScreen = FALSE;
     GDevPtr *devList;
-    int j;
+    int numDevs, j;
 
     if (!drvp->platformProbe || !xf86Info.autoAddGPU)
         return FALSE;
 
-    xf86MatchDevice(drvp->driverName, &devList);
+    numDevs = xf86MatchDevice(drvp->driverName, &devList);
+    if (numDevs < 0)
+        return FALSE;
 
     /* if autoaddgpu devices is enabled then go find any unclaimed platform
      * devices and add them as GPU screens */
