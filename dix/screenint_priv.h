@@ -97,19 +97,24 @@ static inline bool dixScreenExists(unsigned int idx) {
 
 /*
  * macro for looping over all screens (up to `screenInfo.numScreens`),
- * but if XINERAMA enabled only hit the first screen.
+ * but if XINERAMA is enabled only hit the logical master screen.
  *
  * @param __LAMBDA__ the code to be executed in each iteration step.
  */
 #ifdef XINERAMA
 #define DIX_FOR_EACH_SCREEN_XINERAMA(__LAMBDA__) \
     do { \
-        unsigned int __num_screens = screenInfo.numScreens; \
-        if (PanoramiXIsEnabled()) { __num_screens = 1; } \
-        for (unsigned walkScreenIdx = 0; walkScreenIdx < __num_screens; walkScreenIdx++) { \
-            ScreenPtr walkScreen = screenInfo.screens[walkScreenIdx]; \
-            (void)walkScreen; \
-            __LAMBDA__; \
+        if (PanoramiXIsEnabled()) { \
+            ScreenPtr walkScreen = dixGetMasterScreen(); \
+            if (walkScreen) { \
+                unsigned walkScreenIdx = walkScreen->myNum; \
+                (void)walkScreen; \
+                (void)walkScreenIdx; \
+                __LAMBDA__; \
+            } \
+        } \
+        else { \
+            DIX_FOR_EACH_SCREEN(__LAMBDA__); \
         } \
     } while (0);
 #else
