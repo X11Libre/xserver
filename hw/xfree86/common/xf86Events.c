@@ -156,7 +156,7 @@ ProcessInputEvents(void)
 
 /*
  * Handle keyboard events that cause some kind of "action"
- * (i.e., server termination, video mode changes, VT switches, etc.)
+ * (i.e., server termination, VT switches, etc.)
  */
 void
 xf86ProcessActionEvent(ActionEvent action, void *arg)
@@ -168,14 +168,6 @@ xf86ProcessActionEvent(ActionEvent action, void *arg)
             LogMessageVerb(X_INFO, 1, "Server zapped. Shutting down.\n");
             GiveUp(0);
         }
-        break;
-    case ACTION_NEXT_MODE:
-        if (!xf86Info.dontZoom)
-            xf86ZoomViewport(xf86Info.currentScreen, 1);
-        break;
-    case ACTION_PREV_MODE:
-        if (!xf86Info.dontZoom)
-            xf86ZoomViewport(xf86Info.currentScreen, -1);
         break;
     case ACTION_SWITCHSCREEN:
         if (!xf86Info.dontVTSwitch && arg) {

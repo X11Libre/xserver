@@ -103,7 +103,6 @@ xf86InfoRec xf86Info = {
     .autoVTSwitch = TRUE,
     .ShareVTs = FALSE,
     .dontZap = FALSE,
-    .dontZoom = FALSE,
     .currentScreen = NULL,
 #ifdef CONFIG_BSD_CONSOLE
     .consType = -1,
