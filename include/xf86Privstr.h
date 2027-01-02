@@ -62,7 +62,6 @@ typedef struct {
     Bool autoVTSwitch;
     Bool ShareVTs;
     Bool dontZap;
-    Bool dontZoom;
 
     /* graphics part */
     ScreenPtr currentScreen;

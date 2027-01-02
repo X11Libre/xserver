@@ -7,8 +7,6 @@
 
 typedef enum {
     ACTION_TERMINATE          = 0,    /* Terminate Server */
-    ACTION_NEXT_MODE          = 10,   /* Switch to next video mode */
-    ACTION_PREV_MODE,
     ACTION_SWITCHSCREEN       = 100,  /* VT switch */
     ACTION_SWITCHSCREEN_NEXT,
     ACTION_SWITCHSCREEN_PREV,

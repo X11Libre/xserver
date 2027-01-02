@@ -519,17 +519,6 @@ This action is normally used to terminate the Xorg server.
 When this option is enabled, the action has no effect.
 Default: off.
 .TP 7
-.BI "Option \*qDontZoom\*q  \*q" boolean \*q
-This disallows the use of the
-.B Ctrl+Alt+Keypad\-Plus
-and
-.B Ctrl+Alt+Keypad\-Minus
-sequences.
-These sequences allows you to switch between video modes.
-When this option is enabled, those key sequences have no special meaning
-and are passed to clients.
-Default: off.
-.TP 7
 .BI "Option \*qDisableVidModeExtension\*q  \*q" boolean \*q
 This disables the parts of the VidMode extension used by the xvidtune client
 that can be used to change the video modes.
@@ -1962,9 +1951,9 @@ of the monitor.
 .TP 7
 .BI "Option \*qZoomModes\*q \*q" name " " name " " ... \*q
 This optional entry specifies modes to be marked as zoom modes.
-It is possible to switch to the next and previous mode via
-.BR Ctrl+Alt+Keypad\-Plus " and " Ctrl+Alt+Keypad\-Minus .
-All these keypad available modes are selected from the screen mode list.
+The XF86VidMode ZoomViewport request can switch to the next or previous
+mode in this list.
+All available modes are selected from the screen mode list.
 This list is a copy of the compatibility output monitor mode list.
 Since this output is the output connected to the lowest
 dot-area monitor, as determined from its largest size mode, that
@@ -2373,10 +2362,6 @@ requirements.
 The first valid mode in this list will be the default display mode for
 startup.
 The list of valid modes is converted internally into a circular list.
-It is possible to switch to the next mode with
-.B Ctrl+Alt+Keypad\-Plus
-and to the previous mode with
-.BR Ctrl+Alt+Keypad\-Minus .
 When this entry is omitted, the valid modes referenced by the appropriate
 .B Monitor
 section will be used.  If the

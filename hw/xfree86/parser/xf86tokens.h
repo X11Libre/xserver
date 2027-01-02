@@ -93,7 +93,6 @@ typedef enum {
 
     /* Server Flag tokens.  These are deprecated in favour of generic Options */
     DONTZAP,
-    DONTZOOM,
     DISABLEVIDMODE,
     ALLOWNONLOCAL,
     DISABLEMODINDEV,

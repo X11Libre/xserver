@@ -93,11 +93,6 @@ Section "ServerFlags"
 
 #    Option	"DontZap"	"true"
 
-# Uncomment this to disable the <Ctrl><Alt><KP_+>/<KP_-> mode switching
-# sequences.  This allows clients to receive these key events.
-
-#    Option	"DontZoom"
-
 # Uncomment this to disable tuning with the xvidtune client. With
 # it the client can still run and fetch card and monitor attributes,
 # but it will not be allowed to change them. If it tries it will

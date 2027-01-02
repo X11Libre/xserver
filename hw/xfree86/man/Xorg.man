@@ -433,20 +433,6 @@ but can be enabled with the XKB option
 .B \*qterminate:ctrl_alt_bksp\*q.
 .RE
 .TP 8
-.B Ctrl+Alt+Keypad-Plus
-Change video mode to next one specified in the configuration file.
-This can be disabled with the
-.B DontZoom
-.BR xorg.conf (@filemansuffix@)
-file option.
-.TP 8
-.B Ctrl+Alt+Keypad-Minus
-Change video mode to previous one specified in the configuration file.
-This can be disabled with the
-.B DontZoom
-.BR xorg.conf (@filemansuffix@)
-file option.
-.TP 8
 .B Ctrl+Alt+F1...F12
 For systems with virtual terminal support, these keystroke
 combinations are used to switch to virtual terminals 1 through 12,

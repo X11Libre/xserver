@@ -266,9 +266,6 @@ xf86VidModeSwitchMode(ScreenPtr pScreen, DisplayModePtr mode)
 static Bool
 xf86VidModeLockZoom(ScreenPtr pScreen, Bool lock)
 {
-    if (xf86Info.dontZoom)
-        return FALSE;
-
     xf86LockZoom(pScreen, lock);
     return TRUE;
 }

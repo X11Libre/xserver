@@ -65,7 +65,6 @@
 static const xf86ConfigSymTabRec ServerFlagsTab[] = {
     {ENDSECTION, "endsection"},
     {DONTZAP, "dontzap"},
-    {DONTZOOM, "dontzoom"},
     {DISABLEVIDMODE, "disablevidmodeextension"},
     {ALLOWNONLOCAL, "allownonlocalxvidtune"},
     {DISABLEMODINDEV, "disablemodindev"},
@@ -120,7 +119,6 @@ xf86parseFlagsSection(XF86ConfFlagsPtr ptr)
             hasvalue = TRUE;
             /* fallthrough */
         case DONTZAP:
-        case DONTZOOM:
         case DISABLEVIDMODE:
         case ALLOWNONLOCAL:
         case DISABLEMODINDEV:
