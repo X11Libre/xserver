@@ -579,12 +579,34 @@ ProcDbeGetVisualInfo(ClientPtr client)
         }
     }
 
-    count = (stuff->n == 0) ? screenInfo.numScreens : stuff->n;
+    ScreenPtr const *screens = NULL;
+    unsigned int numScreens = 0;
+
+    if (stuff->n == 0) {
+        if (!dixGetClientScreenView(client, &screens, &numScreens)) {
+            return BadImplementation;
+        }
+        count = numScreens;
+    }
+    else {
+        count = stuff->n;
+    }
 
     x_rpcbuf_t rpcbuf = { .swapped = client->swapped, .err_clear = TRUE };
 
     for (int i = 0; i < count; i++) {
-        ScreenPtr pScreen = (stuff->n == 0) ? dixGetScreenPtr(i) : pDrawables[i]->pScreen;
+        ScreenPtr pScreen;
+
+        if (stuff->n == 0) {
+            if (!dixGetClientScreenPtr(client, i, &pScreen) ||
+                pScreen != screens[i]) {
+                rc = BadImplementation;
+                goto clearRpcBuf;
+            }
+        }
+        else {
+            pScreen = pDrawables[i]->pScreen;
+        }
         pDbeScreenPriv = DBE_SCREEN_PRIV(pScreen);
 
         rc = dixCallScreenAccessCallback(client, pScreen, DixGetAttrAccess);
