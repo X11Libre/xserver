@@ -32,7 +32,7 @@ from proto.x11 import (
     TranslateCoordsRequest,
     UnmapWindowRequest,
 )
-from xclient import BadColor, Extension, RawX11Connection, X11Error, X11Reply
+from xclient import BadColor, BadGC, Extension, RawX11Connection, X11Error, X11Reply
 
 
 class TestPseudoramiXGetState:
@@ -1704,6 +1704,168 @@ class TestPanoramiXColorRequests:
             finally:
                 if native:
                     native.close()
+                conn.close()
+
+        assert xvfb.is_alive, "Server crashed"
+
+
+
+class TestPanoramiXSwappedPrimitiveRequests:
+    @pytest.fixture
+    def xserver_args(self):
+        return [
+            "-screen", "0", "640x480x24",
+            "-screen", "1", "640x480x24",
+            "+xinerama",
+            "+byteswappedclients",
+        ]
+
+    @pytest.mark.swapped_client
+    def test_swapped_primitive_requests(self, xvfb):
+        native = RawX11Connection(xvfb.display_num)
+        swapped = None
+        try:
+            if not native.query_extension(Extension.XINERAMA):
+                pytest.skip("XINERAMA extension not available")
+
+            swapped = RawX11Connection(xvfb.display_num, swapped=True)
+            order = swapped._byte_order
+
+            def sync(client, name):
+                client.send_request(
+                    struct.pack(f"{client._byte_order}BBH", 43, 0, 1)
+                )
+                response = client.recv_response(timeout=5.0)
+                assert isinstance(response, X11Reply), (
+                    f"{name} failed: {response}"
+                )
+
+            window = swapped.alloc_id()
+            swapped.send_request(CreateWindowRequest(
+                wid=window,
+                parent=swapped.root_window,
+                x=10,
+                y=10,
+                width=200,
+                height=60,
+                depth=swapped.root_depth,
+            ))
+            sync(swapped, "CreateWindow")
+            swapped.send_request(MapWindowRequest(window=window))
+
+            gc = swapped.alloc_id()
+            swapped.send_request(CreateGCRequest(
+                cid=gc,
+                drawable=window,
+                values={1 << 2: 0x00FF0000},
+            ))
+            sync(swapped, "MapWindow/CreateGC")
+
+            requests = [
+                (66, 0, "IIhhhh", (window, gc, 5, 5, 25, 5), "PolySegment"),
+                (67, 0, "IIhhhh", (window, gc, 35, 5, 20, 20), "PolyRectangle"),
+                (68, 0, "IIhhhhhh",
+                 (window, gc, 65, 5, 20, 20, 0, 23040), "PolyArc"),
+                (69, 0, "II BBH hhhhhh",
+                 (window, gc, 0, 0, 0, 100, 5, 120, 5, 110, 25), "FillPoly"),
+                (71, 0, "IIhhhhhh",
+                 (window, gc, 135, 5, 20, 20, 0, 23040), "PolyFillArc"),
+            ]
+            for opcode, second, fmt, values, name in requests:
+                body = struct.pack(f"{order}{fmt}", *values)
+                request = struct.pack(
+                    f"{order}BBH", opcode, second, (4 + len(body)) // 4
+                ) + body
+                swapped.send_request(request)
+                sync(swapped, name)
+
+            def pixel_at(x, y):
+                native.send_request(GetImageRequest(drawable=window, x=x, y=y))
+                response = native.recv_response(timeout=5.0)
+                assert isinstance(response, X11Reply), (
+                    f"GetImage({x}, {y}) failed: {response}"
+                )
+                return int.from_bytes(
+                    response.data[32:36],
+                    byteorder="little" if native._byte_order == "<" else "big",
+                )
+
+            assert pixel_at(15, 5) == 0x00FF0000
+            assert pixel_at(35, 5) == 0x00FF0000
+            def has_drawn_pixel(x, y, width, height):
+                native.send_request(GetImageRequest(
+                    drawable=window, x=x, y=y, width=width, height=height
+                ))
+                response = native.recv_response(timeout=5.0)
+                assert isinstance(response, X11Reply), (
+                    f"GetImage({x}, {y}, {width}, {height}) failed: {response}"
+                )
+                return any(response.data[32:])
+
+            assert has_drawn_pixel(65, 5, 20, 20), "PolyArc drew no pixels"
+            assert pixel_at(110, 10) == 0x00FF0000
+            assert pixel_at(145, 15) == 0x00FF0000
+            assert xvfb.is_alive, "Server crashed"
+        finally:
+            if swapped:
+                swapped.close()
+            native.close()
+
+    @pytest.mark.parametrize("opcode,name", [
+        (66, "PolySegment"),
+        (67, "PolyRectangle"),
+        (68, "PolyArc"),
+        (71, "PolyFillArc"),
+    ])
+    def test_malformed_primitive_preserves_bad_gc_precedence(
+        self, xvfb, opcode, name
+    ):
+        for swapped in (False, True):
+            conn = RawX11Connection(xvfb.display_num, swapped=swapped)
+            try:
+                window = conn.alloc_id()
+                conn.send_request(CreateWindowRequest(
+                    wid=window,
+                    parent=conn.root_window,
+                    x=10,
+                    y=10,
+                    width=100,
+                    height=60,
+                    depth=conn.root_depth,
+                ))
+                conn.send_request(struct.pack(f"{conn._byte_order}BBH", 43, 0, 1))
+                response = conn.recv_response(timeout=5.0)
+                assert isinstance(response, X11Reply), (
+                    f"CreateWindow failed for swapped={swapped}: {response}"
+                )
+
+                invalid_gc = conn.alloc_id()
+                body = struct.pack(
+                    f"{conn._byte_order}II", window, invalid_gc
+                ) + b"\0" * 4
+                request = struct.pack(
+                    f"{conn._byte_order}BBH", opcode, 0, 4
+                ) + body
+                conn.send_request(request)
+                conn.send_request(struct.pack(f"{conn._byte_order}BBH", 43, 0, 1))
+
+                errors = []
+                while True:
+                    response = conn.recv_response(timeout=5.0)
+                    if isinstance(response, X11Error):
+                        errors.append(response)
+                    elif isinstance(response, X11Reply):
+                        break
+                    else:
+                        raise AssertionError(
+                            f"Unexpected response for {name}: {response}"
+                        )
+
+                assert errors and errors[0].error_code == BadGC, (
+                    f"{name} returned {errors} for swapped={swapped}; "
+                    f"expected BadGC before BadLength"
+                )
+            finally:
                 conn.close()
 
         assert xvfb.is_alive, "Server crashed"

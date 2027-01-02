@@ -124,6 +124,46 @@ void DeleteWindowFromAnySaveSet(WindowPtr pWin);
 int DoPolyFillRectangleReq(ClientPtr client, XID drawable, XID gc,
                             int nrects, xRectangle *rects);
 
+/**
+ * @brief Draw line segments using decoded request fields.
+ *
+ * Shared by ProcPolySegment() and PanoramiXPolySegment().
+ */
+int DoPolySegmentReq(ClientPtr client, XID drawable, XID gc,
+                     int nsegs, xSegment *segs);
+
+/**
+ * @brief Draw rectangle outlines using decoded request fields.
+ *
+ * Shared by ProcPolyRectangle() and PanoramiXPolyRectangle().
+ */
+int DoPolyRectangleReq(ClientPtr client, XID drawable, XID gc,
+                       int nrects, xRectangle *rects);
+
+/**
+ * @brief Draw arc outlines using decoded request fields.
+ *
+ * Shared by ProcPolyArc() and PanoramiXPolyArc().
+ */
+int DoPolyArcReq(ClientPtr client, XID drawable, XID gc,
+                 int narcs, xArc *arcs);
+
+/**
+ * @brief Fill a polygon using decoded request fields.
+ *
+ * Shared by ProcFillPoly() and PanoramiXFillPoly().
+ */
+int DoFillPolyReq(ClientPtr client, XID drawable, XID gc, CARD8 shape,
+                  CARD8 coordMode, int count, xPoint *points);
+
+/**
+ * @brief Fill arcs using decoded request fields.
+ *
+ * Shared by ProcPolyFillArc() and PanoramiXPolyFillArc().
+ */
+int DoPolyFillArcReq(ClientPtr client, XID drawable, XID gc,
+                     int narcs, xArc *arcs);
+
 #define VALIDATE_DRAWABLE_AND_GC(drawID, pDraw, mode)                   \
     do {                                                                \
         int tmprc = dixLookupDrawable(&(pDraw), (drawID), client, M_ANY, (mode)); \
