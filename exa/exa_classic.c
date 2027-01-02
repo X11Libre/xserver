@@ -33,7 +33,7 @@
 /* This file holds the classic exa specific implementation. */
 
 static inline void *
-ExaGetPixmapAddress(PixmapPtr p)
+ExaClassicGetPixmapAddress(PixmapPtr p)
 {
     ExaPixmapPriv(p);
 
@@ -241,7 +241,7 @@ exaPixmapHasGpuCopy_classic(PixmapPtr pPixmap)
     if (pExaScr->info->PixmapIsOffscreen) {
         void *old_ptr = pPixmap->devPrivate.ptr;
 
-        pPixmap->devPrivate.ptr = ExaGetPixmapAddress(pPixmap);
+        pPixmap->devPrivate.ptr = ExaClassicGetPixmapAddress(pPixmap);
         ret = pExaScr->info->PixmapIsOffscreen(pPixmap);
         pPixmap->devPrivate.ptr = old_ptr;
     }

@@ -30,13 +30,13 @@
 
 #include "tests-common.h"
 
-struct parent {
+struct zeroinit_parent {
     int a;
     struct xorg_list children;
     int b;
 };
 
-struct child {
+struct zeroinit_child {
     int id;
     struct xorg_list node;
 };
@@ -49,8 +49,8 @@ struct child {
 static void
 test_xorg_list_zeroinit_for_each_entry_safe_empty(void)
 {
-    struct parent parent;
-    struct child *pos, *tmp;
+    struct zeroinit_parent parent;
+    struct zeroinit_child *pos, *tmp;
     int count = 0;
 
     memset(&parent, 0, sizeof(parent));
@@ -71,7 +71,7 @@ static void
 test_xorg_list_zeroinit_del(void)
 {
     /* on the heap, to model a head embedded in a calloc()'d struct */
-    struct parent *parent = calloc(1, sizeof(*parent));
+    struct zeroinit_parent *parent = calloc(1, sizeof(*parent));
 
     assert(parent);
     assert(parent->children.next == NULL && parent->children.prev == NULL);
@@ -81,11 +81,11 @@ test_xorg_list_zeroinit_del(void)
     assert(xorg_list_is_empty(&parent->children));
 
     /* the head is now usable as a normal list */
-    struct child c = { .id = 42 };
-    struct child *first;
+    struct zeroinit_child c = { .id = 42 };
+    struct zeroinit_child *first;
     xorg_list_add(&c.node, &parent->children);
     assert(!xorg_list_is_empty(&parent->children));
-    first = xorg_list_first_entry(&parent->children, struct child, node);
+    first = xorg_list_first_entry(&parent->children, struct zeroinit_child, node);
     assert(first->id == 42);
 
     free(parent);
@@ -100,9 +100,9 @@ test_xorg_list_zeroinit_del(void)
 static void
 test_xorg_list_zeroinit_add_then_safe_delete(void)
 {
-    struct parent parent;
-    struct child child[3] = { { .id = 0 }, { .id = 1 }, { .id = 2 } };
-    struct child *pos, *tmp;
+    struct zeroinit_parent parent;
+    struct zeroinit_child child[3] = { { .id = 0 }, { .id = 1 }, { .id = 2 } };
+    struct zeroinit_child *pos, *tmp;
     int seen = 0;
 
     memset(&parent, 0, sizeof(parent));

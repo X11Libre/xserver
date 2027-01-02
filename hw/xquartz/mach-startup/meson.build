@@ -86,6 +86,7 @@ x11_bin = executable('X11.bin',
      link_args: binlinkargs,
      install: true,
      install_dir: x11appdir,
+     override_options: ['unity=off'],
 )
 
 if cc.get_id() == 'clang'
@@ -104,6 +105,7 @@ x11 = executable('X11',
      link_args: execlinkargs,
      install: true,
      install_dir: x11appdir,
+     override_options: ['unity=off'],
 )
 
 # Xquartz

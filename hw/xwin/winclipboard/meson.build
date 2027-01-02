@@ -32,6 +32,7 @@ executable(
     include_directories: inc,
     link_with: xwin_clipboard,
     link_args: ['-lgdi32', '-lpthread'],
+    override_options: ['unity=off'],
     install: true,
 )
 

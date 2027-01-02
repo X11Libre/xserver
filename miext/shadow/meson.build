@@ -29,4 +29,5 @@ libxserver_miext_shadow = static_library('xserver_miext_shadow',
     srcs_miext_shadow,
     include_directories: inc,
     dependencies: common_dep,
+    override_options: ['unity=off'],
 )

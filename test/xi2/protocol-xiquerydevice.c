@@ -57,10 +57,10 @@ DECLARE_WRAP_FUNCTION(dixWriteToClient, void, ClientPtr client, int len, void *d
  * Repeatedly test with varying deviceids and check against data in reply.
  */
 
-static struct test_data {
+static struct xiquerydevice_test_data {
     int which_device;
     int num_devices_in_reply;
-} test_data;
+} xiquerydevice_test_data;
 
 extern ClientRec client_window;
 
@@ -83,14 +83,14 @@ reply_XIQueryDevice(ClientPtr client, int len, void *data)
 
     reply_check_defaults(&reply, len, XIQueryDevice);
 
-    if (test_data.which_device == XIAllDevices)
+    if (xiquerydevice_test_data.which_device == XIAllDevices)
         assert(reply.num_devices == devices.num_devices);
-    else if (test_data.which_device == XIAllMasterDevices)
+    else if (xiquerydevice_test_data.which_device == XIAllMasterDevices)
         assert(reply.num_devices == devices.num_master_devices);
     else
         assert(reply.num_devices == 1);
 
-    test_data.num_devices_in_reply = reply.num_devices;
+    xiquerydevice_test_data.num_devices_in_reply = reply.num_devices;
 
     wrapped_dixWriteToClient = reply_XIQueryDevice_data;
 }
@@ -107,7 +107,7 @@ reply_XIQueryDevice_data(ClientPtr client, int len, void *data)
 
     assert(len < 0xffff); /* suspicious size, swapping bug */
 
-    for (i = 0; i < test_data.num_devices_in_reply; i++) {
+    for (i = 0; i < xiquerydevice_test_data.num_devices_in_reply; i++) {
         if (client->swapped) {
             swaps(&info->deviceid);
             swaps(&info->attachment);
@@ -116,8 +116,8 @@ reply_XIQueryDevice_data(ClientPtr client, int len, void *data)
             swaps(&info->name_len);
         }
 
-        if (test_data.which_device > XIAllMasterDevices)
-            assert(info->deviceid == test_data.which_device);
+        if (xiquerydevice_test_data.which_device > XIAllMasterDevices)
+            assert(info->deviceid == xiquerydevice_test_data.which_device);
 
         assert(info->deviceid >= 2);    /* 0 and 1 is reserved */
 
@@ -297,7 +297,7 @@ reply_XIQueryDevice_data(ClientPtr client, int len, void *data)
 }
 
 static void
-request_XIQueryDevice(struct test_data *querydata, int deviceid, int error)
+request_XIQueryDevice(struct xiquerydevice_test_data *querydata, int deviceid, int error)
 {
     int rc;
     ClientRec client;
@@ -343,17 +343,17 @@ test_XIQueryDevice(void)
     request_init(&request, XIQueryDevice);
 
     dbg("Testing XIAllDevices.\n");
-    request_XIQueryDevice(&test_data, XIAllDevices, Success);
+    request_XIQueryDevice(&xiquerydevice_test_data, XIAllDevices, Success);
     dbg("Testing XIAllMasterDevices.\n");
-    request_XIQueryDevice(&test_data, XIAllMasterDevices, Success);
+    request_XIQueryDevice(&xiquerydevice_test_data, XIAllMasterDevices, Success);
 
     dbg("Testing existing device ids.\n");
     for (i = 2; i < 6; i++)
-        request_XIQueryDevice(&test_data, i, Success);
+        request_XIQueryDevice(&xiquerydevice_test_data, i, Success);
 
     dbg("Testing non-existing device ids.\n");
     for (i = 6; i <= 0xFFFF; i++)
-        request_XIQueryDevice(&test_data, i, BadDevice);
+        request_XIQueryDevice(&xiquerydevice_test_data, i, BadDevice);
 }
 
 const testfunc_t*

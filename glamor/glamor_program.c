@@ -485,7 +485,7 @@ glamor_use_program_fill(DrawablePtr             drawable,
     return prog;
 }
 
-static struct blendinfo composite_op_info[] = {
+static struct blendinfo program_composite_op_info[] = {
     [PictOpClear] = {0, 0, GL_ZERO, GL_ZERO},
     [PictOpSrc] = {0, 0, GL_ONE, GL_ZERO},
     [PictOpDst] = {0, 0, GL_ZERO, GL_ONE},
@@ -525,7 +525,7 @@ glamor_set_blend(CARD8 op, glamor_program_alpha alpha, PicturePtr dst)
     if (op == PictOpSrc)
         return;
 
-    op_info = &composite_op_info[op];
+    op_info = &program_composite_op_info[op];
 
     src_blend = op_info->source_blend;
     dst_blend = op_info->dest_blend;
@@ -678,7 +678,7 @@ glamor_setup_program_render(CARD8                 op,
     glamor_program_source       source_type;
     glamor_program              *prog;
 
-    if (op > ARRAY_SIZE(composite_op_info))
+    if (op > ARRAY_SIZE(program_composite_op_info))
         return NULL;
 
     if (glamor_is_component_alpha(mask)) {

@@ -33,7 +33,7 @@
 /* This file holds the driver allocated pixmaps specific implementation. */
 
 static inline void *
-ExaGetPixmapAddress(PixmapPtr p)
+ExaDriverGetPixmapAddress(PixmapPtr p)
 {
     ExaPixmapPriv(p);
 
@@ -211,7 +211,7 @@ exaPixmapHasGpuCopy_driver(PixmapPtr pPixmap)
     bool ret;
 
     saved_ptr = pPixmap->devPrivate.ptr;
-    pPixmap->devPrivate.ptr = ExaGetPixmapAddress(pPixmap);
+    pPixmap->devPrivate.ptr = ExaDriverGetPixmapAddress(pPixmap);
     ret = pExaScr->info->PixmapIsOffscreen(pPixmap);
     pPixmap->devPrivate.ptr = saved_ptr;
 

@@ -725,6 +725,7 @@ XkbFreeInfo(XkbSrvInfoPtr xkbi)
 
 /***====================================================================***/
 
+#ifndef _XKB_ACCESSX_DEFAULTS_DECLARED
 extern int XkbDfltRepeatDelay;
 extern int XkbDfltRepeatInterval;
 
@@ -732,6 +733,7 @@ extern unsigned short XkbDfltAccessXTimeout;
 extern unsigned int XkbDfltAccessXTimeoutMask;
 extern unsigned int XkbDfltAccessXFeedback;
 extern unsigned short XkbDfltAccessXOptions;
+#endif
 
 int
 XkbProcessArguments(int argc, char *argv[], int i)

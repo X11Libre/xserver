@@ -15,4 +15,5 @@ libXquartzXpr = static_library('XquartzXpr',
     include_directories: [inc, '..', '../../../miext/rootless'],
     c_args: [bundle_id_def, '-DXQUARTZ'],
     dependencies: [xproto_dep, pixman_dep],
+    override_options: ['unity=off'],
 )

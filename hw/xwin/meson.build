@@ -170,6 +170,7 @@ executable(
     ],
     link_args: ['-Wl,--disable-stdcall-fixup', '-Wl,--export-all-symbols'] +  xwin_sys_libs,
     c_args: xwin_c_args,
+    override_options: ['unity=off'],
     gui_app: true,
     install: true,
 )

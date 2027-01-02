@@ -882,7 +882,7 @@ AddLocalHosts(void)
 
 /* Reset access control list to initial hosts */
 void
-ResetHosts(const char *display)
+ResetHosts(const char *display_name)
 {
     register HOST *host;
     char lhostname[120], ohostname[120];
@@ -911,11 +911,11 @@ ResetHosts(const char *display)
 #endif
 #define ETC_HOST_SUFFIX ".hosts"
     fnamelen = strlen(ETC_HOST_PREFIX) + strlen(ETC_HOST_SUFFIX) +
-        strlen(display) + 1;
+        strlen(display_name) + 1;
     if (fnamelen > sizeof(fname))
-        FatalError("Display name `%s' is too long\n", display);
+        FatalError("Display name `%s' is too long\n", display_name);
     snprintf(fname, sizeof(fname), ETC_HOST_PREFIX "%s" ETC_HOST_SUFFIX,
-             display);
+             display_name);
 
     if ((fd = fopen(fname, "r")) != 0) {
         while (fgets(ohostname, sizeof(ohostname), fd)) {

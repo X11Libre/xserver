@@ -34,7 +34,7 @@
  */
 
 static inline void *
-ExaGetPixmapAddress(PixmapPtr p)
+ExaMixedGetPixmapAddress(PixmapPtr p)
 {
     ExaPixmapPriv(p);
 
@@ -278,7 +278,7 @@ exaPixmapHasGpuCopy_mixed(PixmapPtr pPixmap)
         return FALSE;
 
     saved_ptr = pPixmap->devPrivate.ptr;
-    pPixmap->devPrivate.ptr = ExaGetPixmapAddress(pPixmap);
+    pPixmap->devPrivate.ptr = ExaMixedGetPixmapAddress(pPixmap);
     ret = pExaScr->info->PixmapIsOffscreen(pPixmap);
     pPixmap->devPrivate.ptr = saved_ptr;
 

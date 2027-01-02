@@ -102,6 +102,8 @@ const Mask DeviceOwnerGrabButtonMask = (1L << 17);
 const Mask DevicePresenceNotifyMask = (1L << 18);
 const Mask DevicePropertyNotifyMask = (1L << 19);
 
+#define _XI_EVENT_INFO_DECLARED
+#define _XI_EVENT_BASE_DECLARED
 int ExtEventIndex;
 
 static struct dev_type {

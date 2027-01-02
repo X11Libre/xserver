@@ -54,7 +54,7 @@ static void reply_XIQueryPointer_data(ClientPtr client, int len, void *data);
 static struct {
     DeviceIntPtr dev;
     WindowPtr win;
-} test_data;
+} xiquerypointer_test_data;
 
 static void
 reply_XIQueryPointer(ClientPtr client, int len, void *data)
@@ -85,11 +85,11 @@ reply_XIQueryPointer(ClientPtr client, int len, void *data)
     assert(reply.root == root.drawable.id);
     assert(reply.same_screen == xTrue);
 
-    sprite = test_data.dev->spriteInfo->sprite;
+    sprite = xiquerypointer_test_data.dev->spriteInfo->sprite;
     assert((reply.root_x >> 16) == sprite->hot.x);
     assert((reply.root_y >> 16) == sprite->hot.y);
 
-    if (test_data.win == &root) {
+    if (xiquerypointer_test_data.win == &root) {
         assert(reply.root_x == reply.win_x);
         assert(reply.root_y == reply.win_y);
         assert(reply.child == window.drawable.id);
@@ -164,9 +164,9 @@ test_XIQueryPointer(void)
     request_XIQueryPointer(&client_request, &request, BadDevice);
 
     request.win = root.drawable.id;
-    test_data.win = &root;
+    xiquerypointer_test_data.win = &root;
 
-    test_data.dev = devices.vcp;
+    xiquerypointer_test_data.dev = devices.vcp;
     request.deviceid = devices.vcp->id;
     request_XIQueryPointer(&client_request, &request, Success);
     request.deviceid = devices.vck->id;
@@ -176,7 +176,7 @@ test_XIQueryPointer(void)
     request.deviceid = devices.kbd->id;
     request_XIQueryPointer(&client_request, &request, BadDevice);
 
-    test_data.dev = devices.mouse;
+    xiquerypointer_test_data.dev = devices.mouse;
     devices.mouse->master = NULL;       /* Float, kind-of */
     request.deviceid = devices.mouse->id;
     request_XIQueryPointer(&client_request, &request, Success);
@@ -188,12 +188,12 @@ test_XIQueryPointer(void)
 
     request.win = window.drawable.id;
 
-    test_data.dev = devices.vcp;
-    test_data.win = &window;
+    xiquerypointer_test_data.dev = devices.vcp;
+    xiquerypointer_test_data.win = &window;
     request.deviceid = devices.vcp->id;
     request_XIQueryPointer(&client_request, &request, Success);
 
-    test_data.dev = devices.mouse;
+    xiquerypointer_test_data.dev = devices.mouse;
     request.deviceid = devices.mouse->id;
     request_XIQueryPointer(&client_request, &request, Success);
 

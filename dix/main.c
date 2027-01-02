@@ -128,7 +128,7 @@ Equipment Corporation.
 
 #include <X11/extensions/dpmsconst.h>
 
-extern void Dispatch(void);
+#include "dix/dix_priv.h"
 
 CallbackListPtr RootWindowFinalizeCallback = NULL;
 CallbackListPtr PostInitRootWindowCallback = NULL;

@@ -61,6 +61,7 @@ xephyr_server = executable(
         libxserver_glx,
         libglxvnd,
     ],
+    override_options: ['unity=off'],
     install: true,
 )
 

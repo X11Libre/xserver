@@ -73,6 +73,7 @@ SOFTWARE.
                                    modifier combinations, but only
                                    3 buttons. */
 
+#undef BITMASK
 #define BITMASK(i) (((Mask)1) << ((i) & 31))
 #define MASKIDX(i) ((i) >> 5)
 #define MASKWORD(buf, i) (buf)[MASKIDX((i))]

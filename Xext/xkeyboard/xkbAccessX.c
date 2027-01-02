@@ -45,6 +45,7 @@ THE USE OR PERFORMANCE OF THIS SOFTWARE.
 #include "inputstr.h"
 #include "eventstr.h"
 
+#define _XKB_ACCESSX_DEFAULTS_DECLARED
 int XkbDfltRepeatDelay = 660;
 int XkbDfltRepeatInterval = 40;
 

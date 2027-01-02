@@ -75,6 +75,7 @@ libXquartz = static_library('Xquartz',
     include_directories: [inc, '../../miext/rootless', top_dir_inc],
     dependencies: [xproto_dep, xdmcp_dep, pixman_dep],
     link_with: [libxserver_pseudoramix, libxserver_miext_rootless],
+    override_options: ['unity=off'],
 )
 
 subdir('bundle')
